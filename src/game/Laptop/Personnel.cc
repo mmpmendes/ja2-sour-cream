@@ -549,9 +549,9 @@ static void PrevPersonnelFace(void)
 		if (iCurrentPersonSelectedId == 0 && giCurrentUpperLeftPortraitNumber == 0)
 		{
 			// about to go off the end
-			INT32 count_past = GetNumberOfPastMercsOnPlayersTeam();
-			giCurrentUpperLeftPortraitNumber = count_past - count_past % PERSONNEL_PORTRAIT_NUMBER;
-			iCurrentPersonSelectedId = count_past % PERSONNEL_PORTRAIT_NUMBER - 1;
+			INT32 const last = GetNumberOfPastMercsOnPlayersTeam() - 1;
+			giCurrentUpperLeftPortraitNumber = last - last % PERSONNEL_PORTRAIT_NUMBER;
+			iCurrentPersonSelectedId = last % PERSONNEL_PORTRAIT_NUMBER;
 		}
 		else if (iCurrentPersonSelectedId == 0)
 		{
