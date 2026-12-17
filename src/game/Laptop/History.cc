@@ -770,7 +770,10 @@ static ST::string GetQuestEndedString(const UINT8 ubQuestValue)
 
 static INT32 GetNumberOfHistoryPages(void)
 {
-	AutoSGPFile f(GCM->tempFiles()->openForReading(HISTORY_DATA_FILE));
+	auto* const tempFiles = GCM->tempFiles();
+	if (!tempFiles->exists(HISTORY_DATA_FILE)) return 1;
+
+	AutoSGPFile f(tempFiles->openForReading(HISTORY_DATA_FILE));
 
 	const UINT32 uiFileSize = f->size();
 
