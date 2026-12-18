@@ -57,11 +57,6 @@ enum {
 	FEMALE_GENDER
 };
 
-// beginning character stats
-ST::string pFullNameString;
-ST::string pNickNameString;
-
-
 // non gender
 INT8 bGenderFlag = -1;
 
@@ -200,12 +195,6 @@ void ExitIMPBeginScreen( void )
 	DestroyIMPBeginScreenMouseRegions( );
 
 	KillTextInputMode();
-
-	pFullName = pFullNameString;
-	pNickName = pNickNameString;
-
-	// set gender
-	fCharacterIsMale = bGenderFlag;
 }
 
 
@@ -268,36 +257,23 @@ static void RemoveIMPBeginScreenButtons(void)
 
 static void BtnIMPBeginScreenDoneCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_BEGIN && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
-		// back to mainpage
-		pFullNameString = GetStringFromField(0).trim();
-		pNickNameString = GetStringFromField(1).trim();
+		const ST::string fullName = GetStringFromField(0).trim();
+		const ST::string nickName = GetStringFromField(1).trim();
 
-		// check to see if a name has been selected, if not, do not allow player to proceed with more char generation
-		if (!pFullNameString.empty() && bGenderFlag != -1)
+		// Commit identity only when the form is accepted, not on page exit.
+		if (!fullName.empty() && bGenderFlag != -1)
 		{
-			// valid full name, check to see if nick name
-			if (pNickNameString.empty())
-			{
-				// no nick name
-				// copy first name to nick name
-				pNickNameString = pFullNameString.before_first(' ').left(MAX_NICKNAME_LENGTH);
-			}
-			// ok, now set back to main page, and set the fact we have completed part 1
-			if (iCurrentProfileMode < 1 && bGenderFlag != -1)
-			{
-				iCurrentProfileMode = 1;
-			}
-			else if (bGenderFlag == -1)
-			{
-				iCurrentProfileMode = 0;
-			}
+			pFullName = fullName;
+			pNickName = nickName.empty() ? fullName.before_first(' ').left(MAX_NICKNAME_LENGTH) : nickName;
+			fCharacterIsMale = bGenderFlag == IMP_MALE;
+			if (iCurrentProfileMode < 1) iCurrentProfileMode = 1;
 
 			iCurrentImpPage = IMP_MAIN_PAGE;
 			fButtonPendingFlag = TRUE;
 		}
-		else if (GCM->getGamePolicy()->imp_load_saved_merc_by_nickname && IMPSavedProfileDoesFileExist(pNickNameString))
+		else if (GCM->getGamePolicy()->imp_load_saved_merc_by_nickname && IMPSavedProfileDoesFileExist(nickName))
 		{
 			if (!CanCreateAnotherIMPCharacter())
 			{
@@ -309,16 +285,18 @@ static void BtnIMPBeginScreenDoneCallback(GUI_BUTTON *btn, UINT32 reason)
 			ProfileID loaded;
 			try
 			{
-				loaded = IMPSavedProfileLoadMercProfile(pNickNameString);
+				loaded = IMPSavedProfileLoadMercProfile(nickName);
 			}
 			catch (const std::exception& e)
 			{
-				SLOGE("The saved I.M.P. '{}' cannot be taken on: {}", pNickNameString, e.what());
+				SLOGE("The saved I.M.P. '{}' cannot be taken on: {}", nickName, e.what());
 				DoLapTopMessageBox(MSG_BOX_IMP_STYLE, pImpPopUpStrings[4], LAPTOP_SCREEN, MSG_BOX_FLAG_OK, NULL);
 				iCurrentProfileMode = 0;
 				return;
 			}
 
+			pFullName = fullName;
+			pNickName = nickName;
 			fLoadingCharacterForPreviousImpProfile = true;
 			MERCPROFILESTRUCT& profile_saved = gMercProfiles[loaded];
 			// the imported character keeps its own face where the data still
@@ -360,7 +338,7 @@ static void GetPlayerKeyBoardInputForIMPBeginScreen(void)
 					break;
 
 				case SDLK_ESCAPE:
-					HandleLapTopESCKey();
+					if (InputEvent.usEvent == KEY_DOWN) HandleLapTopESCKey();
 					break;
 
 				default:
