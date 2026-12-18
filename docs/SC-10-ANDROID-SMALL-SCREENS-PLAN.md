@@ -189,7 +189,7 @@ Os nomes abaixo correspondem a `LaptopMode` em `Laptop.h`; modos transitórios o
 | F047 | `LAPTOP_MODE_INSURANCE_INFO` | Informação e scroll (`Insurance_Info.cc`). **Código partilhado:** cinco páginas, limites das setas, regresso e ligação aos contratos verificados com rato e toque simulados. |
 | F048 | `LAPTOP_MODE_INSURANCE_CONTRACT` | Campos, termos e confirmar/cancelar (`Insurance_Contract.cc`). **Código partilhado:** um duplo clique/toque em Seguinte com quatro mercenários deixava o índice fora da lista; Aceitar durante a transição ainda comprava para o mercenário anterior. Corrigido e verificado em 322 cenários C++/UBSan, sem alterar preços ou regras de cobertura. |
 | F049 | `LAPTOP_MODE_INSURANCE_COMMENTS` | Comentários, scroll e retorno (`Insurance_Comments.cc`). **Código partilhado:** links inferiores, título e remoção das regiões verificados com rato e toque simulados; legibilidade no Pixel continua por validar. |
-| F050 | `LAPTOP_MODE_FUNERAL` | Página/links e regresso (`Funeral.cc`). |
+| F050 | `LAPTOP_MODE_FUNERAL` | Página/links e regresso (`Funeral.cc`). **Código partilhado:** corrigido desaparecimento do aviso num redesenho com a área de toque ainda ativa; 408 verificações isoladas de links, redesenho e regresso passaram com rato e toque simulados. Falta validação visual no Pixel. |
 | F051 | `LAPTOP_MODE_BROKEN_LINK` | Erro de ligação com saída visível (`BrokenLink.cc`). |
 | F052 | `LAPTOP_MODE_BOBBYR_SHIPMENTS` | Estado de encomendas, páginas e retorno (`BobbyRShipments.cc`). |
 | F053 | IMP — entrada `IMP_Begin_Screen` | Iniciar/criar perfil; auditar como subecrã próprio (`IMP_Begin_Screen.cc`). |
