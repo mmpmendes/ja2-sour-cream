@@ -16,7 +16,6 @@
 
 #define AIM_LINK_NUM_LINKS		3
 
-#define AIM_LINK_LINK_OFFSET_X		94
 #define AIM_LINK_LINK_OFFSET_Y		94//90
 
 #define AIM_LINK_LINK_WIDTH		420
@@ -50,12 +49,12 @@ void EnterAimLinks()
 	InitAimDefaults();
 	InitAimMenuBar();
 
-	UINT16 const  x    = STD_SCREEN_X + AIM_LINK_LINK_OFFSET_X;
+	UINT16 const  x    = AIM_LINK_BOBBY_LINK_X;
 	UINT16        y    = AIM_LINK_BOBBY_LINK_Y;
 	UINT8  const* page = gubLinkPages;
 	for (auto & r : gSelectedLinkRegion)
 	{
-		MSYS_DefineRegion(&r, x, y, x + AIM_LINK_LINK_WIDTH, y + AIM_LINK_LINK_HEIGHT, MSYS_PRIORITY_HIGH, CURSOR_WWW, MSYS_NO_CALLBACK, SelectLinkRegionCallBack);
+		MSYS_DefineRegion(&r, x, y, x + AIM_LINK_LINK_WIDTH - 1, y + AIM_LINK_LINK_HEIGHT - 1, MSYS_PRIORITY_HIGH, CURSOR_WWW, MSYS_NO_CALLBACK, SelectLinkRegionCallBack);
 		MSYS_SetRegionUserData(&r, 0, *page++);
 		y += AIM_LINK_LINK_OFFSET_Y;
 	}
