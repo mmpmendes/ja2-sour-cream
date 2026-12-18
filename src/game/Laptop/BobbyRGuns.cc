@@ -1168,7 +1168,7 @@ static void PurchaseBobbyRayItem(UINT16 usItemNumber)
 			// Else If the item is already purchased increment purchase amount.  Only if ordering less then the max amount!
 			else
 			{
-				if( BobbyRayPurchases[ ubPurchaseNumber ].ubNumberPurchased <= BOBBY_RAY_MAX_AMOUNT_OF_ITEMS_TO_PURCHASE)
+				if( BobbyRayPurchases[ ubPurchaseNumber ].ubNumberPurchased < BOBBY_RAY_MAX_AMOUNT_OF_ITEMS_TO_PURCHASE)
 					BobbyRayPurchases[ ubPurchaseNumber ].ubNumberPurchased++;
 			}
 		}
@@ -1205,7 +1205,7 @@ static void PurchaseBobbyRayItem(UINT16 usItemNumber)
 			// Else If the item is already purchased increment purchase amount.  Only if ordering less then the max amount!
 			else
 			{
-				if( BobbyRayPurchases[ ubPurchaseNumber ].ubNumberPurchased <= BOBBY_RAY_MAX_AMOUNT_OF_ITEMS_TO_PURCHASE)
+				if( BobbyRayPurchases[ ubPurchaseNumber ].ubNumberPurchased < BOBBY_RAY_MAX_AMOUNT_OF_ITEMS_TO_PURCHASE)
 					BobbyRayPurchases[ ubPurchaseNumber ].ubNumberPurchased++;
 			}
 		}
