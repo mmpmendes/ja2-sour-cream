@@ -25,6 +25,8 @@
 #include "GameInstance.h"
 #include "ContentManager.h"
 
+#include <bitset>
+
 #include <string_theory/format>
 #include <string_theory/string>
 
@@ -183,9 +185,12 @@ template<typename OnAffordableBill>
 static INT32 ForEachAffordableMercBill(OnAffordableBill onAffordableBill)
 {
 	INT32 payment = 0;
+	std::bitset<NUM_PROFILES> coveredProfiles;
 	for (const MERCListingModel* listing : GCM->getMERCListings())
 	{
 		const ProfileID id = GetProfileIDFromMERCListing(listing);
+		// Two listings can resolve to the same profile when Larry relapses.
+		if (coveredProfiles.test(id)) continue;
 		MERCPROFILESTRUCT& profile = GetProfile(id);
 		if (!IsMercOnTeam(id) && profile.iMercMercContractLength == 0) continue;
 
@@ -193,6 +198,7 @@ static INT32 ForEachAffordableMercBill(OnAffordableBill onAffordableBill)
 		if (LaptopSaveInfo.iCurrentBalance >= payment + charge)
 		{
 			payment += charge;
+			coveredProfiles.set(id);
 			onAffordableBill(profile, charge);
 		}
 	}
