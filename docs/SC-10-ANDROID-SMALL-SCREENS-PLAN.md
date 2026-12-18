@@ -184,7 +184,7 @@ Os nomes abaixo correspondem a `LaptopMode` em `Laptop.h`; modos transitórios o
 | F042 | `LAPTOP_MODE_FLORIST` | Entrada e links (`Florist.cc`). |
 | F043 | `LAPTOP_MODE_FLORIST_FLOWER_GALLERY` | Galeria e escolha (`Florist_Gallery.cc`). |
 | F044 | `LAPTOP_MODE_FLORIST_ORDERFORM` | Campos/teclado virtual, confirmar/cancelar encomenda (`Florist_Order_Form.cc`). |
-| F045 | `LAPTOP_MODE_FLORIST_CARD_GALLERY` | Cartões e seleção (`Florist_Cards.cc`). |
+| F045 | `LAPTOP_MODE_FLORIST_CARD_GALLERY` | Cartões e seleção (`Florist_Cards.cc`). **Código partilhado:** 24 cenários C++/UBSan com rato e toque simulados confirmam os nove cartões, a preservação do rascunho ao voltar e o bloqueio de eventos tardios durante a transição; sem validação visual ou de dispositivo. |
 | F046 | `LAPTOP_MODE_INSURANCE` | Entrada, opções e retorno (`Insurance.cc`). |
 | F047 | `LAPTOP_MODE_INSURANCE_INFO` | Informação e scroll (`Insurance_Info.cc`). |
 | F048 | `LAPTOP_MODE_INSURANCE_CONTRACT` | Campos, termos e confirmar/cancelar (`Insurance_Contract.cc`). |
