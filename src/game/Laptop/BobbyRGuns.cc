@@ -918,7 +918,7 @@ void SetFirstLastPagesForNew( UINT32 uiClassMask )
 	UINT16 i;
 	INT16	sFirst = -1;
 	INT16	sLast = -1;
-	UINT8	ubNumItems=0;
+	UINT16	usNumItems=0;
 
 	gubCurPage = 0;
 
@@ -930,7 +930,7 @@ void SetFirstLastPagesForNew( UINT32 uiClassMask )
 		{
 			if( GCM->getItem(LaptopSaveInfo.BobbyRayInventory[ i ].usItemIndex)->getItemClass() & uiClassMask )
 			{
-				ubNumItems++;
+				usNumItems++;
 
 				if( sFirst == -1 )
 					sFirst = i;
@@ -939,7 +939,7 @@ void SetFirstLastPagesForNew( UINT32 uiClassMask )
 		}
 	}
 
-	if( ubNumItems == 0 )
+	if( usNumItems == 0 )
 	{
 		gusFirstItemIndex = BOBBYR_NO_ITEMS;
 		gusLastItemIndex = BOBBYR_NO_ITEMS;
@@ -949,8 +949,8 @@ void SetFirstLastPagesForNew( UINT32 uiClassMask )
 
 	gusFirstItemIndex = (UINT16)sFirst;
 	gusLastItemIndex = (UINT16)sLast;
-	gubNumPages = (UINT8)( ubNumItems / (FLOAT)BOBBYR_NUM_WEAPONS_ON_PAGE );
-	if( (ubNumItems % BOBBYR_NUM_WEAPONS_ON_PAGE ) != 0 )
+	gubNumPages = (UINT8)( usNumItems / (FLOAT)BOBBYR_NUM_WEAPONS_ON_PAGE );
+	if( (usNumItems % BOBBYR_NUM_WEAPONS_ON_PAGE ) != 0 )
 		gubNumPages += 1;
 }
 
@@ -960,7 +960,7 @@ void SetFirstLastPagesForUsed()
 	UINT16 i;
 	INT16	sFirst = -1;
 	INT16	sLast = -1;
-	UINT8	ubNumItems=0;
+	UINT16	usNumItems=0;
 
 	gubCurPage = 0;
 
@@ -970,7 +970,7 @@ void SetFirstLastPagesForUsed()
 		//If we have some of the inventory on hand
 		if( LaptopSaveInfo.BobbyRayUsedInventory[ i ].ubQtyOnHand != 0 )
 		{
-			ubNumItems++;
+			usNumItems++;
 
 			if( sFirst == -1 )
 				sFirst = i;
@@ -987,8 +987,8 @@ void SetFirstLastPagesForUsed()
 
 	gusFirstItemIndex = (UINT16)sFirst;
 	gusLastItemIndex = (UINT16)sLast;
-	gubNumPages = (UINT8)( ubNumItems / (FLOAT)BOBBYR_NUM_WEAPONS_ON_PAGE );
-	if( (ubNumItems % BOBBYR_NUM_WEAPONS_ON_PAGE ) != 0 )
+	gubNumPages = (UINT8)( usNumItems / (FLOAT)BOBBYR_NUM_WEAPONS_ON_PAGE );
+	if( (usNumItems % BOBBYR_NUM_WEAPONS_ON_PAGE ) != 0 )
 		gubNumPages += 1;
 }
 
