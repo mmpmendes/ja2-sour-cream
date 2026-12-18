@@ -112,7 +112,8 @@ static SGPVObject* guiInsOrderBulletImage;
 
 static UINT8 gubNumberofDisplayedInsuranceGrids;
 
-static BOOLEAN gfChangeInsuranceFormButtons = FALSE;
+// Apply page changes only when the corresponding forms can be rebuilt.
+static INT8 gbPendingInsurancePageOffset = 0;
 
 static SOLDIERTYPE* g_insurance_merc_array[20];
 static UINT         g_n_insurable_mercs;
@@ -217,6 +218,7 @@ void EnterInsuranceContract()
 
 void ExitInsuranceContract()
 {
+	gbPendingInsurancePageOffset = 0;
 	UINT8 i;
 
 	RemoveInsuranceDefaults();
@@ -244,19 +246,18 @@ static void EnableDisableInsuranceContractAcceptButtons(void);
 
 void HandleInsuranceContract()
 {
-	if( gfChangeInsuranceFormButtons )
+	if (gbPendingInsurancePageOffset != 0)
 	{
 		//remove the old buttons from the page
 		CreateDestroyInsuranceContractFormButtons( FALSE );
 
-		//Get the new number of displayed insurance grids
+		// Update the page and its forms together.
+		gusCurrentInsuranceMercIndex += gbPendingInsurancePageOffset;
+		gbPendingInsurancePageOffset = 0;
 		SetNumberOfDisplayedInsuranceMercs();
 
 		//create the new set of buttons
 		CreateDestroyInsuranceContractFormButtons( TRUE );
-
-		//reset the flag
-		gfChangeInsuranceFormButtons = FALSE;
 
 		//force a redraw of the screen to erase the old buttons
 		fPausedReDrawScreenFlag = TRUE;
@@ -359,22 +360,22 @@ void RenderInsuranceContract()
 
 static void BtnInsContractPrevButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (guiCurrentLaptopMode == LAPTOP_MODE_INSURANCE_CONTRACT &&
+	    (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    gbPendingInsurancePageOffset == 0 && gusCurrentInsuranceMercIndex >= 3)
 	{
-		if (gusCurrentInsuranceMercIndex > 2) gusCurrentInsuranceMercIndex -= 3;
-		// signal that we want to change the number of forms on the page
-		gfChangeInsuranceFormButtons = TRUE;
+		gbPendingInsurancePageOffset = -3;
 	}
 }
 
 
 static void BtnInsContractNextButtonCallBack(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (guiCurrentLaptopMode == LAPTOP_MODE_INSURANCE_CONTRACT &&
+	    (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    gbPendingInsurancePageOffset == 0 && gusCurrentInsuranceMercIndex + 3 < g_n_insurable_mercs)
 	{
-		gusCurrentInsuranceMercIndex += 3;
-		// signal that we want to change the number of forms on the page
-		gfChangeInsuranceFormButtons = TRUE;
+		gbPendingInsurancePageOffset = 3;
 	}
 }
 
@@ -585,10 +586,14 @@ static void HandleAcceptButton(SOLDIERTYPE* s);
 
 static void BtnInsuranceAcceptClearFormButtonCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (guiCurrentLaptopMode == LAPTOP_MODE_INSURANCE_CONTRACT &&
+	    (reason & MSYS_CALLBACK_REASON_POINTER_UP) && gbPendingInsurancePageOffset == 0)
 	{
-		UINT         const idx = btn->GetUserData();
-		SOLDIERTYPE* const s   = insurance_info[idx].soldier;
+		const UINT idx = btn->GetUserData();
+		if (idx >= gubNumberofDisplayedInsuranceGrids) return;
+
+		SOLDIERTYPE* const s = insurance_info[idx].soldier;
+		if (s == nullptr) return;
 
 		HandleAcceptButton(s);
 
