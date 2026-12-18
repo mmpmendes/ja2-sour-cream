@@ -105,6 +105,7 @@ static MOUSE_REGION gSelectedRipSignRegion;
 
 static void SelectFuneralLinkRegionCallBack(MOUSE_REGION* pRegion, UINT32 iReason);
 static void SelectRipSignRegionCallBack(MOUSE_REGION* pRegion, UINT32 iReason);
+static void DisplayFuneralRipTombStone(void);
 
 
 void EnterFuneral()
@@ -222,6 +223,10 @@ void RenderFuneral()
 
 	MarkButtonsDirty( );
 	RenderWWWProgramTitleBar( );
+	if (gSelectedRipSignRegion.uiFlags & MSYS_REGION_ENABLED)
+	{
+		DisplayFuneralRipTombStone();
+	}
 	InvalidateRegion(LAPTOP_SCREEN_UL_X,LAPTOP_SCREEN_WEB_UL_Y,LAPTOP_SCREEN_LR_X,LAPTOP_SCREEN_WEB_LR_Y);
 }
 
@@ -241,11 +246,6 @@ static void DisplayFuneralRipTombStone(void)
 	DisplayWrappedString(FUNERAL_RIP_SENTENCE_2_X, FUNERAL_RIP_SENTENCE_2_Y, FUNERAL_RIP_SENTENCE_WIDTH, 2, FUNERAL_SMALL_FONT, FUNERAL_SENTENCE_COLOR, sFuneralString[FUNERAL_OUR_SYMPATHIES], FONT_MCOLOR_BLACK, CENTER_JUSTIFIED);
 
 	SetFontShadow(DEFAULT_SHADOW);
-
-	InvalidateRegion(FUNERAL_CLOSED_RIP_SIGN_X,FUNERAL_CLOSED_RIP_SIGN_Y,  FUNERAL_CLOSED_RIP_SIGN_X+FUNERAL_CLOSED_WIDTH+5, FUNERAL_CLOSED_RIP_SIGN_Y+FUNERAL_CLOSED_HEIGHT+5);
-
-	//enable the region to make the sign disappear
-	gSelectedRipSignRegion.Enable();
 }
 
 
@@ -261,8 +261,8 @@ static void SelectFuneralLinkRegionCallBack(MOUSE_REGION* pRegion, UINT32 iReaso
 			GoToWebPage( FLORIST_BOOKMARK );
 		else
 		{
+			gSelectedRipSignRegion.Enable();
 			RenderFuneral();
-			DisplayFuneralRipTombStone();
 		}
 
 	}
