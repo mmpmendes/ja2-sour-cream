@@ -215,15 +215,15 @@ void EnterFiles(void)
 	// build files list
 	OpenAndReadFilesFile( );
 
-	// render files system
-	RenderFiles( );
-
 	// entered due to icon
 	if (fEnteredFileViewerFromNewFileIcon)
 	{
 		OpenFirstUnreadFile( );
 		fEnteredFileViewerFromNewFileIcon = FALSE;
 	}
+
+	// render files system
+	RenderFiles( );
 }
 
 
@@ -911,6 +911,7 @@ static void OpenFirstUnreadFile(void)
 	{
 		if (fu->fRead) continue;
 		iHighLightFileLine = i;
+		giFilesPage = 0;
 	}
 }
 
