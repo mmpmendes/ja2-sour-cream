@@ -185,10 +185,10 @@ Os nomes abaixo correspondem a `LaptopMode` em `Laptop.h`; modos transitórios o
 | F043 | `LAPTOP_MODE_FLORIST_FLOWER_GALLERY` | Galeria e escolha (`Florist_Gallery.cc`). |
 | F044 | `LAPTOP_MODE_FLORIST_ORDERFORM` | Campos/teclado virtual, confirmar/cancelar encomenda (`Florist_Order_Form.cc`). |
 | F045 | `LAPTOP_MODE_FLORIST_CARD_GALLERY` | Cartões e seleção (`Florist_Cards.cc`). **Código partilhado:** 24 cenários C++/UBSan com rato e toque simulados confirmam os nove cartões, a preservação do rascunho ao voltar e o bloqueio de eventos tardios durante a transição; sem validação visual ou de dispositivo. |
-| F046 | `LAPTOP_MODE_INSURANCE` | Entrada, opções e retorno (`Insurance.cc`). |
-| F047 | `LAPTOP_MODE_INSURANCE_INFO` | Informação e scroll (`Insurance_Info.cc`). |
-| F048 | `LAPTOP_MODE_INSURANCE_CONTRACT` | Campos, termos e confirmar/cancelar (`Insurance_Contract.cc`). |
-| F049 | `LAPTOP_MODE_INSURANCE_COMMENTS` | Comentários, scroll e retorno (`Insurance_Comments.cc`). |
+| F046 | `LAPTOP_MODE_INSURANCE` | Entrada, opções e retorno (`Insurance.cc`). **Código partilhado:** links da página inicial, área de toque e remoção das regiões verificados com rato e toque simulados. |
+| F047 | `LAPTOP_MODE_INSURANCE_INFO` | Informação e scroll (`Insurance_Info.cc`). **Código partilhado:** cinco páginas, limites das setas, regresso e ligação aos contratos verificados com rato e toque simulados. |
+| F048 | `LAPTOP_MODE_INSURANCE_CONTRACT` | Campos, termos e confirmar/cancelar (`Insurance_Contract.cc`). **Código partilhado:** um duplo clique/toque em Seguinte com quatro mercenários deixava o índice fora da lista; Aceitar durante a transição ainda comprava para o mercenário anterior. Corrigido e verificado em 322 cenários C++/UBSan, sem alterar preços ou regras de cobertura. |
+| F049 | `LAPTOP_MODE_INSURANCE_COMMENTS` | Comentários, scroll e retorno (`Insurance_Comments.cc`). **Código partilhado:** links inferiores, título e remoção das regiões verificados com rato e toque simulados; legibilidade no Pixel continua por validar. |
 | F050 | `LAPTOP_MODE_FUNERAL` | Página/links e regresso (`Funeral.cc`). |
 | F051 | `LAPTOP_MODE_BROKEN_LINK` | Erro de ligação com saída visível (`BrokenLink.cc`). |
 | F052 | `LAPTOP_MODE_BOBBYR_SHIPMENTS` | Estado de encomendas, páginas e retorno (`BobbyRShipments.cc`). |
