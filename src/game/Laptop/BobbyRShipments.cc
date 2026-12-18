@@ -17,6 +17,9 @@
 
 #include <string_theory/string>
 
+#include <algorithm>
+#include <vector>
+
 
 #define BOBBYR_SHIPMENT_TITLE_TEXT_FONT		FONT14ARIAL
 #define BOBBYR_SHIPMENT_TITLE_TEXT_COLOR	157
@@ -41,7 +44,7 @@
 
 
 #define BOBBYR_SHIPMENT_BACK_BUTTON_X		(STD_SCREEN_X + 130)
-#define BOBBYR_SHIPMENT_HOME_BUTTON_X		(STD_SCREEN_Y + 515)
+#define BOBBYR_SHIPMENT_HOME_BUTTON_X		(STD_SCREEN_X + 515)
 #define BOBBYR_SHIPMENT_BUTTON_Y		(STD_SCREEN_Y + 400 + LAPTOP_SCREEN_WEB_DELTA_Y + 4)
 
 #define BOBBYR_SHIPMENT_NUM_PREVIOUS_SHIPMENTS	13
@@ -68,6 +71,8 @@ static cache_key_t const guiBobbyRShipmentGrid{ LAPTOPDIR "/bobbyray_onorder.sti
 static BOOLEAN gfBobbyRShipmentsDirty = FALSE;
 
 static INT32 giBobbyRShipmentSelectedShipment = -1;
+// One snapshot for the rows, hit regions, and selected order.
+static std::vector<INT32> gVisibleShipmentIndices;
 
 //Back Button
 static void BtnBobbyRShipmentBackCallback(GUI_BUTTON* btn, UINT32 reason);
@@ -95,6 +100,14 @@ static GUIButtonRef MakeButton(BUTTON_PICS* img, const ST::string& text, INT16 x
 static void CreatePreviousShipmentsMouseRegions(void);
 
 
+static bool IsShipmentVisible(INT32 index)
+{
+	if (index < 0 || static_cast<std::size_t>(index) >= gpNewBobbyrShipments.size()) return false;
+	const auto& shipment = gpNewBobbyrShipments[index];
+	return shipment.fActive && shipment.fDisplayedInShipmentPage;
+}
+
+
 void EnterBobbyRShipments()
 {
 	InitBobbyRWoodBackground();
@@ -107,21 +120,16 @@ void EnterBobbyRShipments()
 
 	CreateBobbyRayOrderTitle();
 
-	giBobbyRShipmentSelectedShipment = -1;
-
-	//if there are shipments
-	if (gpNewBobbyrShipments.size() != 0)
+	Assert(gpNewBobbyrShipments.size() <= INT32_MAX);
+	gVisibleShipmentIndices.clear();
+	for (INT32 i = static_cast<INT32>(gpNewBobbyrShipments.size());
+	     i > 0 && gVisibleShipmentIndices.size() < BOBBYR_SHIPMENT_NUM_PREVIOUS_SHIPMENTS; --i)
 	{
-		INT32 iCnt;
-
-		//get the first shipment #
-		Assert(gpNewBobbyrShipments.size() <= INT32_MAX);
-		for (iCnt = 0; iCnt < static_cast<INT32>(gpNewBobbyrShipments.size()); iCnt++)
-		{
-			if( gpNewBobbyrShipments[iCnt].fActive )
-				giBobbyRShipmentSelectedShipment = iCnt;
-		}
+		if (IsShipmentVisible(i - 1)) gVisibleShipmentIndices.push_back(i - 1);
 	}
+	std::reverse(gVisibleShipmentIndices.begin(), gVisibleShipmentIndices.end());
+	giBobbyRShipmentSelectedShipment = gVisibleShipmentIndices.empty() ? -1 : gVisibleShipmentIndices.back();
+	gfBobbyRShipmentsDirty = FALSE;
 
 	CreatePreviousShipmentsMouseRegions();
 }
@@ -143,6 +151,7 @@ void ExitBobbyRShipments()
 	RemoveButton( guiBobbyRShipmentHome );
 
 	RemovePreviousShipmentsMouseRegions();
+	gVisibleShipmentIndices.clear();
 }
 
 void HandleBobbyRShipments()
@@ -174,17 +183,15 @@ void RenderBobbyRShipments()
 
 	DisplayShipmentGrid();
 
-	if( giBobbyRShipmentSelectedShipment != -1 &&
-		gpNewBobbyrShipments[ giBobbyRShipmentSelectedShipment ].fActive &&
-		gpNewBobbyrShipments[ giBobbyRShipmentSelectedShipment ].fDisplayedInShipmentPage )
+	const INT32 index = giBobbyRShipmentSelectedShipment;
+	if (IsShipmentVisible(index))
 	{
-		//DisplayPurchasedItems( FALSE, BOBBYR_SHIPMENT_ORDER_GRID_X, BOBBYR_SHIPMENT_ORDER_GRID_Y, &LaptopSaveInfo.BobbyRayOrdersOnDeliveryArray[giBobbyRShipmentSelectedShipment].BobbyRayPurchase[0], FALSE );
-		DisplayPurchasedItems( FALSE, BOBBYR_SHIPMENT_ORDER_GRID_X, BOBBYR_SHIPMENT_ORDER_GRID_Y, &gpNewBobbyrShipments[giBobbyRShipmentSelectedShipment].BobbyRayPurchase[0], FALSE, giBobbyRShipmentSelectedShipment );
+		DisplayPurchasedItems(FALSE, BOBBYR_SHIPMENT_ORDER_GRID_X, BOBBYR_SHIPMENT_ORDER_GRID_Y,
+			&gpNewBobbyrShipments[index].BobbyRayPurchase[0], FALSE, index);
 	}
 	else
 	{
-		//DisplayPurchasedItems( FALSE, BOBBYR_SHIPMENT_ORDER_GRID_X, BOBBYR_SHIPMENT_ORDER_GRID_Y, &LaptopSaveInfo.BobbyRayOrdersOnDeliveryArray[giBobbyRShipmentSelectedShipment].BobbyRayPurchase[0], TRUE );
-		DisplayPurchasedItems( FALSE, BOBBYR_SHIPMENT_ORDER_GRID_X, BOBBYR_SHIPMENT_ORDER_GRID_Y, NULL, TRUE, giBobbyRShipmentSelectedShipment );
+		DisplayPurchasedItems(FALSE, BOBBYR_SHIPMENT_ORDER_GRID_X, BOBBYR_SHIPMENT_ORDER_GRID_Y, nullptr, TRUE, -1);
 	}
 
 	DisplayShipmentTitles();
@@ -234,53 +241,28 @@ static void DisplayShipmentTitles(void)
 }
 
 
-static INT32 CountNumberValidShipmentForTheShipmentsPage(void);
-
-
 static void DisplayPreviousShipments(void)
 {
-	UINT32  uiCnt;
-	ST::string zText;
-	UINT16  usPosY = BOBBYR_SHIPMENT_ORDER_NUM_START_Y;
-	UINT32  uiNumItems = CountNumberValidShipmentForTheShipmentsPage();
-	UINT32  uiNumberItemsInShipments = 0;
-	UINT32  uiItemCnt;
-	UINT8   ubFontColor = BOBBYR_SHIPMENT_STATIC_TEXT_COLOR;
-
-	//loop through all the shipments
-	for( uiCnt=0; uiCnt<uiNumItems; uiCnt++ )
+	UINT16 y = BOBBYR_SHIPMENT_ORDER_NUM_START_Y;
+	for (const INT32 index : gVisibleShipmentIndices)
 	{
-		//if it is a valid shipment, and can be displayed at bobby r
-		if( gpNewBobbyrShipments[ uiCnt ].fActive &&
-				gpNewBobbyrShipments[ giBobbyRShipmentSelectedShipment ].fDisplayedInShipmentPage )
+		if (IsShipmentVisible(index))
 		{
-			if( uiCnt == (UINT32)giBobbyRShipmentSelectedShipment )
+			const auto& shipment = gpNewBobbyrShipments[index];
+			const UINT8 color = index == giBobbyRShipmentSelectedShipment ? FONT_MCOLOR_WHITE : BOBBYR_SHIPMENT_STATIC_TEXT_COLOR;
+			const ST::string date = ST::format("{} {}", gpGameClockString, shipment.uiOrderedOnDayNum);
+			DrawTextToScreen(date, BOBBYR_SHIPMENT_ORDER_NUM_X, y, BOBBYR_SHIPMENT_ORDER_NUM_WIDTH,
+				BOBBYR_SHIPMENT_STATIC_TEXT_FONT, color, 0, CENTER_JUSTIFIED);
+
+			UINT32 quantity = 0;
+			for (UINT32 i = 0; i < shipment.ubNumberPurchases; ++i)
 			{
-				ubFontColor = FONT_MCOLOR_WHITE;
+				quantity += shipment.BobbyRayPurchase[i].ubNumberPurchased;
 			}
-			else
-			{
-				ubFontColor = BOBBYR_SHIPMENT_STATIC_TEXT_COLOR;
-			}
-
-			//Display the "ordered on day num"
-			zText = ST::format("{} {}", gpGameClockString, gpNewBobbyrShipments[uiCnt].uiOrderedOnDayNum);
-			DrawTextToScreen(zText, BOBBYR_SHIPMENT_ORDER_NUM_X, usPosY, BOBBYR_SHIPMENT_ORDER_NUM_WIDTH, BOBBYR_SHIPMENT_STATIC_TEXT_FONT, ubFontColor, 0, CENTER_JUSTIFIED);
-
-			uiNumberItemsInShipments = 0;
-
-			//for( uiItemCnt=0; uiItemCnt<LaptopSaveInfo.BobbyRayOrdersOnDeliveryArray[ uiCnt ].ubNumberPurchases; uiItemCnt++ )
-			for( uiItemCnt=0; uiItemCnt<gpNewBobbyrShipments[ uiCnt ].ubNumberPurchases; uiItemCnt++ )
-			{
-				//uiNumberItemsInShipments += LaptopSaveInfo.BobbyRayOrdersOnDeliveryArray[ uiCnt ].BobbyRayPurchase[uiItemCnt].ubNumberPurchased;
-				uiNumberItemsInShipments += gpNewBobbyrShipments[ uiCnt ].BobbyRayPurchase[uiItemCnt].ubNumberPurchased;
-			}
-
-			//Display the # of items
-			zText = ST::format("{}", uiNumberItemsInShipments);
-			DrawTextToScreen(zText, BOBBYR_SHIPMENT_NUM_ITEMS_X, usPosY, BOBBYR_SHIPMENT_NUM_ITEMS_WIDTH, BOBBYR_SHIPMENT_STATIC_TEXT_FONT, ubFontColor, 0, CENTER_JUSTIFIED);
-			usPosY += BOBBYR_SHIPMENT_GAP_BTN_LINES;
+			DrawTextToScreen(ST::format("{}", quantity), BOBBYR_SHIPMENT_NUM_ITEMS_X, y,
+				BOBBYR_SHIPMENT_NUM_ITEMS_WIDTH, BOBBYR_SHIPMENT_STATIC_TEXT_FONT, color, 0, CENTER_JUSTIFIED);
 		}
+		y += BOBBYR_SHIPMENT_GAP_BTN_LINES;
 	}
 }
 
@@ -294,7 +276,7 @@ static void CreatePreviousShipmentsMouseRegions(void)
 	UINT16	usPosY = BOBBYR_SHIPMENT_ORDER_NUM_START_Y;
 	UINT16	usWidth = BOBBYR_SHIPMENT_DELIVERY_GRID_WIDTH;
 	UINT16	usHeight = GetFontHeight( BOBBYR_SHIPMENT_STATIC_TEXT_FONT );
-	UINT32	uiNumItems = CountNumberOfBobbyPurchasesThatAreInTransit();
+	const auto uiNumItems = gVisibleShipmentIndices.size();
 
 	for( uiCnt=0; uiCnt<uiNumItems; uiCnt++ )
 	{
@@ -313,7 +295,7 @@ static void CreatePreviousShipmentsMouseRegions(void)
 static void RemovePreviousShipmentsMouseRegions(void)
 {
 	UINT32 uiCnt;
-	UINT32 uiNumItems = CountNumberOfBobbyPurchasesThatAreInTransit();
+	const auto uiNumItems = gVisibleShipmentIndices.size();
 
 
 	for( uiCnt=0; uiCnt<uiNumItems; uiCnt++ )
@@ -325,44 +307,15 @@ static void RemovePreviousShipmentsMouseRegions(void)
 
 static void SelectPreviousShipmentsRegionCallBack(MOUSE_REGION* pRegion, UINT32 iReason)
 {
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (guiCurrentLaptopMode == LAPTOP_MODE_BOBBYR_SHIPMENTS && (iReason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
-		INT32 iSlotID = MSYS_GetRegionUserData( pRegion, 0 );
+		const auto row = static_cast<std::size_t>(MSYS_GetRegionUserData(pRegion, 0));
+		if (row >= gVisibleShipmentIndices.size()) return;
 
+		const INT32 index = gVisibleShipmentIndices[row];
+		if (!IsShipmentVisible(index)) return;
 
-		if( CountNumberOfBobbyPurchasesThatAreInTransit() > iSlotID )
-		{
-			INT32 iCnt;
-			INT32	iValidShipmentCounter=0;
-
-			giBobbyRShipmentSelectedShipment = -1;
-
-			//loop through and get the "x" iSlotID shipment
-			Assert(gpNewBobbyrShipments.size() <= INT32_MAX);
-			for (iCnt = 0; iCnt < static_cast<INT32>(gpNewBobbyrShipments.size()); iCnt++)
-			{
-				if( gpNewBobbyrShipments[iCnt].fActive )
-				{
-					if( iValidShipmentCounter == iSlotID )
-					{
-						giBobbyRShipmentSelectedShipment = iCnt;
-					}
-
-					iValidShipmentCounter++;
-				}
-			}
-		}
-
+		giBobbyRShipmentSelectedShipment = index;
 		gfBobbyRShipmentsDirty = TRUE;
 	}
-}
-
-
-static INT32 CountNumberValidShipmentForTheShipmentsPage(void)
-{
-	Assert(gpNewBobbyrShipments.size() <= INT32_MAX);
-	if (gpNewBobbyrShipments.size() > BOBBYR_SHIPMENT_NUM_PREVIOUS_SHIPMENTS)
-		return( BOBBYR_SHIPMENT_NUM_PREVIOUS_SHIPMENTS );
-	else
-		return( static_cast<INT32>(gpNewBobbyrShipments.size()) );
 }
