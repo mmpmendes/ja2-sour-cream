@@ -98,7 +98,9 @@ void RenderMercsNoAccount()
 
 static void BtnOpenAccountBoxButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+		guiCurrentLaptopMode == LAPTOP_MODE_MERC_NO_ACCOUNT &&
+		LaptopSaveInfo.gubPlayersMercAccountStatus == MERC_NO_ACCOUNT)
 	{
 		//open an account
 		LaptopSaveInfo.gubPlayersMercAccountStatus = MERC_ACCOUNT_VALID;
