@@ -460,30 +460,18 @@ static void RemoveFilesMouseRegions()
 
 static void FilesBtnCallBack(MOUSE_REGION* pRegion, UINT32 iReason)
 {
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (!(iReason & MSYS_CALLBACK_REASON_POINTER_UP)) return;
+
+	const INT32 fileId = MSYS_GetRegionUserData(pRegion, 0);
+	INT32 index = 0;
+	for (const FilesUnit* file = pFilesListHead; file != NULL; file = file->Next, ++index)
 	{
-		FilesUnit* pFilesList = pFilesListHead;
-		INT32 iFileId = MSYS_GetRegionUserData(pRegion, 0);
-		INT32 iCounter = 0;
+		if (index != fileId) continue;
 
-		// reset iHighLightListLine
-		iHighLightFileLine = -1;
-
-		if (iHighLightFileLine == iFileId) return;
-
-		// make sure is a valid
-		while (pFilesList != NULL)
-		{
-			if (iCounter == iFileId)
-			{
-				giFilesPage = 0;
-				iHighLightFileLine = iFileId;
-			}
-
-			pFilesList = pFilesList->Next;
-			iCounter++;
-		}
+		giFilesPage = 0;
+		iHighLightFileLine = fileId;
 		fReDrawScreenFlag = TRUE;
+		return;
 	}
 }
 
