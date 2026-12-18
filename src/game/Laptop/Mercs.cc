@@ -919,13 +919,23 @@ void DisplayTextForSpeckVideoPopUp(const ST::string& str)
 	//Render the pop box
 	RenderMercPopUpBox(g_merc_popup_box, gusSpeckDialogueX, MERC_TEXT_BOX_POS_Y, FRAME_BUFFER);
 
-	//check to make sure the region is not already initialized
-	if( !( gMercSiteSubTitleMouseRegion.uiFlags & MSYS_REGION_EXISTS ) )
+	// Consecutive quotes can resize the same popup. Keep its input region aligned.
+	const INT16 left = gusSpeckDialogueX;
+	const INT16 top = MERC_TEXT_BOX_POS_Y;
+	const INT16 right = left + gusSpeckDialogueActualWidth - 1;
+	const INT16 bottom = top + usActualHeight - 1;
+	if (gMercSiteSubTitleMouseRegion.uiFlags & MSYS_REGION_EXISTS)
 	{
-		MSYS_DefineRegion(&gMercSiteSubTitleMouseRegion, gusSpeckDialogueX, MERC_TEXT_BOX_POS_Y,
-					(INT16)(gusSpeckDialogueX + gusSpeckDialogueActualWidth),
-					(INT16)(MERC_TEXT_BOX_POS_Y + usActualHeight), MSYS_PRIORITY_HIGH,
-					CURSOR_LAPTOP_SCREEN, MSYS_NO_CALLBACK, MercSiteSubTitleRegionCallBack);
+		gMercSiteSubTitleMouseRegion.RegionTopLeftX = left;
+		gMercSiteSubTitleMouseRegion.RegionTopLeftY = top;
+		gMercSiteSubTitleMouseRegion.RegionBottomRightX = right;
+		gMercSiteSubTitleMouseRegion.RegionBottomRightY = bottom;
+	}
+	else
+	{
+		MSYS_DefineRegion(&gMercSiteSubTitleMouseRegion, left, top, right, bottom,
+					MSYS_PRIORITY_HIGH, CURSOR_LAPTOP_SCREEN, MSYS_NO_CALLBACK,
+					MercSiteSubTitleRegionCallBack);
 	}
 }
 
