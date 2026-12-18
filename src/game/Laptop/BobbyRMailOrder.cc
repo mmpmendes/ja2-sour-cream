@@ -617,6 +617,13 @@ static void BtnBobbyRAcceptOrderCallback(GUI_BUTTON* btn, UINT32 reason)
 {
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
+		// Treat Accept like any other outside click while the destination list is open.
+		if (gSelectedCloseDropDownRegion.uiFlags & MSYS_REGION_ENABLED)
+		{
+			gubDropDownAction = BR_DROP_DOWN_DESTROY;
+			return;
+		}
+
 		if( guiSubTotal && gfCanAcceptOrder )
 		{
 			//if the player doesnt have enough money
