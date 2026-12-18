@@ -221,7 +221,12 @@ static void BtnMercPrevButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		if (gubCurMercIndex > 0) gubCurMercIndex--;
+		if (gubCurMercIndex > 0)
+		{
+			gubCurMercIndex--;
+			// The new profile must be drawn before it can be hired.
+			DisableButton(guiHireButton);
+		}
 		fReDrawScreenFlag = TRUE;
 		EnableDisableMercFilesNextPreviousButton();
 	}
@@ -232,7 +237,11 @@ static void BtnMercNextButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		if (gubCurMercIndex <= LaptopSaveInfo.gubLastMercIndex - 1) gubCurMercIndex++;
+		if (gubCurMercIndex <= LaptopSaveInfo.gubLastMercIndex - 1)
+		{
+			gubCurMercIndex++;
+			DisableButton(guiHireButton);
+		}
 		fReDrawScreenFlag = TRUE;
 		EnableDisableMercFilesNextPreviousButton( );
 	}
