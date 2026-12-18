@@ -826,7 +826,7 @@ static void PrevListPage()
 
 static void NextListPage()
 {
-	if (iCurrentPage == iLastPage) return;
+	if (iCurrentPage >= iLastPage) return;
 	++iCurrentPage;
 	RenderEmail();
 	MarkButtonsDirty();
