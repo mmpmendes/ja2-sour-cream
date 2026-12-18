@@ -352,6 +352,8 @@ Riscos e cenários não verificados:
 
 - **F028 (ligações A.I.M.):** corrigido um desvio horizontal de 57 píxeis entre os três banners e os alvos de rato/toque; o teste isolado confirmou os limites de 420 × 70 e as zonas inativas, sem validação no Pixel 8.
 
+- **F029 (entrada M.E.R.C.):** corrigida a área de toque que conservava o tamanho da primeira legenda do Speck; casos curta→longa e longa→curta passaram num teste isolado com rato/toque simulados. Falta validação no Pixel 8.
+
 ## Decisões e dados por recolher
 
 1. **Decidido pelo utilizador:** uma fase por ecrã, incluindo Main Title, computador, cada página do computador, tática, combate e todos os restantes ecrãs. O alvo físico inicial é Pixel 8 (~6") na horizontal, complementado por emuladores. A UI deve adaptar-se automaticamente a outros tamanhos.
