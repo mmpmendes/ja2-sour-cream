@@ -94,7 +94,10 @@ static void GetPlayerKeyBoardInputForIMPHomePage(void)
 					break;
 
 				case SDLK_ESCAPE:
-					HandleLapTopESCKey();
+					if (InputEvent.usEvent == KEY_DOWN)
+					{
+						HandleLapTopESCKey();
+					}
 					break;
 
 				default:
