@@ -313,9 +313,32 @@ void InitFloristOrderFormVariables()
 
 static void DestroyFlowerOrderTextInputBoxes(void);
 
+static void RemoveFlowerDestinationRegions()
+{
+	for (auto& region : gSelectedFlowerDropDownRegion)
+	{
+		MSYS_RemoveRegion(&region);
+	}
+	gSelectedFlowerDropDownRegion.clear();
+	gSelectedFloristDisableDropDownRegion.Disable();
+}
+
 
 void ExitFloristOrderForm()
 {
+	// The destination list has already saved the draft and suspended text input.
+	if (gSelectedFloristDisableDropDownRegion.uiFlags & MSYS_REGION_ENABLED)
+	{
+		RemoveFlowerDestinationRegions();
+	}
+	else
+	{
+		gsSentimentTextField = GetStringFromField(1);
+		gsNameTextField = GetStringFromField(2);
+		DestroyFlowerOrderTextInputBoxes();
+	}
+	gubFlowerDestDropDownMode = FLOWER_ORDER_DROP_DOWN_NO_ACTION;
+
 	UINT8	i;
 	RemoveFloristDefaults();
 
@@ -349,13 +372,7 @@ void ExitFloristOrderForm()
 	RemoveButton( guiFlowerOrderClearButton );
 	RemoveButton( guiFlowerOrderGalleryButton );
 
-	//Store the text fields
-	gsSentimentTextField = GetStringFromField(1);
-	gsNameTextField = GetStringFromField(2);
 	gbCurrentlySelectedCard = -1;
-
-
-	DestroyFlowerOrderTextInputBoxes();
 }
 
 
@@ -471,7 +488,9 @@ static void BtnFlowerOrderBackButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 
 static void BtnFlowerOrderSendButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	// An already queued release can arrive before the old form is torn down.
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+		guiCurrentLaptopMode == LAPTOP_MODE_FLORIST_ORDERFORM)
 	{
 		//add an entry in the finacial page for the medical deposit
 		AddTransactionToPlayersBook(PURCHASED_FLOWERS, 0, GetWorldTotalMin(), -(INT32)guiFlowerPrice);
@@ -731,7 +750,6 @@ static void GetInputText()
 static BOOLEAN CreateDestroyFlowerOrderDestDropDown(UINT8 ubDropDownMode)
 {
 	static UINT16 usHeight;
-	static BOOLEAN fMouseRegionsCreated=FALSE;
 
 	switch( ubDropDownMode )
 	{
@@ -748,14 +766,14 @@ static BOOLEAN CreateDestroyFlowerOrderDestDropDown(UINT8 ubDropDownMode)
 			UINT16 usTemp;
 			UINT16 usFontHeight = GetFontHeight( FLOWER_ORDEER_DROP_DOWN_FONT );
 
-			if( fMouseRegionsCreated )
+			if (gSelectedFloristDisableDropDownRegion.uiFlags & MSYS_REGION_ENABLED)
 			{
-				return(FALSE);
+				return FALSE;
 			}
 
-			GetInputText();
-
-			fMouseRegionsCreated = TRUE;
+			gsSentimentTextField = GetStringFromField(1);
+			gsNameTextField = GetStringFromField(2);
+			KillTextInputMode();
 
 			usPosX = FLOWER_ORDER_DROP_DOWN_CITY_START_X;
 			usPosY = FLOWER_ORDER_DROP_DOWN_CITY_START_Y;
@@ -774,36 +792,22 @@ static BOOLEAN CreateDestroyFlowerOrderDestDropDown(UINT8 ubDropDownMode)
 
 			gubFlowerDestDropDownMode = FLOWER_ORDER_DROP_DOWN_DISPLAY;
 			gSelectedFloristDisableDropDownRegion.Enable();
-
-
-				//disable the text entry fields
-				//DisableAllTextFields();
-				gsSentimentTextField = GetStringFromField(1);
-				KillTextInputMode();
-
-				//disable the clear order and accept order buttons, (their rendering interferes with the drop down graphics)
-			}
+		}
 			break;
 
 		case FLOWER_ORDER_DROP_DOWN_DESTROY:
 		{
-			if( !fMouseRegionsCreated )
-				break;
-
-			for (auto& region : gSelectedFlowerDropDownRegion)
+			if (!(gSelectedFloristDisableDropDownRegion.uiFlags & MSYS_REGION_ENABLED))
 			{
-				MSYS_RemoveRegion(&region);
+				break;
 			}
+			RemoveFlowerDestinationRegions();
 
 			//display the name on the title bar
 			ColorFillVideoSurfaceArea( FRAME_BUFFER, FLOWER_ORDER_DROP_DOWN_LOCATION_X+3, FLOWER_ORDER_DELIVERY_LOCATION_Y+3, FLOWER_ORDER_DROP_DOWN_LOCATION_X+FLOWER_ORDER_DROP_DOWN_LOCATION_WIDTH,	FLOWER_ORDER_DELIVERY_LOCATION_Y+FLOWER_ORDER_DELIVERY_LOCATION_HEIGHT-2, Get16BPPColor( FROMRGB( 0, 0, 0 ) ) );
 			DrawTextToScreen(GCM->getShippingDestination(gubCurrentlySelectedFlowerLocation)->name, FLOWER_ORDER_DROP_DOWN_CITY_START_X + 6, FLOWER_ORDER_DROP_DOWN_CITY_START_Y + 3, 0, FLOWER_ORDEER_DROP_DOWN_FONT, FLOWER_ORDEER_DROP_DOWN_COLOR, FONT_MCOLOR_BLACK, LEFT_JUSTIFIED);
 
-			//enable the drop down region
-			gSelectedFloristDisableDropDownRegion.Disable();
-
 			fPausedReDrawScreenFlag = TRUE;
-			fMouseRegionsCreated  = FALSE;
 			gubFlowerDestDropDownMode = FLOWER_ORDER_DROP_DOWN_NO_ACTION;
 
 			//enable the text entry fields
