@@ -1,3 +1,4 @@
+#include "Button_System.h"
 #include "CharProfile.h"
 #include "Directories.h"
 #include "Font.h"
@@ -32,6 +33,19 @@ static void BtnIMPAboutUsCallback(GUI_BUTTON *btn, UINT32 reason);
 // IMP homepage buttons
 GUIButtonRef giIMPHomePageButton[1];
 static BUTTON_PICS* giIMPHomePageButtonImage[1];
+
+#ifdef __ANDROID__
+static GUIButtonRef giIMPSubmitActivationButton;
+static bool fIMPSubmitActivationPending;
+
+static void BtnIMPSubmitActivationCallback(GUI_BUTTON*, UINT32 reason)
+{
+	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	{
+		fIMPSubmitActivationPending = true;
+	}
+}
+#endif
 
 static void InitImpHomepageTextInputBoxes(void) {
 	InitTextInputMode();
@@ -78,6 +92,12 @@ static void ProcessPlayerInputActivationString(void)
 
 static void GetPlayerKeyBoardInputForIMPHomePage(void)
 {
+#ifdef __ANDROID__
+	// Mouse/touch are dispatched before text events in the game loop.
+	bool submitActivation = fIMPSubmitActivationPending;
+	fIMPSubmitActivationPending = false;
+	bool cancelled = false;
+#endif
 	InputAtom					InputEvent;
 	while (DequeueSpecificEvent(&InputEvent, KEYBOARD_EVENTS))
 	{
@@ -89,7 +109,11 @@ static void GetPlayerKeyBoardInputForIMPHomePage(void)
 					if(InputEvent.usEvent == KEY_UP)
 					{
 						// return hit, check to see if current player activation string is a valid one
+#ifdef __ANDROID__
+						submitActivation = true;
+#else
 						ProcessPlayerInputActivationString( );
+#endif
 					}
 					break;
 
@@ -97,6 +121,9 @@ static void GetPlayerKeyBoardInputForIMPHomePage(void)
 					if (InputEvent.usEvent == KEY_DOWN)
 					{
 						HandleLapTopESCKey();
+#ifdef __ANDROID__
+						cancelled = true;
+#endif
 					}
 					break;
 
@@ -105,6 +132,12 @@ static void GetPlayerKeyBoardInputForIMPHomePage(void)
 			}
 		}
 	}
+#ifdef __ANDROID__
+	if (submitActivation && !cancelled && iCurrentImpPage == IMP_HOME_PAGE)
+	{
+		ProcessPlayerInputActivationString();
+	}
+#endif
 }
 
 static void CreateIMPHomePageButtons(void)
@@ -124,6 +157,15 @@ static void CreateIMPHomePageButtons(void)
 					BtnIMPAboutUsCallback);
 
 	giIMPHomePageButton[0]->SetCursor(CURSOR_WWW);
+
+#ifdef __ANDROID__
+	giIMPSubmitActivationButton = CreateTextButton(
+		pImpButtonText[24], FONT12ARIAL, FONT_BLACK, FONT_BLACK,
+		(IMP_PLAYER_ACTIVATION_STRING_X) + IMP_PLAYER_ACTIVATION_STRING_WIDTH + 10,
+		(IMP_PLAYER_ACTIVATION_STRING_Y) - 4, 70, 32, MSYS_PRIORITY_HIGH,
+		BtnIMPSubmitActivationCallback);
+	giIMPSubmitActivationButton->SetCursor(CURSOR_WWW);
+#endif
 }
 
 
@@ -134,6 +176,10 @@ static void RemoveIMPHomePageButtons(void)
 	// the about us button
 	RemoveButton(giIMPHomePageButton[0] );
 	UnloadButtonImage(giIMPHomePageButtonImage[0] );
+#ifdef __ANDROID__
+	RemoveButton(giIMPSubmitActivationButton);
+	fIMPSubmitActivationPending = false;
+#endif
 }
 
 
