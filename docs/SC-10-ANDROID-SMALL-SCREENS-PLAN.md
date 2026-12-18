@@ -358,6 +358,8 @@ Riscos e cenários não verificados:
 
 - **F031 (criação de conta M.E.R.C.):** a conta mantém o primeiro número mesmo com dois eventos de ativação antes da saída; criação, cancelamento e eventos em fila passaram em teste isolado com rato/toque simulados. Falta validação no Pixel 8.
 
+- **F032 (fichas M.E.R.C.):** Contratar fica inativo entre a mudança de perfil e o redesenho; navegação seguida de contratação antes/depois do redesenho passou em teste C++ isolado com rato/toque simulados. Falta validação no Pixel 8.
+
 ## Decisões e dados por recolher
 
 1. **Decidido pelo utilizador:** uma fase por ecrã, incluindo Main Title, computador, cada página do computador, tática, combate e todos os restantes ecrãs. O alvo físico inicial é Pixel 8 (~6") na horizontal, complementado por emuladores. A UI deve adaptar-se automaticamente a outros tamanhos.
