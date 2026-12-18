@@ -2300,19 +2300,19 @@ static void DisplayNumberOfPagesToThisEmail(INT32 const iViewerY)
 }
 
 
-static INT32 GetNumberOfPagesToEmail(void)
+static INT32 GetNumberOfPagesToEmail(Record* const start)
 {
 	Record* pTempRecord;
 	INT32 iNumberOfPagesToEmail = 0;
 
 
 	// set temp record to head of list
-	pTempRecord=pMessageRecordList;
+	pTempRecord=start;
 
 	// run through messages, and find out how many
 	while( pTempRecord )
 	{
-		pTempRecord = GetFirstRecordOnThisPage(pMessageRecordList, iNumberOfPagesToEmail);
+		pTempRecord = GetFirstRecordOnThisPage(start, iNumberOfPagesToEmail);
 		iNumberOfPagesToEmail++;
 	}
 
@@ -2360,7 +2360,7 @@ static void PreProcessEmail(Email* const m)
 	}
 
 	// get number of pages to this email
-	giNumberOfPagesToCurrentEmail = GetNumberOfPagesToEmail();
+	giNumberOfPagesToCurrentEmail = GetNumberOfPagesToEmail(start);
 
 	INT32 h = 0;
 	for (Record const* i = start; i; i = i->Next)
