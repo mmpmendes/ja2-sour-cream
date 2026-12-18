@@ -191,7 +191,7 @@ Os nomes abaixo correspondem a `LaptopMode` em `Laptop.h`; modos transitórios o
 | F049 | `LAPTOP_MODE_INSURANCE_COMMENTS` | Comentários, scroll e retorno (`Insurance_Comments.cc`). **Código partilhado:** links inferiores, título e remoção das regiões verificados com rato e toque simulados; legibilidade no Pixel continua por validar. |
 | F050 | `LAPTOP_MODE_FUNERAL` | Página/links e regresso (`Funeral.cc`). **Código partilhado:** corrigido desaparecimento do aviso num redesenho com a área de toque ainda ativa; 408 verificações isoladas de links, redesenho e regresso passaram com rato e toque simulados. Falta validação visual no Pixel. |
 | F051 | `LAPTOP_MODE_BROKEN_LINK` | Erro de ligação com saída visível (`BrokenLink.cc`). |
-| F052 | `LAPTOP_MODE_BOBBYR_SHIPMENTS` | Estado de encomendas, páginas e retorno (`BobbyRShipments.cc`). |
+| F052 | `LAPTOP_MODE_BOBBYR_SHIPMENTS` | Estado de encomendas, páginas e retorno (`BobbyRShipments.cc`). **Código partilhado:** lista, seleção e detalhes agora usam os mesmos envios ativos e visíveis, dentro das 13 linhas existentes; posição de Home corrigida quando a origem se desloca. 322 verificações isoladas passaram com rato e toque simulados. Falta validação visual no Pixel. |
 | F053 | IMP — entrada `IMP_Begin_Screen` | Iniciar/criar perfil; auditar como subecrã próprio (`IMP_Begin_Screen.cc`). |
 | F054 | IMP — questionário `IMP_Personality_Quiz` | Respostas, avançar/voltar e seleção legível (`IMP_Personality_Quiz.cc`). |
 | F055 | IMP — atributos `IMP_Attribute_Selection` | Distribuir pontos com controlo fino e confirmação; regras iguais (`IMP_Attribute_Selection.cc`). |
