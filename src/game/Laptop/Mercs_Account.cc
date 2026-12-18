@@ -25,6 +25,8 @@
 #include "GameInstance.h"
 #include "ContentManager.h"
 
+#include <bitset>
+
 #include <string_theory/format>
 #include <string_theory/string>
 
@@ -179,14 +181,46 @@ void RenderMercsAccount()
 static void MercAuthorizePaymentMessageBoxCallBack(MessageBoxReturnValue);
 
 
+template<typename OnAffordableBill>
+static INT32 ForEachAffordableMercBill(OnAffordableBill onAffordableBill)
+{
+	INT32 payment = 0;
+	std::bitset<NUM_PROFILES> coveredProfiles;
+	for (const MERCListingModel* listing : GCM->getMERCListings())
+	{
+		const ProfileID id = GetProfileIDFromMERCListing(listing);
+		// Two listings can resolve to the same profile when Larry relapses.
+		if (coveredProfiles.test(id)) continue;
+		MERCPROFILESTRUCT& profile = GetProfile(id);
+		if (!IsMercOnTeam(id) && profile.iMercMercContractLength == 0) continue;
+
+		const INT32 charge = profile.sSalary * profile.iMercMercContractLength;
+		if (LaptopSaveInfo.iCurrentBalance >= payment + charge)
+		{
+			payment += charge;
+			coveredProfiles.set(id);
+			onAffordableBill(profile, charge);
+		}
+	}
+	return payment;
+}
+
+
 static void BtnMercAuthorizeButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
+		const INT32 payment = ForEachAffordableMercBill([](const MERCPROFILESTRUCT&, INT32) {});
+		if (payment == 0)
+		{
+			gfMercPlayerDoesntHaveEnoughMoney_DisplayWarning = TRUE;
+			return;
+		}
+
 		ST::string wzAuthorizeString;
 		ST::string wzDollarAmount;
 
-		wzDollarAmount = SPrintMoney(giMercTotalContractCharge);
+		wzDollarAmount = SPrintMoney(payment);
 
 		//create the string to show to the user
 		wzAuthorizeString = st_format_printf(MercAccountText[MERC_ACCOUNT_AUTHORIZE_CONFIRMATION], wzDollarAmount);
@@ -259,35 +293,10 @@ static void DisplayHiredMercs(void)
 
 static void SettleMercAccounts(void)
 {
-	//SOLDIERTYPE *pSoldier;
-	INT32	iPartialPayment=0;
-	INT32	iContractCharge=0;
-
-
-	//loop through all the MERC mercs the player has on the team
-	for (const MERCListingModel* m : GCM->getMERCListings())
-	{
-		ProfileID ubMercID = GetProfileIDFromMERCListing(m);
-
-		//if the merc is on the team, or does the player owe money for a fired merc
-		if( IsMercOnTeam( ubMercID ) || ( gMercProfiles[ ubMercID ].iMercMercContractLength != 0 ) )
-		{
-			//Calc the contract charge
-			iContractCharge = gMercProfiles[ ubMercID ].sSalary * gMercProfiles[ ubMercID ].iMercMercContractLength;
-
-			//if the player can afford to pay this merc
-			if( LaptopSaveInfo.iCurrentBalance >= iPartialPayment + iContractCharge )
-			{
-				//Then reset the merc contract counter
-				gMercProfiles[ ubMercID ].iMercMercContractLength = 0;
-
-				//Add this mercs contract charge to the total
-				iPartialPayment += iContractCharge;
-
-				gMercProfiles[ ubMercID ].uiTotalCostToDate += iContractCharge;
-			}
-		}
-	}
+	const INT32 iPartialPayment = ForEachAffordableMercBill([](MERCPROFILESTRUCT& profile, INT32 charge) {
+		profile.iMercMercContractLength = 0;
+		profile.uiTotalCostToDate += charge;
+	});
 
 	if( iPartialPayment == 0 )
 	{

@@ -354,6 +354,8 @@ Riscos e cenários não verificados:
 
 - **F029 (entrada M.E.R.C.):** corrigida a área de toque que conservava o tamanho da primeira legenda do Speck; casos curta→longa e longa→curta passaram num teste isolado com rato/toque simulados. Falta validação no Pixel 8.
 
+- **F030 (conta M.E.R.C.):** a confirmação passou a mostrar o valor efetivo do pagamento parcial, sem alterar a seleção de faturas; quatro saldos e cancelamento passaram em teste isolado com rato/toque simulados. Falta validação no Pixel 8.
+
 ## Decisões e dados por recolher
 
 1. **Decidido pelo utilizador:** uma fase por ecrã, incluindo Main Title, computador, cada página do computador, tática, combate e todos os restantes ecrãs. O alvo físico inicial é Pixel 8 (~6") na horizontal, complementado por emuladores. A UI deve adaptar-se automaticamente a outros tamanhos.
