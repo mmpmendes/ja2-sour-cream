@@ -2692,13 +2692,7 @@ static void HandleCurrentVideoConfMode(void)
 
 static void EnableDisableCurrentVideoConferenceButtons(BOOLEAN const fEnable)
 {
-	static BOOLEAN fCreated = FALSE;
-
-	if (fCreated == fEnable) return;
-	fCreated = fEnable;
-
-	//HB: typo missing "!"
-	// Enable/disable buttons behind the acknowlegde button
+	// These buttons can be recreated between popups. Always update the current buttons.
 	for (INT8 i = 0; i != 3; ++i) EnableButton(giContractLengthButton[i], !fEnable);
 	for (INT8 i = 0; i != 2; ++i) EnableButton(giBuyEquipmentButton[i],   !fEnable);
 	for (INT8 i = 0; i != 2; ++i) EnableButton(giAuthorizeButton[i],      !fEnable);
