@@ -2570,23 +2570,21 @@ static void LaptopMinimizeProgramButtonCallback(GUI_BUTTON* btn, UINT32 reason)
 
 static INT32 FindLastProgramStillOpen(void)
 {
-	INT32 iLowestValue = 6;
-	INT32 iLowestValueProgram = 6;
+	const INT32 noProgram = std::size(gLaptopProgramQueueList);
+	INT32 lastOpenProgram = noProgram;
 
-	// returns ID of last program open and not minimized
-	for (INT32 i = 0; i < 6; ++i)
+	// Repeated selections can age an open program beyond the number of programs.
+	for (INT32 i = 0; i < noProgram; ++i)
 	{
-		if (gLaptopProgramStates[i] != LAPTOP_PROGRAM_MINIMIZED)
+		if (gLaptopProgramStates[i] != LAPTOP_PROGRAM_MINIMIZED &&
+			(lastOpenProgram == noProgram ||
+			 gLaptopProgramQueueList[i] < gLaptopProgramQueueList[lastOpenProgram]))
 		{
-			if (gLaptopProgramQueueList[i] < iLowestValue)
-			{
-				iLowestValue = gLaptopProgramQueueList[i];
-				iLowestValueProgram = i;
-			}
+			lastOpenProgram = i;
 		}
 	}
 
-	return iLowestValueProgram;
+	return lastOpenProgram;
 }
 
 
