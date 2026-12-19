@@ -332,6 +332,11 @@ GUIButtonRef giCharInfoButton[2];
 GUIButtonRef giMapInvDoneButton;
 
 GUIButtonRef giMapContractButton;
+#ifdef __ANDROID__
+static GUIButtonRef gTeamMultiSelectButton;
+static bool gTeamMultiSelect;
+static bool gTeamMultiSelectVisible;
+#endif
 
 INT32 giSortStateForMapScreenList = 0;
 
@@ -1335,6 +1340,11 @@ void MapScreenShutdown(void)
 
 
 static void AddTeamPanelSortButtonsForMapScreen(void);
+#ifdef __ANDROID__
+static void CreateTeamMultiSelectButton();
+static void UpdateTeamMultiSelectButton();
+static void DestroyTeamMultiSelectButton();
+#endif
 static void BlitBackgroundToSaveBuffer(void);
 static void CheckForAndRenderNewMailOverlay(void);
 static void CheckForInventoryModeCancellation(void);
@@ -1555,6 +1565,9 @@ ScreenID MapScreenHandle(void)
 
 		// create mouse regions
 		CreateMouseRegionsForTeamList( );
+#ifdef __ANDROID__
+		CreateTeamMultiSelectButton();
+#endif
 
 		ReBuildCharactersList( );
 
@@ -1754,6 +1767,9 @@ ScreenID MapScreenHandle(void)
 
 	// update these buttons
 	UpdateStatusOfMapSortButtons( );
+#ifdef __ANDROID__
+	UpdateTeamMultiSelectButton();
+#endif
 
 	// if in inventory mode, make sure it's still ok
 	CheckForInventoryModeCancellation();
@@ -3115,6 +3131,9 @@ void EndMapScreen( BOOLEAN fDuringFade )
 	}
 
 	DestroyMouseRegionsForTeamList( );
+#ifdef __ANDROID__
+	DestroyTeamMultiSelectButton();
+#endif
 
 	MSYS_RemoveRegion( &gMapViewRegion );
 	MSYS_RemoveRegion( &gCharInfoFaceRegion);
@@ -4267,6 +4286,70 @@ static void ContractButtonCallback(GUI_BUTTON* btn, UINT32 reason)
 }
 
 
+#ifdef __ANDROID__
+static bool CanUseTeamMultiSelect()
+{
+	return fInMapMode && !fLockOutMapScreenInterface && !gfPreBattleInterfaceActive &&
+		!fDisableDueToBattleRoster && !fDisableMapInterfaceDueToBattle &&
+		!fShowInventoryFlag && !fShowMapInventoryPool && !gpItemPointer && !fMapInventoryItem &&
+		!fShowAssignmentMenu && !fShowContractMenu && !fShowMapScreenMovementList &&
+		!g_dialogue_box && sSelectedMilitiaTown == 0 &&
+		bSelectedDestChar == -1 && !fPlotForHelicopter;
+}
+
+static void SetTeamMultiSelect(bool enabled)
+{
+	gTeamMultiSelect = enabled;
+	gTeamMultiSelectButton->SpecifyText(
+		enabled ? "Done selecting" : "Multi-select");
+	MarkAButtonDirty(gTeamMultiSelectButton);
+}
+
+static void TeamMultiSelectButtonCallback(GUI_BUTTON*, UINT32 reason)
+{
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && CanUseTeamMultiSelect())
+	{
+		SetTeamMultiSelect(!gTeamMultiSelect);
+	}
+}
+
+static void CreateTeamMultiSelectButton()
+{
+	// Between the hand slot and the sort buttons, above the list.
+	gTeamMultiSelectButton = CreateTextButton("Multi-select", FONT12ARIAL,
+		FONT_MCOLOR_WHITE, DEFAULT_SHADOW, STD_SCREEN_X + 11, STD_SCREEN_Y + 105,
+		145, 19, MSYS_PRIORITY_HIGHEST - 5, TeamMultiSelectButtonCallback);
+	gTeamMultiSelectButton->SetFastHelpText("Tap names to add or remove them from the selection");
+	gTeamMultiSelect = false;
+	gTeamMultiSelectVisible = true;
+}
+
+static void UpdateTeamMultiSelectButton()
+{
+	const bool visible = CanUseTeamMultiSelect();
+	if (visible != gTeamMultiSelectVisible)
+	{
+		gTeamMultiSelectVisible = visible;
+		if (visible) ShowButton(gTeamMultiSelectButton);
+		else
+		{
+			if (gTeamMultiSelect) SetTeamMultiSelect(false);
+			HideButton(gTeamMultiSelectButton);
+			fCharacterInfoPanelDirty = TRUE;
+			fTeamPanelDirty = TRUE;
+		}
+	}
+	if (visible) MarkAButtonDirty(gTeamMultiSelectButton);
+}
+
+static void DestroyTeamMultiSelectButton()
+{
+	RemoveButton(gTeamMultiSelectButton);
+	gTeamMultiSelect = false;
+	gTeamMultiSelectVisible = false;
+}
+#endif
+
 static BOOLEAN HandleCtrlOrShiftInTeamPanel(INT8 bCharNumber);
 
 
@@ -4283,6 +4366,15 @@ static void TeamListInfoRegionBtnCallBackPrimary(MOUSE_REGION* pRegion, UINT32 i
 	const SOLDIERTYPE* const pSoldier = gCharactersList[iValue].merc;
 	if (pSoldier != NULL)
 	{
+#ifdef __ANDROID__
+		if (gTeamMultiSelect && CanUseTeamMultiSelect())
+		{
+			ToggleEntryInSelectedList(static_cast<INT8>(iValue));
+			fTeamPanelDirty = TRUE;
+			fCharacterInfoPanelDirty = TRUE;
+			return;
+		}
+#endif
 		if ( HandleCtrlOrShiftInTeamPanel( ( INT8 ) iValue ) )
 		{
 			return;
