@@ -245,10 +245,10 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F086 | Helicóptero | Selecionar destino e cancelar. **Código partilhado:** cancelar restaura só o percurso anterior do helicóptero e repetir o pedido não substitui esse percurso (`MapScreen.cc`). 144 verificações isoladas passaram. Validação de viagem e no Pixel pendente. |
 | F087 | Inventário estratégico | **Código partilhado:** toques atrasados não mexem em itens depois de pedir o fecho; tentar combinar só abre os detalhes, sem trocar os itens (`MapScreen.cc`). 64 verificações isoladas passaram. Validação em campanha e Pixel pendentes. |
 | F088 | Pool de itens do setor | **Código partilhado:** não fecha com item no cursor e impede transferências para uma página antes de ser desenhada (`Map_Screen_Interface_Map_Inventory.cc`). 72 verificações isoladas passaram. Validação de persistência em campanha e Pixel pendentes. |
-| F089 | Painel de mina/cidade | Texto, navegação, botão pequeno (`Map_Screen_Interface_TownMine_Info.cc`). |
-| F090 | Gestão de milícia | Escolhas, confirmação, sem mudar regras (`Map_Screen_Interface_Map.cc`). |
-| F091 | Contrato de mercenário | Renovar/cancelar e conferir valores (`Merc_Contract.cc`). |
-| F092 | Painel inferior/tempo | Avanço, pausa, mensagens e retorno (`Map_Screen_Interface_Bottom.cc`). |
+| F089 | Painel de mina/cidade | **Código partilhado:** ignora ativações atrasadas dos botões depois de fechar o painel; Fechar já não pode ser seguido por Inventário no mesmo encadeamento de eventos. 54 verificações isoladas dos callbacks. Legibilidade e alvos no Pixel por validar. |
+| F090 | Gestão de milícia | **Código partilhado:** os botões de patente só atuam no setor e cidade apresentados; Concluir exige cursor vazio, mesmo sem setor selecionado. Auto não atua após fechar. 73 verificações isoladas; campanha e Pixel pendentes. |
+| F091 | Contrato de mercenário | **Código partilhado:** callbacks atrasados deixam de renovar ou despedir após fechar o menu (`Assignments.cc`). 250 verificações isoladas dos callbacks e 465 da lógica de preço/duração, com contabilidade simulada. Campanha e Pixel pendentes. |
+| F092 | Painel inferior/tempo | **Código partilhado:** os avisos de avanço do tempo indisponível acompanham os controlos em layouts deslocados. 8 300 verificações isoladas das regiões e 1 144 dos comandos de tempo, mensagens e saídas (motor simulado). Campanha e Pixel pendentes. |
 
 ### Restantes ecrãs, modais e IDs do motor
 

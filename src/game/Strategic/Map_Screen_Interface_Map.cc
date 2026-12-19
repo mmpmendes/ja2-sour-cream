@@ -2963,6 +2963,18 @@ static void MilitiaButtonCallbackPrimary(GUI_BUTTON* btn, UINT32 reason);
 static void MilitiaButtonCallbackSecondary(GUI_BUTTON* btn, UINT32 reason);
 
 
+static INT16 sMilitiaRankButtonTown = 0;
+static INT16 sMilitiaRankButtonSector = -1;
+
+// Pointer events can arrive before the rank buttons are rebuilt for a new selection.
+static bool MilitiaRankButtonsMatchSelection()
+{
+	return fMilitiaMapButtonsCreated && fShowMilitia && sSelectedMilitiaTown != 0 &&
+		sSectorMilitiaMapSector != -1 && sMilitiaRankButtonTown == sSelectedMilitiaTown &&
+		sMilitiaRankButtonSector == sSectorMilitiaMapSector;
+}
+
+
 void CreateDestroyMilitiaSectorButtons()
 {
 	static INT16 sOldSectorValue = -1;
@@ -2985,10 +2997,12 @@ void CreateDestroyMilitiaSectorButtons()
 
 		CreateScreenMaskForMoveBox();
 
+		sMilitiaRankButtonTown = sSelectedMilitiaTown;
+		sMilitiaRankButtonSector = sSectorMilitiaMapSector;
 		// Set the fact that the buttons are created
 		fMilitiaMapButtonsCreated = true;
 	}
-	else if (fMilitiaMapButtonsCreated && (sOldSectorValue != sSectorMilitiaMapSector || !fShowMilitia || !sSelectedMilitiaTown || sSectorMilitiaMapSector == -1))
+	else if (fMilitiaMapButtonsCreated && !MilitiaRankButtonsMatchSelection())
 	{
 		sOldSectorValue = sSectorMilitiaMapSector;
 
@@ -3040,6 +3054,8 @@ static void SetMilitiaMapButtonsText()
 
 static void MilitiaButtonCallbackPrimary(GUI_BUTTON *btn, UINT32 reason)
 {
+	if (!MilitiaRankButtonsMatchSelection()) return;
+
 	INT32 const iValue = btn->GetUserData();
 
 	// get the sector value for the upper left corner
@@ -3051,6 +3067,8 @@ static void MilitiaButtonCallbackPrimary(GUI_BUTTON *btn, UINT32 reason)
 
 static void MilitiaButtonCallbackSecondary(GUI_BUTTON *btn, UINT32 reason)
 {
+	if (!MilitiaRankButtonsMatchSelection()) return;
+
 	INT32 const iValue = btn->GetUserData();
 
 	// get the sector value for the upper left corner
@@ -3323,7 +3341,7 @@ static void DeleteMilitiaPanelBottomButton(void)
 
 static void MilitiaAutoButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && fShowMilitia && sSelectedMilitiaTown != 0)
 	{
 		// distribute troops over all the sectors under control
 		HandleEveningOutOfTroopsAmongstSectors();
@@ -3332,9 +3350,15 @@ static void MilitiaAutoButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 }
 
 
+static bool HaveMilitiaOnCursor()
+{
+	return sGreensOnCursor != 0 || sRegularsOnCursor != 0 || sElitesOnCursor != 0;
+}
+
+
 static void MilitiaDoneButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && fShowMilitia && sSelectedMilitiaTown != 0 && !HaveMilitiaOnCursor())
 	{
 		// reset fact we are in the box
 		sSelectedMilitiaTown = 0;
@@ -3412,11 +3436,8 @@ static void DrawTownMilitiaForcesOnMap()
 
 static void CheckAndUpdateStatesOfSelectedMilitiaSectorButtons()
 {
-	if (!fMilitiaMapButtonsCreated)
-	{
-		EnableButton(giMapMilitiaButton[4]);
-		return;
-	}
+	EnableButton(giMapMilitiaButton[4], !HaveMilitiaOnCursor());
+	if (!MilitiaRankButtonsMatchSelection()) return;
 
 	INT16      const  base_sector = GetBaseSectorForCurrentTown();
 	INT16      const  sector      = base_sector + (sSectorMilitiaMapSector % MILITIA_BOX_ROWS + sSectorMilitiaMapSector / MILITIA_BOX_ROWS * 16);
@@ -3424,7 +3445,6 @@ static void CheckAndUpdateStatesOfSelectedMilitiaSectorButtons()
 	INT32      const  n_green     = si.ubNumberOfCivsAtLevel[GREEN_MILITIA]   + sGreensOnCursor;
 	INT32      const  n_regular   = si.ubNumberOfCivsAtLevel[REGULAR_MILITIA] + sRegularsOnCursor;
 	INT32      const  n_elite     = si.ubNumberOfCivsAtLevel[ELITE_MILITIA]   + sElitesOnCursor;
-	EnableButton(giMapMilitiaButton[4], sGreensOnCursor + sRegularsOnCursor + sElitesOnCursor == 0); // Done
 	EnableButton(giMapMilitiaButton[0], n_green   != 0); // greens button
 	EnableButton(giMapMilitiaButton[1], n_regular != 0); // regulars button
 	EnableButton(giMapMilitiaButton[2], n_elite   != 0); // elites button
