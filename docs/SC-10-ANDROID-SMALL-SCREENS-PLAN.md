@@ -206,7 +206,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F059 | `IMP_MainPage` | Navegação e entrada no fluxo. **Código partilhado:** toques tardios já não trocam o destino nem passam por cima de avisos; o gráfico do retrato é libertado ao sair. 120 verificações isoladas passaram, incluindo a revisão final. Falta validação no Pixel. |
 | F060 | `IMP_HomePage` | Links e retorno. **Código partilhado:** Esc tem prioridade sobre Enter na mesma atualização e a ativação é processada uma vez; «Sobre nós» continua a permitir voltar. 64 cenários adicionais passaram nas variantes desktop e Android simuladas. Falta validação no Pixel. |
 | F061 | `IMP_AboutUs` | Texto/scroll e retorno. |
-| F062 | `IMP_Personality_Entrance` | Iniciar questionário sem toque errado. |
+| F062 | `IMP_Personality_Entrance` | Iniciar questionário sem toque errado. **Código partilhado:** um toque tardio em Iniciar já não anula Cancelar; o questionário e a escolha direta continuam a abrir conforme a configuração. 288 verificações isoladas passaram. Falta validação no Pixel. |
 | F063 | `IMP_Personality_Finish` | Rever resultado e avançar/voltar. |
 | F064 | `IMP_Attribute_Entrance` | Iniciar atributos e voltar. |
 | F065 | `IMP_Attribute_Finish` | Rever atributos sem alterar pontos. |
