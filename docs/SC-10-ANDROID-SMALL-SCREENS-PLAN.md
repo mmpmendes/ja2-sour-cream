@@ -243,7 +243,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F084 | Menu de movimento/viagem | Rota, veículo, confirmação/cancelamento. **Código partilhado:** cancelar uma rota em grupo repõe o percurso anterior de cada mercenário ou veículo, em vez de copiar o do primeiro. 80 verificações isoladas passaram. Validação em campanha e Pixel pendentes. |
 | F085 | Menu de atribuições | Trabalho/descanso/treino, escolha exata (`Assignments.cc`). **Código partilhado:** eventos atrasados não aplicam uma atribuição depois de fechar o menu ou cancelar o submenu. 48 verificações isoladas passaram. Validação em campanha e Pixel pendentes. |
 | F086 | Helicóptero | Selecionar destino e cancelar. **Código partilhado:** cancelar restaura só o percurso anterior do helicóptero e repetir o pedido não substitui esse percurso (`MapScreen.cc`). 144 verificações isoladas passaram. Validação de viagem e no Pixel pendente. |
-| F087 | Inventário estratégico | Item entre mercenários, confirmar/cancelar (`Map_Screen_Interface_Map_Inventory.cc`). |
+| F087 | Inventário estratégico | **Código partilhado:** toques atrasados não mexem em itens depois de pedir o fecho; tentar combinar só abre os detalhes, sem trocar os itens (`MapScreen.cc`). 64 verificações isoladas passaram. Validação em campanha e Pixel pendentes. |
 | F088 | Pool de itens do setor | Páginas, transferência, sair sem perda (`Map_Screen_Interface_Map_Inventory.cc`). |
 | F089 | Painel de mina/cidade | Texto, navegação, botão pequeno (`Map_Screen_Interface_TownMine_Info.cc`). |
 | F090 | Gestão de milícia | Escolhas, confirmação, sem mudar regras (`Map_Screen_Interface_Map.cc`). |
