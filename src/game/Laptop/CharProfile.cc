@@ -21,6 +21,7 @@
 #include "IMP_Personality_Finish.h"
 #include "IMP_Confirm.h"
 #include "LaptopSave.h"
+#include "MessageBoxScreen.h"
 #include "Button_System.h"
 #include "Debug.h"
 #include "Font_Control.h"
@@ -596,6 +597,7 @@ static void BtnIMPCancelCallback(GUI_BUTTON *, UINT32 reason)
 				break;
 
 			case IMP_FINISH:
+				if (gfInMsgBox) break;
 				iCurrentImpPage = IMP_MAIN_PAGE;
 				iCurrentProfileMode = 4;
 				fFinishedCharGeneration = FALSE;

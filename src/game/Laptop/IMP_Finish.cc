@@ -103,7 +103,17 @@ static void MakeButton(UINT idx, const char* img_file, const ST::string& text, I
 	giIMPFinishButtonImage[idx] = img;
 	const INT16 text_col   = FONT_WHITE;
 	const INT16 shadow_col = DEFAULT_SHADOW;
-	GUIButtonRef const btn = CreateIconAndTextButton(img, text, FONT12ARIAL, text_col, shadow_col, text_col, shadow_col, x, y, MSYS_PRIORITY_HIGH, click);
+	GUIButtonRef const btn = CreateIconAndTextButton(img, text, FONT12ARIAL, text_col, shadow_col, text_col, shadow_col, x, y, MSYS_PRIORITY_HIGH,
+		[click](GUI_BUTTON* button, UINT32 reason)
+		{
+			// Input may still reach old controls while changing pages or opening a dialog.
+			if (iCurrentImpPage != IMP_FINISH || gfInMsgBox)
+			{
+				button->uiFlags &= ~BUTTON_CLICKED_ON;
+				return;
+			}
+			click(button, reason);
+		});
 	giIMPFinishButton[idx] = btn;
 	btn->SetCursor(CURSOR_WWW);
 }
@@ -300,6 +310,8 @@ static void DestroyCharacterPortrait(void)
 
 static void FinishMessageBoxCallBack(MessageBoxReturnValue const bExitValue)
 {
+	if (iCurrentImpPage != IMP_FINISH) return;
+
 	// yes, so start over, else stay here and do nothing for now
 	if( bExitValue == MSG_BOX_RETURN_YES )
 	{

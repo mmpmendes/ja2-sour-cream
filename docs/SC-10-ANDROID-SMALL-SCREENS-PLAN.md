@@ -212,7 +212,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F065 | `IMP_Attribute_Finish` | Rever atributos sem alterar pontos. **Código partilhado:** Cancelar em revisão regressa ao resumo e preserva os pontos; a confirmação ignora toques tardios em Sim/Não. 970 verificações isoladas passaram. Falta validação no Pixel. |
 | F066 | `IMP_SkillTraits` | Selecionar traços, ler estado e cancelar. **Código partilhado:** a marcação acompanha sempre a seleção; Cancelar em revisão regressa ao resumo e toques tardios não alteram a escolha. 17 980 verificações isoladas passaram. Falta validação no Pixel. |
 | F067 | `IMP_Compile_Character` | **Sem ecrã próprio:** prepara os dados para a confirmação do IMP. **Código partilhado:** repetir uma contratação falhada já não duplica nem apaga traços escolhidos diretamente. 87 556 verificações isoladas passaram. Falta validação do percurso no Pixel. |
-| F068 | `IMP_Finish` | Confirmação final e saída para computador. |
+| F068 | `IMP_Finish` | Confirmação final e saída para computador. **Código partilhado:** Concluir só prepara o perfil uma vez, toques tardios não anulam a saída ou revisão e o diálogo de reinício bloqueia os botões por baixo. 936 verificações isoladas passaram. Falta validação do percurso no Pixel. |
 
 **Regressão F008 adiada para o fim das fases do laptop:** executar, depois de F009–F032, a lista desktop via CUA e a validação de toque/ergonomia física registadas em [SC-10-F008-LAPTOP-FRAME.md](SC-10-F008-LAPTOP-FRAME.md). F008 permanece incompleta/em validação até esses testes serem feitos; os perfis AVD já executados são evidência anterior e não substituem esta validação final.
 
