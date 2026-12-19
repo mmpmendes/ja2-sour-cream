@@ -62,8 +62,8 @@ static INT32 iCurrentMechanical  = 55;
 static INT32 iCurrentMedical     = 55;
 static INT32 iCurrentExplosives  = 55;
 
-// which stat is message about stat at zero about
-static INT32 iCurrentStatAtZero = 0;
+// The skill awaiting confirmation, or -1 if there is no pending change.
+static INT32 iCurrentStatAtZero = -1;
 
 // total number of bonus points
 static INT32 iCurrentBonusPoints = 40;
@@ -164,6 +164,12 @@ static void DestroySlideRegionMouseRegions();
 
 void ExitIMPAttributeSelection(void)
 {
+	iCurrentStatAtZero = -1;
+	fSkillAtZeroWarning = FALSE;
+	gpCurrentScrollBox = nullptr;
+	giCurrentlySelectedStat = -1;
+	fSlideIsActive = FALSE;
+
 	DestroyAttributeSliderButtons();
 	DestroySlideRegionMouseRegions();
 	DestroyIMPAttributeSelectionButtons();
@@ -172,7 +178,7 @@ void ExitIMPAttributeSelection(void)
 }
 
 
-static void DecrementStat(INT32 iStatToDecrement);
+static void DecrementStat(INT32 iStatToDecrement, bool zeroConfirmed = false);
 static INT32 GetCurrentAttributeValue(INT32 iAttribute);
 static void IncrementStat(INT32 iStatToIncrement);
 static void ProcessAttributes(void);
@@ -190,8 +196,9 @@ INT32 MouseXPosToSkillValue(INT32 mouseXPos) {
 
 void HandleIMPAttributeSelection(void)
 {
-	// review mode, do not allow changes
-	if (fReviewStats) return;
+	// Do not edit while reviewing or while the confirmation is on screen.
+	if (fReviewStats || iCurrentImpPage != IMP_ATTRIBUTE_PAGE ||
+	    (iCurrentStatAtZero != -1 && !fSkillAtZeroWarning)) return;
 
 	// set the currently selectd slider bar
 	if ((IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMainFingerDown()) && gpCurrentScrollBox != NULL)
@@ -283,8 +290,11 @@ void HandleIMPAttributeSelection(void)
 	}
 	if (fSkillAtZeroWarning)
 	{
-		DoLapTopMessageBox(MSG_BOX_IMP_STYLE, pSkillAtZeroWarning, LAPTOP_SCREEN, MSG_BOX_FLAG_YESNO, StatAtZeroBoxCallBack);
 		fSkillAtZeroWarning = FALSE;
+		gpCurrentScrollBox = nullptr;
+		giCurrentlySelectedStat = -1;
+		fSlideIsActive = FALSE;
+		DoLapTopMessageBox(MSG_BOX_IMP_STYLE, pSkillAtZeroWarning, LAPTOP_SCREEN, MSG_BOX_FLAG_YESNO, StatAtZeroBoxCallBack);
 	}
 }
 
@@ -309,8 +319,7 @@ static void ProcessAttributes(void)
 
 static void IncrementStat(INT32 iStatToIncrement)
 {
-	// review mode, do not allow changes
-	if (fReviewStats) return;
+	if (fReviewStats || iCurrentImpPage != IMP_ATTRIBUTE_PAGE || iCurrentStatAtZero != -1) return;
 
 	INT32*  val = NULL;
 	switch (iStatToIncrement)
@@ -334,7 +343,6 @@ static void IncrementStat(INT32 iStatToIncrement)
 		{
 			*val = MIN_ATTRIBUTE_POINTS;
 			iCurrentBonusPoints -= ZERO_ATTRIBUTE_POINTS_VALUE;
-			fSkillAtZeroWarning  = FALSE;
 		}
 	}
 	else if (*val < MAX_ATTRIBUTE_POINTS)
@@ -348,10 +356,9 @@ static void IncrementStat(INT32 iStatToIncrement)
 }
 
 
-static void DecrementStat(INT32 iStatToDecrement)
+static void DecrementStat(INT32 iStatToDecrement, bool zeroConfirmed)
 {
-	// review mode, do not allow changes
-	if (fReviewStats) return;
+	if (fReviewStats || iCurrentImpPage != IMP_ATTRIBUTE_PAGE || iCurrentStatAtZero != -1) return;
 
 	BOOLEAN may_be_zero = FALSE;
 	INT32*  val         = NULL;
@@ -377,10 +384,16 @@ static void DecrementStat(INT32 iStatToDecrement)
 	}
 	else if (may_be_zero && *val == MIN_ATTRIBUTE_POINTS)
 	{
-		*val = 0;
-		iCurrentBonusPoints += ZERO_ATTRIBUTE_POINTS_VALUE;
-		iCurrentStatAtZero   = iStatToDecrement;
-		fSkillAtZeroWarning  = TRUE;
+		if (zeroConfirmed)
+		{
+			*val = 0;
+			iCurrentBonusPoints += ZERO_ATTRIBUTE_POINTS_VALUE;
+		}
+		else
+		{
+			iCurrentStatAtZero = iStatToDecrement;
+			fSkillAtZeroWarning = TRUE;
+		}
 	}
 }
 
@@ -414,7 +427,8 @@ static void DestroyIMPAttributeSelectionButtons(void)
 
 static void BtnIMPAttributeFinishCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_ATTRIBUTE_PAGE && iCurrentStatAtZero == -1 &&
+	    (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		//are we done diting, or just reviewing the stats?
 		if (fReviewStats)
@@ -553,6 +567,8 @@ static void DestroySlideRegionMouseRegions()
 
 static void SliderRegionButtonCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (fReviewStats || iCurrentImpPage != IMP_ATTRIBUTE_PAGE || iCurrentStatAtZero != -1) return;
+
 	static INT16 sOldX      = -1; // Changed from relative (to skill bar) to absolute position.
 	static INT32 iAttribute = -1;
 
@@ -779,19 +795,15 @@ void SetGeneratedCharacterAttributes(void)
 
 static void StatAtZeroBoxCallBack(MessageBoxReturnValue const bExitValue)
 {
-	// yes, so start over, else stay here and do nothing for now
-	switch (bExitValue)
-	{
-		case MSG_BOX_RETURN_YES:
-			MarkButtonsDirty();
-			break;
+	const INT32 stat = iCurrentStatAtZero;
+	iCurrentStatAtZero = -1;
+	if (stat == -1 || iCurrentImpPage != IMP_ATTRIBUTE_PAGE) return;
 
-		case MSG_BOX_RETURN_NO:
-			IncrementStat(iCurrentStatAtZero);
-			fHasAnySlidingBarMoved = TRUE;
-			MarkButtonsDirty();
-			break;
-		default:
-			break;
+	if (bExitValue == MSG_BOX_RETURN_YES)
+	{
+		DecrementStat(stat, true);
+		uiBarToReRender = -1;
+		fHasAnySlidingBarMoved = TRUE;
 	}
+	MarkButtonsDirty();
 }
