@@ -67,8 +67,10 @@ jobs:
           [[ "$ndk_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
-          # The pinned platform can be published on a preview SDK channel.
-          sdkmanager --install --channel=3 "platforms;android-$compile_sdk"  \
+          # From API 37, the SDK repository includes the minor API level in the platform ID.
+          sdk_platform="android-$compile_sdk"
+          if (( compile_sdk >= 37 )); then sdk_platform="$sdk_platform.0"; fi
+          sdkmanager --install "platforms;$sdk_platform"  \
             "build-tools;$ANDROID_BUILD_TOOLS" "cmake;$ANDROID_CMAKE" "ndk;$ndk_version"
           rustup toolchain install "$rust_version" --profile minimal
           rustup target add --toolchain "$rust_version"  \
