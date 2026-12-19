@@ -210,7 +210,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F063 | `IMP_Personality_Finish` | Rever resultado e avançar/voltar. **Código partilhado:** a primeira escolha prevalece, Cancelar não é anulado por um toque tardio e os botões são libertados em todas as fases da transição. 786 verificações isoladas passaram. Falta validação no Pixel. |
 | F064 | `IMP_Attribute_Entrance` | Iniciar atributos e voltar. **Código partilhado:** um toque tardio em Iniciar já não anula Cancelar nem repete a navegação. 736 verificações isoladas passaram. Falta validação no Pixel. |
 | F065 | `IMP_Attribute_Finish` | Rever atributos sem alterar pontos. **Código partilhado:** Cancelar em revisão regressa ao resumo e preserva os pontos; a confirmação ignora toques tardios em Sim/Não. 970 verificações isoladas passaram. Falta validação no Pixel. |
-| F066 | `IMP_SkillTraits` | Selecionar traços, ler estado e cancelar. |
+| F066 | `IMP_SkillTraits` | Selecionar traços, ler estado e cancelar. **Código partilhado:** a marcação acompanha sempre a seleção; Cancelar em revisão regressa ao resumo e toques tardios não alteram a escolha. 17 980 verificações isoladas passaram. Falta validação no Pixel. |
 | F067 | `IMP_Compile_Character` | Espera/resultado e retorno, sem mudar geração. |
 | F068 | `IMP_Finish` | Confirmação final e saída para computador. |
 
