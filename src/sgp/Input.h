@@ -40,6 +40,8 @@ struct InputAtom
 	UINT16 usEvent;
 	UINT32 usParam;
 	ST::utf32_buffer codepoints;
+	UINT16 pointerX;
+	UINT16 pointerY;
 };
 
 
