@@ -221,7 +221,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | Fase | Ecrã/estado único | Trabalho particular e verificação de saída |
 | --- | --- | --- |
 | F069 | **Ecrã tático em tempo real** `GAME_SCREEN` | Seleção, movimento, pan, interação e saída; zoom só no mundo (`Real_Time_Input.cc`, `Handle_UI.cc`). **Código partilhado:** largar o toque fora de uma célula válida ou sem personagem selecionada termina o gesto; a libertação de dois dedos antes do próximo frame não prepara deslocação. 1 184 verificações isoladas de seleção e pan passaram. Falta validar o percurso completo, incluindo escala, interação e saída, no Pixel. |
-| F070 | **Ecrã de combate por turnos** `GAME_SCREEN` | Alvo, mira, modo de fogo, postura, AP e fim de turno; ação só após confirmação (`Turn_Based_Input.cc`, `Touch_UI.cc`). |
+| F070 | **Ecrã de combate por turnos** `GAME_SCREEN` | Alvo, mira, modo de fogo, postura, AP e fim de turno; ação só após confirmação (`Turn_Based_Input.cc`, `Touch_UI.cc`). **Código partilhado:** largar o toque termina o gesto de câmara, mesmo sem célula válida; só um toque longo ativo numa personagem selecionada pode abrir a postura. 1 216 verificações isoladas passaram. Validação do percurso completo no Pixel pendente. |
 | F071 | Painel de equipa tático | Retratos, seleção e comandos (`Interface_Panels.cc`). |
 | F072 | Radar tático | Visibilidade, toque para navegar e coordenadas (`Radar_Screen.cc`). |
 | F073 | Inventário tático | Equipar, trocar, combinar, soltar e cancelar (`Interface_Items.cc`). |

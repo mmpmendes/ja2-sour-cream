@@ -1240,8 +1240,22 @@ void TacticalViewPortTouchCallbackTB(MOUSE_REGION* region, UINT32 reason) {
 			}
 		}
 	} else if (reason & MSYS_CALLBACK_REASON_TFINGER_UP) {
-		auto selected = GetSelectedMan();
+		const auto* downTarget = gLastDownUIFullTarget;
+		// The input layer only forwards the active finger's release.
+		gUIFingersDown = 0;
+		gLastDownUIFullTarget = nullptr;
 
+		if (gCurrentUIMode == PAN_MODE || guiPendingOverrideEvent == P_PANMODE) {
+			if (gCurrentUIMode == PAN_MODE) {
+				TogglePanMode();
+			} else {
+				// The gesture ended before the UI could enter pan mode.
+				guiPendingOverrideEvent = A_CHANGE_TO_MOVE;
+			}
+			return;
+		}
+
+		auto selected = GetSelectedMan();
 		if (guiCurrentCursorGridNo == NOWHERE || selected == NULL) return;
 
 		if ( gpItemPointer != NULL ) {
@@ -1256,7 +1270,7 @@ void TacticalViewPortTouchCallbackTB(MOUSE_REGION* region, UINT32 reason) {
 				case LOOKCURSOR_MODE:
 				case HANDCURSOR_MODE:
 				case TALKCURSOR_MODE:
-					if (gUIFullTarget != NULL && gUIFullTarget == gLastDownUIFullTarget &&
+					if (gUIFullTarget != NULL && gUIFullTarget == downTarget &&
 							(guiUIFullTargetFlags & OWNED_MERC) &&
 							!(guiUIFullTargetFlags & UNCONSCIOUS_MERC))
 					{
@@ -1280,20 +1294,15 @@ void TacticalViewPortTouchCallbackTB(MOUSE_REGION* region, UINT32 reason) {
 				case ADJUST_STANCE_MODE:
 					guiPendingOverrideEvent = PADJ_ADJUST_STANCE;
 					break;
-				case PAN_MODE:
-					TogglePanMode();
-					break;
 				default:
 					break;
 			}
 		}
-		// We dont get the second up event, so reset here
-		gUIFingersDown = 0;
-		gLastDownUIFullTarget = NULL;
 	} else if (reason & MSYS_CALLBACK_REASON_TFINGER_REPEAT) {
 		auto selected = GetSelectedMan();
 
-		if (selected == gUIFullTarget && selected == gLastDownUIFullTarget) {
+		if (gUIFingersDown == 1 && selected != nullptr &&
+				selected == gUIFullTarget && selected == gLastDownUIFullTarget) {
 			switch( gCurrentUIMode )
 			{
 				case MOVE_MODE:
