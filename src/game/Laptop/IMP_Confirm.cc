@@ -151,12 +151,12 @@ static BOOLEAN AddCharacterToPlayersTeam(void)
 	SetProfileFaceData(HireMercStruct.ubProfileID, portrait.face, portrait.eyesX, portrait.eyesY, portrait.mouthX, portrait.mouthY);
 
 	//if we succesfully hired the merc
-	return HireMerc(HireMercStruct);
+	return HireMerc(HireMercStruct) == MERC_HIRE_OK;
 }
 
 static void BtnIMPConfirmYes(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_CONFIRM && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		if (!CanCreateAnotherIMPCharacter())
 		{
@@ -220,7 +220,7 @@ static void BtnIMPConfirmYes(GUI_BUTTON *btn, UINT32 reason)
 // fixed? by CJC Nov 28 2002
 static void BtnIMPConfirmNo(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_CONFIRM && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		iCurrentImpPage = IMP_FINISH;
 	}
