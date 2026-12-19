@@ -231,7 +231,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F077 | Mapa tático sobreposto | Inspeção e regresso sem ação no mundo (`Overhead_Map.cc`). **Código partilhado:** coordenadas sem célula válida não consultam terreno inválido nem deslocam a câmara; fechar várias vezes remove a interface uma só vez. 478 620 verificações isoladas passaram. Renderização e validação no Pixel pendentes. |
 | F078 | Posicionamento inicial no setor | Escolher posição, confirmar e cancelar (`Tactical_Placement_GUI.cc`). **Código partilhado:** uma tentativa recusada não altera a posição de inserção; a confirmação em grupo não altera unidades fora do grupo. 132 verificações isoladas de seleção e encaminhamento passaram. Posicionamento numa campanha e validação no Pixel pendentes. |
 | F079 | Comerciante `SHOPKEEPER_SCREEN` | Ofertas, reparar, comprar/vender, confirmar/cancelar (`ShopKeeper_Interface.cc`). **Código partilhado:** conta debitada apenas após transação aceite, uma vez, pelo montante confirmado. 136 verificações isoladas passaram. Inventário real, renderização e Pixel pendentes. |
-| F080 | Pré-batalha | Opções de entrada/retirada, cancelar (`PreBattle_Interface.cc`). |
+| F080 | Pré-batalha | Opções de entrada/retirada, cancelar (`PreBattle_Interface.cc`). **Código partilhado:** uma decisão recebida após agendar resolução automática ou fechar a janela já não pode executar outra ação. 80 verificações isoladas passaram. Validação em campanha e Pixel pendentes. |
 | F081 | Autoresolve `AUTORESOLVE_SCREEN` | Iniciar/parar, ler resultado e continuar (`Auto_Resolve.cc`). |
 
 ### Mapa estratégico e cada painel
