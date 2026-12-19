@@ -81,6 +81,8 @@
 #include "VObject_Blitters.h"
 #include "VSurface.h"
 
+#include <algorithm>
+#include <vector>
 #include <string_theory/format>
 
 #define MAX_SORT_METHODS					6
@@ -378,6 +380,14 @@ static CharacterRegions g_character_regions[MAX_CHARACTER_COUNT];
 
 
 static PathSt* g_prev_path;
+struct SavedGroundRoute
+{
+	SOLDIERTYPE* soldier;
+	int vehicleId;
+	UINT8 groupId;
+	PathSt* path;
+};
+static std::vector<SavedGroundRoute> g_savedGroundRoutes;
 
 
 static bool fLockOutMapScreenInterface = false;
@@ -7385,7 +7395,7 @@ static BOOLEAN RequestGiveSkyriderNewDestination(void)
 		SetUpCursorForStrategicMap();
 
 		// remember the helicopter's current path so we can restore it if need be
-		ClearStrategicPathList(g_prev_path, 0);
+		ClearPreviousPaths();
 		g_prev_path = CopyPaths(GetHelicopter().pMercPath);
 
 		// affects Skyrider's dialogue
@@ -7848,36 +7858,45 @@ ST::string GetMapscreenMercDepartureString(SOLDIERTYPE const& s, UINT8* text_col
 
 static void InitPreviousPaths(void)
 {
-	g_prev_path = NULL;
+	ClearPreviousPaths();
 }
 
 
 void RememberPreviousPathForAllSelectedChars(void)
 {
 	Assert(0 <= bSelectedDestChar && bSelectedDestChar < MAX_CHARACTER_COUNT);
-	ClearStrategicPathList(g_prev_path, 0);
+	ClearPreviousPaths();
 	g_prev_path = CopyPaths(GetSoldierMercPathPtr(gCharactersList[bSelectedDestChar].merc));
+
+	CFOR_EACH_SELECTED_IN_CHAR_LIST(c)
+	{
+		SOLDIERTYPE* const s = c->merc;
+		const int vehicleId = s->bAssignment == VEHICLE ? s->iVehicleId :
+			(s->uiStatusFlags & SOLDIER_VEHICLE ? s->bVehicleID : -1);
+		if (vehicleId >= 0)
+		{
+			// A vehicle and its passengers share one path; save it only once.
+			if (std::any_of(g_savedGroundRoutes.begin(), g_savedGroundRoutes.end(),
+			    [vehicleId](const SavedGroundRoute& saved) { return saved.vehicleId == vehicleId; })) continue;
+			const VEHICLETYPE& vehicle = pVehicleList[vehicleId];
+			g_savedGroundRoutes.push_back({nullptr, vehicleId, vehicle.ubMovementGroup, CopyPaths(vehicle.pMercPath)});
+		}
+		else if (s->bAssignment < ON_DUTY)
+		{
+			g_savedGroundRoutes.push_back({s, -1, s->ubGroupID, CopyPaths(s->pMercPath)});
+		}
+	}
 }
 
 
-static bool RestorePath(PathSt*& path, UINT8 const group_id)
+static bool RestorePath(PathSt*& path, UINT8 const group_id, PathSt* previous)
 {
-	if (g_prev_path)
-	{
-		ClearStrategicPathList(path, group_id);
-		path = CopyPaths(g_prev_path);
-	}
-	else if (path) // if he currently has a path
-	{
-		// wipe it out!
-		path = ClearStrategicPathList(path, group_id);
-	}
-	else
-	{
-		return false;
-	}
+	GROUP* const group = GetGroup(group_id);
+	if (!group || (!previous && !path)) return false;
 
-	RebuildWayPointsForGroupPath(path, *GetGroup(group_id));
+	path = ClearStrategicPathList(path, group_id);
+	path = CopyPaths(previous);
+	RebuildWayPointsForGroupPath(path, *group);
 	return true;
 }
 
@@ -7889,47 +7908,32 @@ static void RestorePreviousPaths(void)
 
 	if (fPlotForHelicopter)
 	{
-		VEHICLETYPE&   v    = GetHelicopter();
-		PathSt** const path = &v.pMercPath;
-
-		if (RestorePath(*path, v.ubMovementGroup))
+		VEHICLETYPE& v = GetHelicopter();
+		if (RestorePath(v.pMercPath, v.ubMovementGroup, g_prev_path))
 		{
-			CopyPathToAllSelectedCharacters(*path);
+			CopyPathToAllSelectedCharacters(v.pMercPath);
 		}
 	}
-	else	// character(s) plotting
+	else
 	{
-		CFOR_EACH_SELECTED_IN_CHAR_LIST(c)
+		// Restore the original participants, not whoever happens to be selected now.
+		for (const SavedGroundRoute& saved : g_savedGroundRoutes)
 		{
-			SOLDIERTYPE* const pSoldier = c->merc;
-
-			PathSt** ppMovePath;
-			UINT8    ubGroupId;
-			if( pSoldier->uiStatusFlags & SOLDIER_VEHICLE )
+			if (saved.vehicleId >= 0)
 			{
-				VEHICLETYPE* const v = &pVehicleList[pSoldier->bVehicleID];
-				ppMovePath = &v->pMercPath;
-				ubGroupId  = v->ubMovementGroup;
+				if (static_cast<size_t>(saved.vehicleId) >= pVehicleList.size()) continue;
+				VEHICLETYPE& vehicle = pVehicleList[saved.vehicleId];
+				if (vehicle.fValid && vehicle.ubMovementGroup == saved.groupId)
+				{
+					RestorePath(vehicle.pMercPath, saved.groupId, saved.path);
+				}
 			}
-			else if( pSoldier->bAssignment == VEHICLE )
+			else if (saved.soldier->bActive && saved.soldier->bAssignment < ON_DUTY &&
+			         !(saved.soldier->uiStatusFlags & SOLDIER_VEHICLE) &&
+			         saved.soldier->ubGroupID == saved.groupId)
 			{
-				VEHICLETYPE* const v = &pVehicleList[pSoldier->iVehicleId];
-				ppMovePath = &v->pMercPath;
-				ubGroupId  = v->ubMovementGroup;
+				RestorePath(saved.soldier->pMercPath, saved.groupId, saved.path);
 			}
-			else if( pSoldier->bAssignment < ON_DUTY )
-			{
-				ppMovePath = &( pSoldier->pMercPath );
-				ubGroupId = pSoldier->ubGroupID;
-			}
-			else
-			{
-				// invalid pSoldier - that guy can't possibly be moving, he's on a non-vehicle assignment!
-				SLOGA("RestorePreviousPaths: invalid pSoldier: {}", pSoldier->ubID);
-				continue;
-			}
-
-			RestorePath(*ppMovePath, ubGroupId);
 		}
 	}
 }
@@ -7938,6 +7942,11 @@ static void RestorePreviousPaths(void)
 static void ClearPreviousPaths(void)
 {
 	g_prev_path = ClearStrategicPathList(g_prev_path, 0);
+	for (const SavedGroundRoute& saved : g_savedGroundRoutes)
+	{
+		ClearStrategicPathList(saved.path, 0);
+	}
+	g_savedGroundRoutes.clear();
 }
 
 
