@@ -8,6 +8,7 @@
 #include "Map_Screen_Interface.h"
 #include "JAScreens.h"
 #include "GameScreen.h"
+#include "GameLoop.h"
 #include "PreBattle_Interface.h"
 #include "StrategicMap.h"
 #include "Game_Clock.h"
@@ -944,9 +945,17 @@ void RenderPreBattleInterface()
 }
 
 
+// The event loop dispatches input before it applies a pending screen change.
+static bool CanAcceptPreBattleAction()
+{
+	return gfPreBattleInterfaceActive && !gfIgnoreAllInput &&
+		!gfEnterAutoResolveMode && guiPendingScreen != AUTORESOLVE_SCREEN;
+}
+
+
 static void AutoResolveBattleCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if( !gfIgnoreAllInput )
+	if (CanAcceptPreBattleAction())
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )
 		{
@@ -981,7 +990,7 @@ static void PutNonSquadMercsInBattleSectorOnSquads(BOOLEAN fExitVehicles);
 
 static void GoToSectorCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if( !gfIgnoreAllInput )
+	if (CanAcceptPreBattleAction())
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )
 		{
@@ -1048,7 +1057,7 @@ static void GoToSectorCallback(GUI_BUTTON* btn, UINT32 reason)
 
 static void RetreatMercsCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if( !gfIgnoreAllInput )
+	if (CanAcceptPreBattleAction())
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )
 		{
