@@ -89,6 +89,7 @@ std::vector<WORLDITEM> pInventoryPoolList;
 
 // current page of inventory
 INT32 iCurrentInventoryPoolPage = 0;
+static INT32 iDisplayedInventoryPoolPage = -1;
 static INT32 iLastInventoryPoolPage = 0;
 
 INT16 sObjectSourceGridNo = 0;
@@ -146,6 +147,7 @@ void BlitInventoryPoolGraphic( void )
 
 	// now the items
 	RenderItemsForCurrentPageOfInventoryPool( );
+	iDisplayedInventoryPoolPage = iCurrentInventoryPoolPage;
 
 	// now update help text
 	UpdateHelpTextForInvnentoryStashSlots( );
@@ -406,6 +408,8 @@ static void SaveSeenAndUnseenItems(void)
 
 static void InventoryNextPage()
 {
+	if (!fShowMapInventoryPool) return;
+
 	if (iCurrentInventoryPoolPage < iLastInventoryPoolPage)
 	{
 		++iCurrentInventoryPoolPage;
@@ -416,6 +420,8 @@ static void InventoryNextPage()
 
 static void InventoryPrevPage()
 {
+	if (!fShowMapInventoryPool) return;
+
 	if (iCurrentInventoryPoolPage > 0)
 	{
 		--iCurrentInventoryPoolPage;
@@ -425,9 +431,16 @@ static void InventoryPrevPage()
 
 
 // the screen mask bttn callaback...to disable the inventory and lock out the map itself
+static void RequestSectorInventoryClose()
+{
+	// An item can still be on the cursor before the Done button updates.
+	if (!gpItemPointer) fShowMapInventoryPool = FALSE;
+}
+
+
 static void MapInvenPoolScreenMaskCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
-	fShowMapInventoryPool = FALSE;
+	RequestSectorInventoryClose();
 }
 
 static void MapInvenPoolScreenMaskCallbackScroll(MOUSE_REGION* pRegion, UINT32 iReason)
@@ -516,9 +529,14 @@ static BOOLEAN PlaceObjectInInventoryStash(OBJECTTYPE* pInventorySlot, OBJECTTYP
 
 static void MapInvenPoolSlotsPrimary(MOUSE_REGION* const pRegion, const UINT32 iReason)
 {
-	// check if item in cursor, if so, then swap, and no item in curor, pick up, if item in cursor but not box, put in box
-	INT32      const slot_idx = MSYS_GetRegionUserData(pRegion, 0);
-	WORLDITEM& slot = pInventoryPoolList[iCurrentInventoryPoolPage * MAP_INVENTORY_POOL_SLOT_COUNT + slot_idx];
+	// A page change is not visible until the inventory is redrawn.
+	if (!fShowMapInventoryPool || iCurrentInventoryPoolPage != iDisplayedInventoryPoolPage) return;
+
+	const INT32 slot_idx = MSYS_GetRegionUserData(pRegion, 0);
+	if (slot_idx < 0 || slot_idx >= MAP_INVENTORY_POOL_SLOT_COUNT) return;
+	const size_t index = static_cast<size_t>(iCurrentInventoryPoolPage) * MAP_INVENTORY_POOL_SLOT_COUNT + slot_idx;
+	if (index >= pInventoryPoolList.size()) return;
+	WORLDITEM& slot = pInventoryPoolList[index];
 
 	// Return if empty
 	if (gpItemPointer == NULL && slot.o.usItem == NOTHING) return;
@@ -606,7 +624,7 @@ static void MapInvenPoolSlotsPrimary(MOUSE_REGION* const pRegion, const UINT32 i
 
 static void MapInvenPoolSlotsSecondary(MOUSE_REGION* const pRegion, const UINT32 iReason)
 {
-	if (gpItemPointer == NULL) fShowMapInventoryPool = FALSE;
+	RequestSectorInventoryClose();
 }
 
 static void MapInvenPoolSlotsScroll(MOUSE_REGION* const pRegion, const UINT32 iReason)
@@ -633,6 +651,7 @@ static void CreateMapInventoryButtons(void)
 
 	//reset the current inventory page to be the first page
 	iCurrentInventoryPoolPage = 0;
+	iDisplayedInventoryPoolPage = -1;
 }
 
 
@@ -1385,7 +1404,7 @@ static void MapInventoryPoolDoneBtn(GUI_BUTTON* btn, UINT32 reason)
 {
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		fShowMapInventoryPool = FALSE;
+		RequestSectorInventoryClose();
 	}
 }
 
@@ -1535,7 +1554,7 @@ void HandleButtonStatesWhileMapInventoryActive( void )
 	// last page, go no further
 	EnableButton(guiMapInvenButton[0], iCurrentInventoryPoolPage != iLastInventoryPoolPage);
 	// item picked up ..disable button
-	EnableButton(guiMapInvenButton[2], !fMapInventoryItem);
+	EnableButton(guiMapInvenButton[2], !gpItemPointer);
 }
 
 
