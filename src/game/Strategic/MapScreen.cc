@@ -276,7 +276,14 @@ BOOLEAN fReDrawFace=FALSE;
 BOOLEAN fShowInventoryFlag = FALSE;
 BOOLEAN fMapInventoryItem=FALSE;
 BOOLEAN fShowDescriptionFlag=FALSE;
-MapEvent nextMapEvent = MAP_EVENT_NONE;
+struct PendingMapAction
+{
+	MapEvent type = MAP_EVENT_NONE;
+	SGPSector sector;
+	int destinationChar = -1;
+	bool plottingHelicopter = false;
+};
+static PendingMapAction nextMapEvent;
 
 
 static BOOLEAN gfHotKeyEnterSector   = FALSE;
@@ -2226,7 +2233,7 @@ static void RenderMapCursorsIndexesAnims(void)
 static BOOLEAN AnyMovableCharsInOrBetweenThisSector(const SGPSector& sSector);
 static BOOLEAN CanMoveBullseyeAndClickedOnIt(const SGPSector& sMap);
 static void CancelChangeArrivalSectorMode(void);
-static void CancelOrShortenPlottedPath(void);
+static void CancelOrShortenPlottedPath(const SGPSector& sector);
 static void CreateBullsEyeOrChopperSelectionPopup(void);
 static void GetMapKeyboardInput();
 static void StartChangeSectorArrivalMode(void);
@@ -2260,7 +2267,8 @@ static UINT32 HandleMapUI(void)
 	SGPSector sSector;
 	UINT32 uiNewScreen = MAP_SCREEN;
 	BOOLEAN fWasAlreadySelected;
-	MapEvent currentMapEvent = nextMapEvent;
+	const PendingMapAction currentMapEvent = nextMapEvent;
+	const SGPSector& clickedSector = currentMapEvent.sector;
 
 
 	// Get Input from keyboard
@@ -2270,19 +2278,23 @@ static UINT32 HandleMapUI(void)
 	fJustFinishedPlotting = FALSE;
 
 	// We handled the next map event, reset it to none
-	nextMapEvent = MAP_EVENT_NONE;
+	nextMapEvent = {};
 
 	// Switch on event
-	switch (currentMapEvent)
+	switch (currentMapEvent.type)
 	{
 		case MAP_EVENT_NONE:
 			break;
 
 		case MAP_EVENT_PLOT_PATH:
+			if (!clickedSector.IsValid() || !IsTheCursorAllowedToHighLightThisSector(clickedSector)) break;
+			if (currentMapEvent.destinationChar != bSelectedDestChar ||
+			    currentMapEvent.plottingHelicopter != fPlotForHelicopter) break;
+
 			// plotting for the chopper?
 			if (fPlotForHelicopter)
 			{
-					PlotPathForHelicopter(gsHighlightSector);
+					PlotPathForHelicopter(clickedSector);
 					fTeamPanelDirty = TRUE;
 			}
 			else
@@ -2290,31 +2302,31 @@ static UINT32 HandleMapUI(void)
 				// plot for character
 
 				// check for valid character
-				Assert ( bSelectedDestChar != -1 );
 				if ( bSelectedDestChar == -1 )
 					break;
 
 				// check if last sector in character's path is same as where mouse is
 				SOLDIERTYPE* const s = gCharactersList[bSelectedDestChar].merc;
 				const INT16 dst_sector = GetLastSectorIdInCharactersPath(s);
-				if (dst_sector != gsHighlightSector.AsStrategicIndex())
+				if (dst_sector != clickedSector.AsStrategicIndex())
 				{
 					sSector = SGPSector::FromStrategicIndex(dst_sector);
 					RestoreBackgroundForMapGrid(sSector);
 					// fMapPanelDirty = TRUE;
 				}
 
-				if (SectorIsPassable(gsHighlightSector.AsByte()))
+				if (SectorIsPassable(clickedSector.AsByte()))
 				{
-					// Can we get go there?  (NULL temp character path)
-					if ( GetLengthOfPath( pTempCharacterPath ) > 0 )
+					// Recheck the clicked destination, not the last rendered preview.
+					PlotATemporaryPathForCharacter(s, clickedSector);
+					if (GetLengthOfPath(pTempCharacterPath) > 0)
 					{
-						PlotPathForCharacter(*s, gsHighlightSector, false);
+						PlotPathForCharacter(*s, clickedSector, false);
 
 						// copy the path to every other selected character
 						CopyPathToAllSelectedCharacters(GetSoldierMercPathPtr(s));
 
-						StartConfirmMapMoveMode(gsHighlightSector.y);
+						StartConfirmMapMoveMode(clickedSector.y);
 						fMapPanelDirty = TRUE;
 						fTeamPanelDirty = TRUE;	// update team panel desinations
 					}
@@ -2329,16 +2341,20 @@ static UINT32 HandleMapUI(void)
 
 
 		case MAP_EVENT_CANCEL_PATH:
-			CancelOrShortenPlottedPath( );
+			if (currentMapEvent.destinationChar == bSelectedDestChar &&
+			    currentMapEvent.plottingHelicopter == fPlotForHelicopter)
+			{
+				CancelOrShortenPlottedPath(clickedSector);
+			}
 			break;
 
 		case MAP_EVENT_CLICK_SECTOR:
 
 			// If we have a currently highlighted sector
-			if (gsHighlightSector.IsValid())
+			if (clickedSector.IsValid())
 			{
 				// make sure this is a valid sector
-				if (!IsTheCursorAllowedToHighLightThisSector(gsHighlightSector))
+				if (!IsTheCursorAllowedToHighLightThisSector(clickedSector))
 				{
 					// if we are in the change drop off sector mode
 					if (gfInChangeArrivalSectorMode)
@@ -2390,16 +2406,16 @@ static UINT32 HandleMapUI(void)
 				// this doesn't change selected sector
 				if ( gfInChangeArrivalSectorMode )
 				{
-					if (gsHighlightSector.IsValid() && SectorInfo[gsHighlightSector.AsByte()].ubTraversability[ THROUGH_STRATEGIC_MOVE ] != GROUNDBARRIER)
+					if (clickedSector.IsValid() && SectorInfo[clickedSector.AsByte()].ubTraversability[ THROUGH_STRATEGIC_MOVE ] != GROUNDBARRIER)
 					{
 						// if it's not enemy air controlled
-						if (!StrategicMap[gsHighlightSector.AsStrategicIndex()].fEnemyAirControlled)
+						if (!StrategicMap[clickedSector.AsStrategicIndex()].fEnemyAirControlled)
 						{
 							ST::string sMsgString;
 							ST::string sMsgSubString;
 
 							// move the landing zone over here
-							g_merc_arrive_sector = gsHighlightSector;
+							g_merc_arrive_sector = clickedSector;
 
 							// change arrival sector for all mercs currently in transit who are showing up at the landing zone
 							UpdateAnyInTransitMercsWithGlobalArrivalSector();
@@ -2408,7 +2424,7 @@ static UINT32 HandleMapUI(void)
 							CancelChangeArrivalSectorMode();
 
 							// get the name of the sector
-							sMsgSubString = GetSectorIDString(gsHighlightSector, FALSE);
+							sMsgSubString = GetSectorIDString(clickedSector, FALSE);
 
 							// now build the string
 							sMsgString = st_format_printf(pBullseyeStrings[ 1 ], sMsgSubString);
@@ -2430,11 +2446,11 @@ static UINT32 HandleMapUI(void)
 				}
 				else	// not already changing arrival sector
 				{
-					if (CanMoveBullseyeAndClickedOnIt(gsHighlightSector))
+					if (CanMoveBullseyeAndClickedOnIt(clickedSector))
 					{
 						// if the click is ALSO over the helicopter icon
 						// NOTE: The helicopter icon is NOT necessarily directly over the helicopter's current sector!!!
-						if (CheckForClickOverHelicopterIcon(gsHighlightSector))
+						if (CheckForClickOverHelicopterIcon(clickedSector))
 						{
 							CreateBullsEyeOrChopperSelectionPopup();
 						}
@@ -2448,12 +2464,12 @@ static UINT32 HandleMapUI(void)
 				}
 
 				// if new map sector was clicked on
-				if (sSelMap != gsHighlightSector)
+				if (sSelMap != clickedSector)
 				{
 					fWasAlreadySelected = FALSE;
 
 					// select the clicked sector, retaining the same sublevel depth
-					ChangeSelectedMapSector(gsHighlightSector);
+					ChangeSelectedMapSector(clickedSector);
 				}
 				else
 				{
@@ -2464,7 +2480,7 @@ static UINT32 HandleMapUI(void)
 				if ( fShowItemsFlag && !fShowMapInventoryPool )
 				{
 					// show sector inventory for this clicked sector
-					ChangeSelectedMapSector(gsHighlightSector);
+					ChangeSelectedMapSector(clickedSector);
 
 					OpenSectorInventory();
 
@@ -2472,7 +2488,7 @@ static UINT32 HandleMapUI(void)
 				}
 
 
-				if (gfBlitBattleSectorLocator && gsHighlightSector == gubPBSector)
+				if (gfBlitBattleSectorLocator && clickedSector == gubPBSector)
 				{ //Bring up a non-persistant version of mapscreen if the user clicks on the sector where a
 					//battle is taking place.
 					InitPreBattleInterface(0, false);
@@ -2488,7 +2504,7 @@ static UINT32 HandleMapUI(void)
 					{
 						// if we're on the surface level, and the click is over the helicopter icon
 						// NOTE: The helicopter icon is NOT necessarily directly over the helicopter's current sector!!!
-						if (iCurrentMapSectorZ == 0 && CheckForClickOverHelicopterIcon(gsHighlightSector))
+						if (clickedSector.z == 0 && CheckForClickOverHelicopterIcon(clickedSector))
 						{
 							RequestGiveSkyriderNewDestination( );
 							return( MAP_SCREEN );
@@ -2502,10 +2518,10 @@ static UINT32 HandleMapUI(void)
 					if( fWasAlreadySelected )
 					{
 						// if there are any movable characters here
-						if (AnyMovableCharsInOrBetweenThisSector(gsHighlightSector))
+						if (AnyMovableCharsInOrBetweenThisSector(clickedSector))
 						{
 							// if showing the surface level map
-							if( iCurrentMapSectorZ == 0 )
+							if( clickedSector.z == 0 )
 							{
 								TurnOnShowTeamsMode( );
 
@@ -2514,7 +2530,7 @@ static UINT32 HandleMapUI(void)
 								// This also allows all strategic movement error handling to be centralized in CanCharacterMoveInStrategic()
 
 								// start the move box menu
-								SetUpMovingListsForSector(gsHighlightSector);
+								SetUpMovingListsForSector(clickedSector);
 							}
 							else
 							{
@@ -3342,22 +3358,25 @@ static void MapViewRegionPrimaryCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 	}
 
 	// if in "plot route" mode
+	const SGPSector clickedSector = GetSectorAtXY(pRegion->RelativeXPos, pRegion->RelativeYPos);
+	if (!clickedSector.IsValid()) return;
+
 	if (bSelectedDestChar != -1 || fPlotForHelicopter)
 	{
 		// if he clicked on the last sector in his current path
-		if (CheckIfClickOnLastSectorInPath(gsHighlightSector))
+		if (CheckIfClickOnLastSectorInPath(clickedSector))
 		{
 			DestinationPlottingCompleted();
 		}
 		else	// clicked on a new sector
 		{
 			// draw new map route
-			nextMapEvent = MAP_EVENT_PLOT_PATH;
+			nextMapEvent = {MAP_EVENT_PLOT_PATH, clickedSector, bSelectedDestChar, fPlotForHelicopter != FALSE};
 		}
 	}
 	else
 	{
-		nextMapEvent = MAP_EVENT_CLICK_SECTOR;
+		nextMapEvent = {MAP_EVENT_CLICK_SECTOR, clickedSector};
 	}
 
 	// reset town info flag
@@ -3397,23 +3416,26 @@ static void MapViewRegionSecondaryCallback(MOUSE_REGION* pRegion, UINT32 iReason
 	}
 
 
+	const SGPSector clickedSector = GetSectorAtXY(pRegion->RelativeXPos, pRegion->RelativeYPos);
+	if (!clickedSector.IsValid()) return;
+
 	if (bSelectedDestChar != -1 || fPlotForHelicopter)
 	{
 		// cancel/shorten the path
-		nextMapEvent = MAP_EVENT_CANCEL_PATH;
+		nextMapEvent = {MAP_EVENT_CANCEL_PATH, clickedSector, bSelectedDestChar, fPlotForHelicopter != FALSE};
 	}
 	else
 	{
-		if (gsHighlightSector.IsValid())
+		if (clickedSector.IsValid())
 		{
-			if (sSelMap != gsHighlightSector)
+			if (sSelMap != clickedSector)
 			{
-				ChangeSelectedMapSector(gsHighlightSector);
+				ChangeSelectedMapSector(clickedSector);
 			}
 		}
 
 		// sector must be selected to bring up militia or town info boxes for it
-		if (gsHighlightSector == sSelMap)
+		if (clickedSector == sSelMap)
 		{
 			if (fShowMilitia)
 			{
@@ -3422,7 +3444,7 @@ static void MapViewRegionSecondaryCallback(MOUSE_REGION* pRegion, UINT32 iReason
 			else // show militia is OFF
 			{
 				// if on the surface, or a real underground sector (we've visited it)
-				if (gsHighlightSector.z == 0 || GetSectorFlagStatus(gsHighlightSector, SF_ALREADY_VISITED))
+				if (clickedSector.z == 0 || GetSectorFlagStatus(clickedSector, SF_ALREADY_VISITED))
 				{
 					// toggle sector info for this sector
 					fShowTownInfo = !fShowTownInfo;
@@ -6852,7 +6874,7 @@ static void ChangeMapScreenMaskCursor(UINT16 usCursor)
 static void ExplainWhySkyriderCantFly(void);
 
 
-static void CancelOrShortenPlottedPath(void)
+static void CancelOrShortenPlottedPath(const SGPSector& sector)
 {
 	UINT32 uiReturnValue;
 
@@ -6873,7 +6895,7 @@ static void CancelOrShortenPlottedPath(void)
 
 
 		// try to delete portion of path AFTER the current sector for the helicopter
-		uiReturnValue = ClearPathAfterThisSectorForHelicopter(gsHighlightSector);
+		uiReturnValue = ClearPathAfterThisSectorForHelicopter(sector);
 	}
 	else
 	{
@@ -6882,7 +6904,7 @@ static void CancelOrShortenPlottedPath(void)
 			return;
 
 		// try to delete portion of path AFTER the current sector for the helicopter
-		uiReturnValue = ClearPathAfterThisSectorForCharacter(gCharactersList[bSelectedDestChar].merc, gsHighlightSector);
+		uiReturnValue = ClearPathAfterThisSectorForCharacter(gCharactersList[bSelectedDestChar].merc, sector);
 	}
 
 
