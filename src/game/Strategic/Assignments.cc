@@ -4466,11 +4466,10 @@ static void CloseContractMenu() {
 
 static void ContractMenuBtnCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fInMapMode || !fShowContractMenu) return;
+
 	// btn callback handler for contract region
 	INT32 iValue = MSYS_GetRegionUserData( pRegion, 0 );
-
-	// can't renew contracts from tactical!
-	Assert(fInMapMode);
 
 	SOLDIERTYPE* const pSoldier = GetSelectedInfoChar();
 	Assert(pSoldier);
@@ -4536,6 +4535,8 @@ static void ContractMenuBtnCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason
 
 static void ContractMenuBtnCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fInMapMode || !fShowContractMenu) return;
+
 	CloseContractMenu();
 }
 
