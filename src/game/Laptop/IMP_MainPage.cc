@@ -35,6 +35,13 @@ extern INT32 iCurrentVoices;
 static MOUSE_REGION pIMPMainPageMouseRegions[4];
 
 static SGPVObject* guiCHARACTERPORTRAITFORMAINPAGE;
+static bool fMainPageMessagePending = false;
+
+
+static bool CanUseMainPageControls()
+{
+	return iCurrentImpPage == IMP_MAIN_PAGE && !fMainPageMessagePending;
+}
 
 void BtnIMPMainPagePortraitCallback(GUI_BUTTON *btn, UINT32 reason);
 void BtnIMPMainPageVoiceCallback(GUI_BUTTON *btn, UINT32 reason);
@@ -93,6 +100,12 @@ void ExitIMPMainPage( void )
 	// delete Buttons
 	DeleteIMPMainPageButtons( );
 	DestoryMouseRegionsForIMPMainPageBasedOnCharGenStatus( );
+	if (guiCHARACTERPORTRAITFORMAINPAGE != nullptr)
+	{
+		DeleteVideoObject(guiCHARACTERPORTRAITFORMAINPAGE);
+		guiCHARACTERPORTRAITFORMAINPAGE = nullptr;
+	}
+	fMainPageMessagePending = false;
 }
 
 
@@ -117,7 +130,7 @@ void HandleIMPMainPage( void )
 {
 	// handles the IMP about main page
 
-	if ( CheckIfFinishedCharacterGeneration( ) )
+	if (CanUseMainPageControls() && CheckIfFinishedCharacterGeneration())
 	{
 		iCurrentImpPage = IMP_FINISH;
 	}
@@ -219,7 +232,7 @@ static void BtnIMPMainPageBackCallback(GUI_BUTTON *btn, UINT32 reason)
 {
 	// btn callback for IMP Homepage About US button
 
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (CanUseMainPageControls() && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		iCurrentImpPage = IMP_HOME_PAGE;
 		fButtonPendingFlag = TRUE;
@@ -233,29 +246,36 @@ static void BtnIMPMainPageBackCallback(GUI_BUTTON *btn, UINT32 reason)
 static void BeginMessageBoxCallBack(MessageBoxReturnValue);
 
 
+static void ShowMainPageMessage(const ST::string& text, MessageBoxFlags flags)
+{
+	fMainPageMessagePending = true;
+	DoLapTopMessageBox(MSG_BOX_IMP_STYLE, text, LAPTOP_SCREEN, flags, BeginMessageBoxCallBack);
+}
+
+
 static void BtnIMPMainPageBeginCallback(GUI_BUTTON *btn, UINT32 reason)
 {
 	// btn callback for Main Page Begin Profiling
 
 	// too far along to change gender
 
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (CanUseMainPageControls() && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		// are we going to change name, or do we have to start over from scratch
 		if (iCurrentProfileMode > 2)
 		{
 			// too far along, restart
-			DoLapTopMessageBox(MSG_BOX_IMP_STYLE, pImpPopUpStrings[1], LAPTOP_SCREEN, MSG_BOX_FLAG_YESNO, BeginMessageBoxCallBack);
+			ShowMainPageMessage(pImpPopUpStrings[1], MSG_BOX_FLAG_YESNO);
 		}
 		else
 		{
 			if (LaptopSaveInfo.iCurrentBalance < COST_OF_PROFILE)
 			{
-				DoLapTopMessageBox(MSG_BOX_IMP_STYLE, pImpPopUpStrings[3], LAPTOP_SCREEN, MSG_BOX_FLAG_OK, BeginMessageBoxCallBack);
+				ShowMainPageMessage(pImpPopUpStrings[3], MSG_BOX_FLAG_OK);
 			}
 			else if (NumberOfMercsOnPlayerTeam() >= 18)
 			{
-				DoLapTopMessageBox(MSG_BOX_IMP_STYLE, pImpPopUpStrings[5], LAPTOP_SCREEN, MSG_BOX_FLAG_OK, BeginMessageBoxCallBack);
+				ShowMainPageMessage(pImpPopUpStrings[5], MSG_BOX_FLAG_OK);
 			}
 			else
 			{
@@ -273,7 +293,7 @@ static void BtnIMPMainPagePersonalityCallback(GUI_BUTTON *btn, UINT32 reason)
 	// btn callback for Main Page Begin Profiling
 
 	// if not this far in char generation, don't alot ANY action
-	if (iCurrentProfileMode != 1)
+	if (!CanUseMainPageControls() || iCurrentProfileMode != 1)
 	{
 		btn->uiFlags &= ~BUTTON_CLICKED_ON;
 		return;
@@ -292,7 +312,7 @@ static void BtnIMPMainPageAttributesCallback(GUI_BUTTON *btn, UINT32 reason)
 	// btn callback for Main Page Begin Profiling
 
 	// if not this far in char generation, don't alot ANY action
-	if (iCurrentProfileMode < 2)
+	if (!CanUseMainPageControls() || iCurrentProfileMode < 2 || iCurrentProfileMode > 4)
 	{
 		btn->uiFlags &= ~BUTTON_CLICKED_ON;
 		return;
@@ -311,7 +331,9 @@ void BtnIMPMainPagePortraitCallback(GUI_BUTTON *btn, UINT32 reason)
 	// btn callback for Main Page Begin Profiling
 
 	// if not this far in char generation, don't alot ANY action
-	if (iCurrentProfileMode != 3 && iCurrentProfileMode != 4 && iCurrentProfileMode > 5)
+	const bool fromMainPage = CanUseMainPageControls() && (iCurrentProfileMode == 3 || iCurrentProfileMode == 4);
+	const bool fromReview = iCurrentImpPage == IMP_FINISH && iCurrentProfileMode == 5;
+	if (!fromMainPage && !fromReview)
 	{
 		btn->uiFlags&= ~BUTTON_CLICKED_ON;
 		return;
@@ -330,7 +352,9 @@ void BtnIMPMainPageVoiceCallback(GUI_BUTTON *btn, UINT32 reason)
 	// btn callback for Main Page Begin Profiling
 
 	// if not this far in char generation, don't alot ANY action
-	if (iCurrentProfileMode != 4 && iCurrentProfileMode > 5)
+	const bool fromMainPage = CanUseMainPageControls() && iCurrentProfileMode == 4;
+	const bool fromReview = iCurrentImpPage == IMP_FINISH && iCurrentProfileMode == 5;
+	if (!fromMainPage && !fromReview)
 	{
 		btn->uiFlags&= ~BUTTON_CLICKED_ON;
 		return;
@@ -418,16 +442,12 @@ static void UpDateIMPMainPageButtons(void)
 
 static void BeginMessageBoxCallBack(MessageBoxReturnValue const bExitValue)
 {
-	// yes, so start over, else stay here and do nothing for now
-	if( bExitValue == MSG_BOX_RETURN_YES )
+	if (!fMainPageMessagePending) return;
+	fMainPageMessagePending = false;
+	if (iCurrentImpPage == IMP_MAIN_PAGE && bExitValue == MSG_BOX_RETURN_YES)
 	{
 		iCurrentImpPage = IMP_BEGIN;
 		iCurrentProfileMode = 0;
-	}
-
-	else if( bExitValue == MSG_BOX_RETURN_OK )
-	{
-		// if ok, then we are coming from financial warning, allow continue
 	}
 }
 
@@ -464,9 +484,9 @@ static void DestoryMouseRegionsForIMPMainPageBasedOnCharGenStatus(void)
 
 static void IMPMainPageNotSelectableBtnCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
-	if(iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (CanUseMainPageControls() && (iReason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
-		DoLapTopMessageBox( MSG_BOX_IMP_STYLE, pImpPopUpStrings[ 4 ], LAPTOP_SCREEN, MSG_BOX_FLAG_OK, BeginMessageBoxCallBack);
+		ShowMainPageMessage(pImpPopUpStrings[4], MSG_BOX_FLAG_OK);
 	}
 }
 
