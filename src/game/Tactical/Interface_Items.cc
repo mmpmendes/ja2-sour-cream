@@ -4206,7 +4206,7 @@ struct ITEM_PICKUP_MENU_STRUCT
 	INT16 sY;
 	INT16 sWidth;
 	INT16 sHeight;
-	INT8 bScrollPage;
+	INT32 bScrollPage;
 	INT32 ubScrollAnchor;
 	INT32 ubTotalItems;
 	INT32 bCurSelect;
@@ -4234,7 +4234,6 @@ struct ITEM_PICKUP_MENU_STRUCT
 	MOUSE_REGION BackRegion;
 	BOOLEAN *pfSelectedArray;
 	OBJECTTYPE CompAmmoObject;
-	BOOLEAN fAllSelected;
 };
 
 #define ITEMPICK_UP_X					55
@@ -4279,7 +4278,7 @@ static void ItemPickupCancel(GUI_BUTTON* btn, UINT32 reason);
 static void ItemPickupOK(GUI_BUTTON* btn, UINT32 reason);
 static void ItemPickupScrollDown(GUI_BUTTON* btn, UINT32 reason);
 static void ItemPickupScrollUp(GUI_BUTTON* btn, UINT32 reason);
-static void SetupPickupPage(INT8 bPage);
+static void SetupPickupPage(INT32 bPage);
 
 
 void InitializeItemPickupMenu(SOLDIERTYPE* const pSoldier, INT16 const sGridNo, ITEM_POOL* const pItemPool, INT8 const bZLevel)
@@ -4309,7 +4308,7 @@ void InitializeItemPickupMenu(SOLDIERTYPE* const pSoldier, INT16 const sGridNo, 
 		if (!ItemPoolOKForDisplay(i, bZLevel)) continue;
 		++cnt;
 	}
-	menu.ubTotalItems = (UINT8)cnt;
+	menu.ubTotalItems = cnt;
 
 	// Determine # of slots per page
 	menu.bNumSlotsPerPage = menu.ubTotalItems < NUM_PICKUP_SLOTS ?
@@ -4358,7 +4357,6 @@ void InitializeItemPickupMenu(SOLDIERTYPE* const pSoldier, INT16 const sGridNo, 
 	menu.fHandled     = FALSE;
 	menu.sGridNo      = sGridNo;
 	menu.bZLevel      = bZLevel;
-	menu.fAllSelected = FALSE;
 
 	//Load images for buttons
 	BUTTON_PICS* const pics  = LoadButtonImage(INTERFACEDIR "/itembox.sti", 5, 10);
@@ -4421,11 +4419,18 @@ void InitializeItemPickupMenu(SOLDIERTYPE* const pSoldier, INT16 const sGridNo, 
 }
 
 
-static void SetupPickupPage(INT8 bPage)
+static void SetupPickupPage(INT32 bPage)
 {
 	INT32 cnt, iStart, iEnd;
 	ITEM_POOL *pTempItemPool;
 	INT16 sValue;
+
+	// Reject invalid pages without discarding the currently displayed slots.
+	if (bPage < 0 ||
+	    (bPage != 0 && bPage > (gItemPickupMenu.ubTotalItems - 1) / NUM_PICKUP_SLOTS))
+	{
+		return;
+	}
 
 	// Reset page slots
 	FOR_EACH(INT32, i, gItemPickupMenu.items)
@@ -4435,11 +4440,6 @@ static void SetupPickupPage(INT8 bPage)
 
 	// Get lower bound
 	iStart = bPage * NUM_PICKUP_SLOTS;
-	if ( iStart > gItemPickupMenu.ubTotalItems )
-	{
-		return;
-	}
-
 
 	iEnd   = iStart + NUM_PICKUP_SLOTS;
 	if ( iEnd >= gItemPickupMenu.ubTotalItems )
@@ -4495,7 +4495,7 @@ static void SetupPickupPage(INT8 bPage)
 	}
 
 	gItemPickupMenu.bScrollPage = bPage;
-	gItemPickupMenu.ubScrollAnchor = (UINT8)iStart;
+	gItemPickupMenu.ubScrollAnchor = iStart;
 
 	if ( gItemPickupMenu.bNumSlotsPerPage == NUM_PICKUP_SLOTS && gItemPickupMenu.ubTotalItems > NUM_PICKUP_SLOTS )
 	{
@@ -4728,50 +4728,51 @@ void RemoveItemPickupMenu( )
 
 static void ItemPickupScrollUp(GUI_BUTTON* btn, UINT32 reason)
 {
+	if (!gfInItemPickupMenu || gItemPickupMenu.fHandled) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		SetupPickupPage( (UINT8)( gItemPickupMenu.bScrollPage - 1 ) );
+		SetupPickupPage(gItemPickupMenu.bScrollPage - 1);
 	}
 }
 
 
 static void ItemPickupScrollDown(GUI_BUTTON* btn, UINT32 reason)
 {
+	if (!gfInItemPickupMenu || gItemPickupMenu.fHandled) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		SetupPickupPage( (UINT8)( gItemPickupMenu.bScrollPage + 1 ) );
+		SetupPickupPage(gItemPickupMenu.bScrollPage + 1);
 	}
 }
 
 
 static void ItemPickupAll(GUI_BUTTON* btn, UINT32 reason)
 {
-	INT32 cnt;
+	if (!gfInItemPickupMenu || gItemPickupMenu.fHandled ||
+	    !(reason & MSYS_CALLBACK_REASON_POINTER_UP) || gItemPickupMenu.ubTotalItems == 0) return;
 
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
-	{
-		gItemPickupMenu.fAllSelected = !gItemPickupMenu.fAllSelected;
-
-
-		// OK, pickup item....
-		//gItemPickupMenu.fHandled = TRUE;
-		// Tell our soldier to pickup this item!
-		//SoldierGetItemFromWorld( gItemPickupMenu.pSoldier, ITEM_PICKUP_ACTION_ALL, gItemPickupMenu.sGridNo, gItemPickupMenu.bZLevel, NULL );
-		for ( cnt = 0; cnt < gItemPickupMenu.ubTotalItems; cnt++ )
-		{
-			gItemPickupMenu.pfSelectedArray[ cnt ] = gItemPickupMenu.fAllSelected;
-		}
-
-		EnableButton(gItemPickupMenu.iOKButton, gItemPickupMenu.fAllSelected);
-	}
+	BOOLEAN* const first = gItemPickupMenu.pfSelectedArray;
+	BOOLEAN* const last = first + gItemPickupMenu.ubTotalItems;
+	const bool select = !std::all_of(first, last, [](BOOLEAN selected) { return selected; });
+	std::fill(first, last, select);
+	EnableButton(gItemPickupMenu.iOKButton, select);
+	SetItemPickupMenuDirty(DIRTYLEVEL2);
 }
 
 
 static void ItemPickupOK(GUI_BUTTON* btn, UINT32 reason)
 {
+	if (!gfInItemPickupMenu || gItemPickupMenu.fHandled) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		// OK, pickup item....
+		const BOOLEAN* const first = gItemPickupMenu.pfSelectedArray;
+		if (gItemPickupMenu.ubTotalItems == 0 ||
+		    std::none_of(first, first + gItemPickupMenu.ubTotalItems,
+		                 [](BOOLEAN selected) { return selected; })) return;
+
 		gItemPickupMenu.fHandled = TRUE;
 
 		// Tell our soldier to pickup this item!
@@ -4782,6 +4783,8 @@ static void ItemPickupOK(GUI_BUTTON* btn, UINT32 reason)
 
 static void ItemPickupCancel(GUI_BUTTON* btn, UINT32 reason)
 {
+	if (!gfInItemPickupMenu || gItemPickupMenu.fHandled) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		// OK, pickup item....
@@ -4834,6 +4837,8 @@ static void ItemPickMenuMouseMoveCallback(MOUSE_REGION* const pRegion, UINT32 co
 
 static void ItemPickMenuMouseClickCallback(MOUSE_REGION* const pRegion, UINT32 const iReason)
 {
+	if (!gfInItemPickupMenu || gItemPickupMenu.fHandled) return;
+
 	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		INT32 const item_pos = MSYS_GetRegionUserData(pRegion, 0) + gItemPickupMenu.ubScrollAnchor;
@@ -4844,22 +4849,23 @@ static void ItemPickMenuMouseClickCallback(MOUSE_REGION* const pRegion, UINT32 c
 
 		// Loop through all and set /unset OK
 		bool enable = false;
-		for (UINT8 i = 0; i < gItemPickupMenu.ubTotalItems; ++i)
+		for (INT32 i = 0; i < gItemPickupMenu.ubTotalItems; ++i)
 		{
 			if (!gItemPickupMenu.pfSelectedArray[i]) continue;
 			enable = true;
 			break;
 		}
 		EnableButton(gItemPickupMenu.iOKButton, enable);
+		SetItemPickupMenuDirty(DIRTYLEVEL2);
 	}
 	else if (iReason & MSYS_CALLBACK_REASON_WHEEL_UP)
 	{
-		INT8 const page = gItemPickupMenu.bScrollPage;
+		INT32 const page = gItemPickupMenu.bScrollPage;
 		if (page > 0) SetupPickupPage(page - 1);
 	}
 	else if (iReason & MSYS_CALLBACK_REASON_WHEEL_DOWN)
 	{
-		INT8 const page = gItemPickupMenu.bScrollPage;
+		INT32 const page = gItemPickupMenu.bScrollPage;
 		if ((page + 1) * NUM_PICKUP_SLOTS < gItemPickupMenu.ubTotalItems)
 		{
 			SetupPickupPage(page + 1);
