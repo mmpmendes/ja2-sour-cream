@@ -298,6 +298,7 @@ static UINT32 guiNextFreeInvSlot;
 static BOOLEAN gfStartWithRepairsDelayedQuote = FALSE;
 
 static BOOLEAN gfPerformTransactionInProgress = FALSE;
+static UINT32 guiPendingShopKeeperAccountDebit = 0;
 
 static BOOLEAN gfCommonQuoteUsedThisSession[NUM_COMMON_SK_QUOTES];
 
@@ -733,6 +734,7 @@ static void EnterShopKeeperInterface(void)
 
 	// by default re-enable calls to PerformTransaction()
 	gfPerformTransactionInProgress = FALSE;
+	guiPendingShopKeeperAccountDebit = 0;
 }
 
 
@@ -1159,7 +1161,7 @@ static void BtnSKI_TransactionButtonCallback(GUI_BUTTON* btn, UINT32 reason)
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		// if not already doing it (multiple clicks can be queued up while shopkeeper is still talking)
-		if ( !gfPerformTransactionInProgress )
+		if (!gfPerformTransactionInProgress && !gfUserHasRequestedToLeave && !gfSKIScreenExit)
 		{
 			// shut him up
 			ShutUpShopKeeper();
@@ -3169,9 +3171,8 @@ static void PerformTransaction(UINT32 uiMoneyFromPlayersAccount)
 	UINT32 uiAvailablePlayerOfferSlots;
 
 
-	//if the player has already requested to leave, get out
-	if( gfUserHasRequestedToLeave )
-		return;
+	// Do not accept a transaction after the player has committed to leaving.
+	if (gfUserHasRequestedToLeave || gfSKIScreenExit) return;
 
 
 	// handle bribing... if the player is giving the dealer money, without buying anything
@@ -3216,6 +3217,7 @@ static void PerformTransaction(UINT32 uiMoneyFromPlayersAccount)
 		//if the player doesn't have enough money to pay for what he's buying
 		if( uiArmsDealersItemsCost > uiPlayersTotalMoneyValue )
 		{
+			guiPendingShopKeeperAccountDebit = 0;
 			//if the player doesn't have enough money in his account to pay the rest
 			if( uiArmsDealersItemsCost > uiPlayersTotalMoneyValue + LaptopSaveInfo.iCurrentBalance )
 			{
@@ -3236,6 +3238,7 @@ static void PerformTransaction(UINT32 uiMoneyFromPlayersAccount)
 					uiPlayersTotalMoneyValue != 0 ? SkiMessageBoxText[SKI_QUESTION_TO_DEDUCT_MONEY_FROM_PLAYERS_ACCOUNT_TO_COVER_DIFFERENCE] :
 					SkiMessageBoxText[SKI_QUESTION_TO_DEDUCT_MONEY_FROM_PLAYERS_ACCOUNT_TO_COVER_COST];
 				UINT32 const amount = uiArmsDealersItemsCost - uiPlayersTotalMoneyValue;
+				guiPendingShopKeeperAccountDebit = amount;
 				DialogueEvent::Add(new DialogueEventShopkeeperMoney(message, amount, MSG_BOX_FLAG_YESNO, ConfirmToDeductMoneyFromPlayersAccountMessageBoxCallBack));
 			}
 
@@ -3365,6 +3368,8 @@ static void PerformTransaction(UINT32 uiMoneyFromPlayersAccount)
 		if( uiMoneyFromPlayersAccount > 0 )
 		{
 			gArmsDealerStatus[ gbSelectedArmsDealerID ].uiArmsDealersCash += uiMoneyFromPlayersAccount;
+			AddTransactionToPlayersBook(PURCHASED_ITEM_FROM_DEALER, SelectedArmsDealer()->profileID,
+				GetWorldTotalMin(), -static_cast<INT32>(uiMoneyFromPlayersAccount));
 		}
 
 		//Redraw the screen
@@ -4881,23 +4886,23 @@ void ConfirmDontHaveEnoughForTheDealerMessageBoxCallBack(MessageBoxReturnValue c
 
 void ConfirmToDeductMoneyFromPlayersAccountMessageBoxCallBack(MessageBoxReturnValue const bExitValue)
 {
-	// yes, deduct the money
-	if( bExitValue == MSG_BOX_RETURN_YES )
-	{
-		UINT32 uiPlayersOfferAreaValue = CalculateTotalPlayersValue();
-		UINT32 uiArmsDealersItemsCost = CalculateTotalArmsDealerCost();
-		INT32  iMoneyToDeduct = (INT32)( uiArmsDealersItemsCost - uiPlayersOfferAreaValue );
+	if (!gfPerformTransactionInProgress || guiPendingShopKeeperAccountDebit == 0) return;
 
-		//Perform the transaction with the extra money from the players account
-		PerformTransaction( iMoneyToDeduct );
-
-		AddTransactionToPlayersBook( PURCHASED_ITEM_FROM_DEALER, SelectedArmsDealer()->profileID, GetWorldTotalMin(), -iMoneyToDeduct );
-	}
-
-	// done, re-enable calls to PerformTransaction()
+	const UINT32 approvedAmount = guiPendingShopKeeperAccountDebit;
+	guiPendingShopKeeperAccountDebit = 0;
 	gfPerformTransactionInProgress = FALSE;
-
 	gubSkiDirtyLevel = SKI_DIRTY_LEVEL2;
+
+	if (bExitValue != MSG_BOX_RETURN_YES || gfUserHasRequestedToLeave || gfSKIScreenExit) return;
+
+	const UINT32 playerValue = CalculateTotalPlayersValue();
+	const UINT32 dealerCost = CalculateTotalArmsDealerCost();
+	const INT32 balance = LaptopSaveInfo.iCurrentBalance;
+	if (dealerCost <= playerValue || dealerCost - playerValue != approvedAmount ||
+	    balance < 0 || approvedAmount > static_cast<UINT32>(balance)) return;
+
+	// Charge the account only on the successful transaction path.
+	PerformTransaction(approvedAmount);
 }
 
 
