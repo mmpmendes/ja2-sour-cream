@@ -93,6 +93,12 @@ option(LOCAL_SMACKER_LIB "Build with local smacker lib" ON)
 option(WITH_UNITTESTS "Build with unittests" ON)
 option(WITH_EDITOR_SLF "Include the latest free editor.slf" OFF)
 option(WITH_RUST_BINARIES "Include rust binaries in build" ON)
+if(EMSCRIPTEN)
+    option(SC_WEB_PRELOAD_RESOURCES "Preload the repo externalized folder for local web testing" OFF)
+    if(EXTRA_DATA_DIR STREQUAL "")
+        set(EXTRA_DATA_DIR "/ja2-runtime")
+    endif()
+endif()
 # @see LOCAL_LUA_LIB in dependencies/lib-lua/CMakeLists.txt
 # @see LOCAL_SOL_LIB in dependencies/lib-sol2/CMakeLists.txt
 # @see LOCAL_MINIAUDIO_LIB in dependencies/lib-miniaudio/CMakeLists.txt
@@ -152,7 +158,16 @@ if(EMSCRIPTEN)
     find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-static)
     set(JA2_SDL_TARGET SDL3::SDL3-static)
     set_target_properties(${JA2_BINARY} PROPERTIES SUFFIX ".html")
-    target_link_options(${JA2_BINARY} PRIVATE "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608")
+    target_link_options(${JA2_BINARY} PRIVATE
+        "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608"
+        "-sEXPORTED_RUNTIME_METHODS=FS,callMain")
+    if(SC_WEB_PRELOAD_RESOURCES)
+        set(SC_WEB_RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/externalized")
+        file(GLOB_RECURSE SC_WEB_RESOURCE_FILES CONFIGURE_DEPENDS "${SC_WEB_RESOURCES}/*")
+        target_link_options(${JA2_BINARY} PRIVATE
+            "--preload-file" "${SC_WEB_RESOURCES}@${EXTRA_DATA_DIR}/externalized")
+        set_property(TARGET ${JA2_BINARY} APPEND PROPERTY LINK_DEPENDS ${SC_WEB_RESOURCE_FILES})
+    endif()
 elseif(BUILD_SDL_LIB)
     message(STATUS "Building SDL from source")
     add_subdirectory("dependencies/lib-sdl3")

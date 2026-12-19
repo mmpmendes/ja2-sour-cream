@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sour Cream | Local browser preview</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="launcher.mjs"></script>
+</head>
+<body>
+  <main>
+    <h1>Sour Cream</h1>
+    <p>Local browser preview. Start with desktop Chromium. Saves do not persist after reload.</p>
+    <p>Only files inside the selected game’s <code>Data</code> folder are read. They are never uploaded.</p>
+    <section aria-label="Game controls">
+      <label for="game-directory">Choose game data</label>
+      <input id="game-directory" type="file" webkitdirectory disabled>
+      <button id="play" type="button" disabled>Play</button>
+      <button id="reload" type="button" hidden>Start over</button>
+    </section>
+    <p id="status" role="status">Loading engine…</p>
+    <canvas id="canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
+  </main>
+</body>
+</html>

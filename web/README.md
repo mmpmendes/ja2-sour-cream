@@ -1,6 +1,6 @@
 # SC-11.1 — Build the Sour Cream engine as WebAssembly
 
-**Verified:** the actual game target links and its command line runs in Chromium without game assets. This is not a playable release. The native main loop, local data import, persistence, sound and touch still require browser-specific work. Nothing is published by these commands.
+**Verified:** the actual game target links and its command line runs in Chromium without game assets. This is not a playable release. See the local preview below for browser-loop and file-import coverage. Persistence, sound and touch still need gameplay validation. Nothing is published by these commands.
 
 ## Build and serve locally
 
@@ -33,4 +33,33 @@ Runs the actual WASM in two fresh Chromium contexts: `-help` with an empty virtu
 
 - Linux build with SDL3 static and no pthreads: HTML 19,595 B, JS 200,449 B, WASM **8,720,043 B (8.32 MiB)**. The WASM fits the [Cloudflare Pages 25 MiB per-file limit](https://developers.cloudflare.com/pages/platform/limits/) for this build. Actual resources, deployment headers and playable performance remain to verify.
 - CMake selects the static SDL3 package for Emscripten. The Rust lockfile updates the transitive `errno` crate to fix its Emscripten symbol, and the browser has a dedicated virtual profile directory. This profile is not yet persisted. The linker allows memory growth and reserves an 8 MiB stack; no conclusion on campaign peak memory.
-- The smoke doesn't enter `MainLoop`. Next: yielding on each browser frame, meaningful diagnostics in the launcher, local original-data selection, then one real campaign and save/load test.
+- The smoke doesn't enter `MainLoop`. Those areas are covered by separate fixture checks below; a playable run requires real game data.
+
+
+## SC-11.2 — Local launcher preview
+
+Use the engine build above with **`-DSC_WEB_PRELOAD_RESOURCES=ON`** in the CMake configure command. Leave `EXTRA_DATA_DIR` at its default virtual path. This adds only `assets/externalized` from the checkout to `ja2.data`. This is a local preview, not a licence review or a public release.
+
+```bash
+cmake --build /tmp/sc11-engine-build --target ja2
+python3 web/stage-preview.py /tmp/sc11-engine-build /tmp/sc11-preview
+python3 -m http.server 8752 --bind 127.0.0.1 --directory /tmp/sc11-preview
+```
+
+Open `http://127.0.0.1:8752/` in desktop Chromium. Choose the **installed JA2 directory** or its **Data directory** and then click Play. Do not select the installer. Only files below Data are copied into memory; the original files are untouched and no selected bytes go over the network. The prototype stops imports over 1 GiB and uses a temporary profile; no save survives reload. Mobile memory, sound, physical touch, and a campaign have not been validated.
+
+The preview directory must be empty before staging. The allowlist is `index.html`, `style.css`, `launcher.mjs`, `import.mjs`, `ja2.js`, `ja2.wasm` and `ja2.data`. Do not serve or upload the whole build tree. The stage script checks a 25 MiB per-file ceiling; it does not deploy anything.
+
+```bash
+node --test web/tests/import.test.mjs
+NODE_PATH=/tmp/sc11-probe-test/node_modules node web/engine-smoke.cjs http://127.0.0.1:8752/
+NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/launcher-smoke.cjs http://127.0.0.1:8752/
+python3 web/tests/build-browser-frame.py /tmp/sc11-frame-check
+python3 -m http.server 8753 --bind 127.0.0.1 --directory /tmp/sc11-frame-check
+# From another terminal:
+NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/frame-smoke.cjs http://127.0.0.1:8753/frame-check.html
+```
+
+**Verified in Chromium 145:** the full WASM build (8,719,109 B) and the resource pack (1,690,618 B) loaded. Six import-unit cases passed. The launcher smoke rejected a wrong directory, copied a synthetic Data folder byte-for-byte, skipped a sibling file, and observed no upload. The real engine refused the intentionally malformed synthetic archive. The real browser-frame callbacks with fixture events verified FIFO order, a 128-event per-frame limit, pause/resume, shutdown and returning control to the page. The native SGP startup translation unit passed a host C++ syntax check, not an Android build.
+
+**Next evidence needed:** open the real GOG Data folder locally and reach the main menu. Record the first failure if any and check initial asset load time, memory and audio. Only after getting to the menu proceed to campaign and save persistence (SC-11.3).

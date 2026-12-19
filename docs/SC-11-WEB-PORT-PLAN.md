@@ -1,6 +1,6 @@
 # SC-11 — Sour Cream no browser: plano de ação
 
-**Estado:** SC-11.1 concluída. A build do motor liga em WebAssembly e passa um smoke test do arranque no Chromium sem dados do jogo. O WASM mede 8 720 043 bytes (8,32 MiB). [Build e evidência](../web/README.md). O motor ainda não entra num menu jogável. **Base:** `web-enhancement` criado de `android-enhancement` no commit `923ed02a1939152602452570da16f6eaf0486e08`. SC-11 é uma proposta para o port; não muda o estado nem as validações de SC-10 no Android.
+**Estado:** SC-11.1 concluída. A SC-11.2 já tem loop cooperativo e seletor local, verificados em Chromium com dados sintéticos; falta confirmar o menu com os dados originais. [Build, preview e evidência](../web/README.md). O Android não foi alterado.
 
 ## Decisão
 
@@ -37,4 +37,4 @@ Manter Sour Cream e o trabalho no motor comum. Compilar C++/SDL3 e a biblioteca 
 
 Fontes: [limites Pages](https://developers.cloudflare.com/pages/platform/limits/), [cabeçalhos](https://developers.cloudflare.com/pages/configuration/headers/), [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/), [acesso a previews](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
 
-**Próximo passo executável:** SC-11.2. Adaptar o loop do motor para devolver controlo ao navegador entre frames, criar o seletor de dados locais e validar o arranque até ao menu. O WASM atual cabe no Pages; confirmar o pacote final, o comportamento HTTP e a licença antes de publicar.
+**Próximo passo executável:** fechar a SC-11.2 com a pasta Data de uma instalação GOG disponível localmente. Confirmar o menu, memória e som; só depois começar a validação de campanha/saves e preparar um deploy.

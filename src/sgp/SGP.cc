@@ -43,6 +43,10 @@
 #include "SDL3/SDL_main.h"
 #endif
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
 #include <string_theory/format>
 
 #include <chrono>
@@ -115,95 +119,133 @@ void requestGameExit()
 	SDL_PushEvent(&event);
 }
 
+static void DispatchSdlEvent(SDL_Event& event, bool& doGameCycles)
+{
+	// Convert mouse and finger event coordinates from window
+	// coordinates to render logical coordinates (accounts for
+	// letterboxing, e.g. on Android's portrait orientation)
+	switch (event.type) {
+		case SDL_EVENT_MOUSE_MOTION:
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		case SDL_EVENT_MOUSE_BUTTON_UP:
+		case SDL_EVENT_FINGER_MOTION:
+		case SDL_EVENT_FINGER_DOWN:
+		case SDL_EVENT_FINGER_UP:
+			SDL_ConvertEventToRenderCoordinates(GameRenderer, &event);
+			break;
+		default:
+			break;
+	}
+
+	switch (event.type)
+	{
+		case SDL_EVENT_WILL_ENTER_BACKGROUND:
+			doGameCycles = false;
+			break;
+
+		case SDL_EVENT_WILL_ENTER_FOREGROUND:
+			doGameCycles = true;
+			break;
+
+		case SDL_EVENT_KEY_DOWN:
+			if (event.key.key == SDLK_F &&
+			    SDL_GetModState() & SDL_KMOD_CTRL)
+			{
+				FPS::ToggleOnOff();
+			}
+			else if (event.key.key == SDLK_C && SDL_GetModState() & SDL_KMOD_CTRL)
+			{
+				Visualizer::ToggleOnOff();
+			}
+			else
+			{
+				KeyDown(&event.key);
+			}
+			break;
+		case SDL_EVENT_KEY_UP:   KeyUp(  &event.key); break;
+		case SDL_EVENT_TEXT_INPUT: TextInput(&event.text); break;
+
+		case SDL_EVENT_MOUSE_BUTTON_DOWN: MouseButtonDown(&event.button); break;
+		case SDL_EVENT_MOUSE_BUTTON_UP:   MouseButtonUp(&event.button);   break;
+		case SDL_EVENT_MOUSE_MOTION: MouseMove(&event.motion); break;
+		case SDL_EVENT_MOUSE_WHEEL: MouseWheelScroll(&event.wheel); break;
+
+		case SDL_EVENT_FINGER_MOTION: FingerMove(&event.tfinger); break;
+		case SDL_EVENT_FINGER_UP:     FingerUp(&event.tfinger); break;
+		case SDL_EVENT_FINGER_DOWN:   FingerDown(&event.tfinger); break;
+
+	}
+}
+
+#ifdef __EMSCRIPTEN__
+static bool webGameCycles = true;
+
+static void BrowserFrame()
+{
+	extern void UpdateJA2Clock();
+	UpdateJA2Clock();
+
+	// Bound queued input work so even a backlog returns control to the page.
+	SDL_Event event;
+	for (unsigned i = 0; i < 128 && SDL_PollEvent(&event); ++i)
+	{
+		if (event.type == SDL_EVENT_QUIT)
+		{
+			emscripten_cancel_main_loop();
+			deinitGameAndExit();
+			return;
+		}
+		DispatchSdlEvent(event, webGameCycles);
+	}
+	if (webGameCycles)
+	{
+		FPS::GameLoopPtr();
+	}
+}
+
+static void MainLoop()
+{
+	webGameCycles = true;
+	// Keep the game alive using the browser's animation callback; main can return.
+	emscripten_set_main_loop(BrowserFrame, 0, false);
+}
+#else
 static void MainLoop()
 {
 	bool s_doGameCycles{true};
 
 	while (true)
 	{
-		// cycle until SDL_Quit is received
 		extern void UpdateJA2Clock();
 		UpdateJA2Clock();
 
 		SDL_Event event;
 		if (SDL_PollEvent(&event))
 		{
-			// Convert mouse and finger event coordinates from window
-			// coordinates to render logical coordinates (accounts for
-			// letterboxing, e.g. on Android's portrait orientation)
-			switch (event.type) {
-				case SDL_EVENT_MOUSE_MOTION:
-				case SDL_EVENT_MOUSE_BUTTON_DOWN:
-				case SDL_EVENT_MOUSE_BUTTON_UP:
-				case SDL_EVENT_FINGER_MOTION:
-				case SDL_EVENT_FINGER_DOWN:
-				case SDL_EVENT_FINGER_UP:
-					SDL_ConvertEventToRenderCoordinates(GameRenderer, &event);
-					break;
-				default:
-					break;
-			}
-
-			switch (event.type)
+			if (event.type == SDL_EVENT_QUIT)
 			{
-				case SDL_EVENT_WILL_ENTER_BACKGROUND:
-					s_doGameCycles = false;
-					break;
-
-				case SDL_EVENT_WILL_ENTER_FOREGROUND:
-					s_doGameCycles = true;
-					break;
-
-				case SDL_EVENT_KEY_DOWN:
-					if (event.key.key == SDLK_F &&
-					    SDL_GetModState() & SDL_KMOD_CTRL)
-					{
-						FPS::ToggleOnOff();
-					}
-					else if (event.key.key == SDLK_C && SDL_GetModState() & SDL_KMOD_CTRL)
-					{
-						Visualizer::ToggleOnOff();
-					}
-					else
-					{
-						KeyDown(&event.key);
-					}
-					break;
-				case SDL_EVENT_KEY_UP:   KeyUp(  &event.key); break;
-				case SDL_EVENT_TEXT_INPUT: TextInput(&event.text); break;
-
-				case SDL_EVENT_MOUSE_BUTTON_DOWN: MouseButtonDown(&event.button); break;
-				case SDL_EVENT_MOUSE_BUTTON_UP:   MouseButtonUp(&event.button);   break;
-				case SDL_EVENT_MOUSE_MOTION: MouseMove(&event.motion); break;
-				case SDL_EVENT_MOUSE_WHEEL: MouseWheelScroll(&event.wheel); break;
-
-				case SDL_EVENT_FINGER_MOTION: FingerMove(&event.tfinger); break;
-				case SDL_EVENT_FINGER_UP:     FingerUp(&event.tfinger); break;
-				case SDL_EVENT_FINGER_DOWN:   FingerDown(&event.tfinger); break;
-
-				case SDL_EVENT_QUIT: deinitGameAndExit(); break;
-			}
-		}
-		else
-		{
-			if (s_doGameCycles)
-			{
-				// Aim to execute the game loop at a rate of 144Hz,
-				// once every ~6944 microseconds.
-				constexpr auto targetResolution = 1'000'000us / 144;
-				auto const beforeGameLoop = std::chrono::steady_clock::now();
-				FPS::GameLoopPtr();
-
-				// If the game loop took longer than 6944ms, this call does nothing.
-				std::this_thread::sleep_until(beforeGameLoop + targetResolution);
+				deinitGameAndExit();
 			}
 			else
 			{
-				SDL_WaitEvent(NULL);
+				DispatchSdlEvent(event, s_doGameCycles);
 			}
+		}
+		else if (s_doGameCycles)
+		{
+			// Aim for 144 game cycles per second on native builds.
+			constexpr auto targetResolution = 1'000'000us / 144;
+			auto const beforeGameLoop = std::chrono::steady_clock::now();
+			FPS::GameLoopPtr();
+			std::this_thread::sleep_until(beforeGameLoop + targetResolution);
+		}
+		else
+		{
+			SDL_WaitEvent(NULL);
 		}
 	}
 }
+#endif
 
 ////////////////////////////////////////////////////////////
 
@@ -454,8 +496,10 @@ int main(int argc, char* argv[])
 		* themselves */
 		MainLoop();
 
+#ifndef __EMSCRIPTEN__
 		delete cm;
 		GCM = NULL;
+#endif
 
 		return EXIT_SUCCESS;
 	} catch (...) {

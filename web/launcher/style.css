@@ -1,0 +1,8 @@
+:root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; background: #131811; color: #f0f3e8; }
+body { margin: 0; }
+main { margin: auto; max-width: 62rem; padding: 1rem; }
+section { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+button, input { font: inherit; max-width: 100%; }
+button { min-height: 2.75rem; }
+canvas { display: block; max-width: 100%; height: auto; background: #000; touch-action: none; }
+[hidden] { display: none; }
