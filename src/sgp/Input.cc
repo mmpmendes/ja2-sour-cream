@@ -86,6 +86,7 @@ UINT16  gusMouseYPos;       // y position of the mouse on screen
 
 BOOLEAN gfIsUsingTouch;
 SDL_FingerID gMainFingerId;
+static SDL_TouchID gMainTouchId;
 
 // The queue structures are used to track input events using queued events
 
@@ -282,7 +283,7 @@ void FingerMove(const SDL_TouchFingerEvent* event) {
 	#ifdef SDL_MOUSE_TOUCHID
 	if (event->touchID == SDL_MOUSE_TOUCHID) return;
 	#endif
-	if (event->fingerID != gMainFingerId) return;
+	if (!gMainFingerState.isDown() || event->touchID != gMainTouchId || event->fingerID != gMainFingerId) return;
 	gfIsUsingTouch = true;
 
 	SetSafeMousePosition((int)event->x, (int)event->y);
@@ -295,6 +296,9 @@ void FingerDown(const SDL_TouchFingerEvent* event) {
 	if (event->touchID == SDL_MOUSE_TOUCHID) return;
 	#endif
 
+	// The first finger owns this press until its matching release.
+	if (gMainFingerState.isDown()) return;
+	gMainTouchId = event->touchID;
 	gMainFingerId = event->fingerID;
 	gfIsUsingTouch = true;
 
@@ -307,7 +311,7 @@ void FingerUp(const SDL_TouchFingerEvent* event) {
 	#ifdef SDL_MOUSE_TOUCHID
 	if (event->touchID == SDL_MOUSE_TOUCHID) return;
 	#endif
-	if (event->fingerID != gMainFingerId) return;
+	if (!gMainFingerState.isDown() || event->touchID != gMainTouchId || event->fingerID != gMainFingerId) return;
 	gfIsUsingTouch = true;
 
 	SetSafeMousePosition((int)event->x, (int)event->y);
