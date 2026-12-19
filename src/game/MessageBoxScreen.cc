@@ -190,7 +190,7 @@ void DoMessageBox(MessageBoxStyleID ubStyle, const ST::string& str, ScreenID uiE
 			MSYS_PRIORITY_HIGHEST,
 			[returnValue](GUI_BUTTON *, UINT32 const reason)
 			{
-				if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+				if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && gMsgBox.bHandled == MSG_BOX_RETURN_NONE)
 				{
 					gMsgBox.bHandled = returnValue;
 				}
@@ -456,7 +456,7 @@ ScreenID MessageBoxScreenHandle()
 	InputAtom InputEvent;
 	while (DequeueSpecificEvent(&InputEvent, KEYBOARD_EVENTS))
 	{
-		if (InputEvent.usEvent != KEY_UP) continue;
+		if (gMsgBox.bHandled != MSG_BOX_RETURN_NONE || InputEvent.usEvent != KEY_UP) continue;
 
 		switch (gMsgBox.usFlags)
 		{
