@@ -136,8 +136,8 @@ static void RadarRegionMoveCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 		if ( pRegion->ButtonState & MSYS_LEFT_BUTTON )
 		{
 			// Use relative coordinates to set center of viewport
-			sRadarX = pRegion->RelativeXPos - ( RADAR_WINDOW_WIDTH / 2 );
-			sRadarY = pRegion->RelativeYPos - ( RADAR_WINDOW_HEIGHT / 2 );
+			sRadarX = pRegion->RelativeXPos;
+			sRadarY = pRegion->RelativeYPos;
 
 			AdjustWorldCenterFromRadarCoords( sRadarX, sRadarY );
 
@@ -156,8 +156,8 @@ static void RadarRegionButtonCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReas
 	if ( !InOverheadMap( ) )
 	{
 		// Use relative coordinates to set center of viewport
-		INT16 sRadarX = pRegion->RelativeXPos - ( RADAR_WINDOW_WIDTH / 2 );
-		INT16 sRadarY = pRegion->RelativeYPos - ( RADAR_WINDOW_HEIGHT / 2 );
+		INT16 sRadarX = pRegion->RelativeXPos;
+		INT16 sRadarY = pRegion->RelativeYPos;
 
 		AdjustWorldCenterFromRadarCoords( sRadarX, sRadarY );
 	}
@@ -310,41 +310,18 @@ void RenderRadarScreen()
 
 static void AdjustWorldCenterFromRadarCoords(INT16 sRadarX, INT16 sRadarY)
 {
-	const INT16 SCROLL_X_STEP = WORLD_TILE_X;
-	const INT16 SCROLL_Y_STEP = WORLD_TILE_Y * 2;
+	if (!std::isfinite(gdScaleX) || !std::isfinite(gdScaleY) || gdScaleX <= 0 || gdScaleY <= 0) return;
 
-	INT16 sScreenX, sScreenY;
-	INT16	sTempX_W, sTempY_W;
-	INT16 sNumXSteps, sNumYSteps;
+	// Use the center of the radar pixel, and undo the origin used by
+	// GetAbsoluteScreenXYFromMapPos when placing markers on the radar.
+	const INT16 sScreenX = std::lround((sRadarX + 0.5) / gdScaleX) + gsLeftX - gsCX;
+	const INT16 sScreenY = std::lround((sRadarY + 0.5) / gdScaleY) + gsTopY - gsCY;
 
-	// Use radar scale values to get screen values, then convert ot map values, rounding to nearest middle tile
-	sScreenX = (INT16) ( sRadarX / gdScaleX );
-	sScreenY = (INT16) ( sRadarY / gdScaleY );
+	INT16 sCellX, sCellY;
+	FromScreenToCellCoordinates(sScreenX, sScreenY, &sCellX, &sCellY);
 
-	// Adjust to viewport start!
-	sScreenX -= ( g_ui.m_tacticalMapCenterX );
-	sScreenY -= ( g_ui.m_tacticalMapCenterY );
-
-	//Make sure these coordinates are multiples of scroll steps
-	sNumXSteps = sScreenX  / SCROLL_X_STEP;
-	sNumYSteps = sScreenY / SCROLL_Y_STEP;
-
-	sScreenX = ( sNumXSteps * SCROLL_X_STEP );
-	sScreenY = ( sNumYSteps * SCROLL_Y_STEP );
-
-	// Adjust back
-	sScreenX += ( g_ui.m_tacticalMapCenterX );
-	sScreenY += ( g_ui.m_tacticalMapCenterY );
-
-	// Subtract world center
-	//sScreenX += gsCX;
-	//sScreenY += gsCY;
-
-	// Convert these into world coordinates
-	FromScreenToCellCoordinates( sScreenX, sScreenY, &sTempX_W, &sTempY_W );
-
-	// Adjust these to world center
-	SetRenderCenter( gCenterWorldX + sTempX_W, gCenterWorldY + sTempY_W);
+	// Let the renderer snap and clamp the center to the playable area.
+	SetRenderCenter(gCenterWorldX + sCellX, gCenterWorldY + sCellY);
 }
 
 
