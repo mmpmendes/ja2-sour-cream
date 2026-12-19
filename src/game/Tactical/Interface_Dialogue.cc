@@ -357,7 +357,7 @@ static void InitTalkingMenu(UINT8 const ubCharacterNum, INT16 const sGridNo)
 static void CalculatePopupTextOrientation(INT16 sWidth, INT16 sHeight);
 static void TalkPanelMoveCallback(MOUSE_REGION* pRegion, UINT32 iReason);
 static void TalkPanelClickCallback(MOUSE_REGION* pRegion, UINT32 iReason);
-static void TalkPanelBaseRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason);
+static void TalkPanelAdvanceCallback(MOUSE_REGION* pRegion, UINT32 reason);
 static void TalkPanelNameRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason);
 static void TalkPanelNameRegionMoveCallback(MOUSE_REGION* pRegion, UINT32 iReason);
 static void DoneTalkingButtonClickCallback(GUI_BUTTON* btn, UINT32 reason);
@@ -443,8 +443,8 @@ void InternalInitTalkingMenu(UINT8 const ubCharacterNum, INT16 sX, INT16 sY)
 	MSYS_DefineRegion(&(gTalkPanel.BackRegion), (INT16)(gTalkPanel.sX), (INT16)(gTalkPanel.sY),
 				(INT16)(gTalkPanel.sX + gTalkPanel.usWidth),
 				(INT16)(gTalkPanel.sY + gTalkPanel.usHeight),
-				MSYS_PRIORITY_HIGHEST, CURSOR_NORMAL, MSYS_NO_CALLBACK,
-				TalkPanelBaseRegionClickCallback);
+				MSYS_PRIORITY_HIGHEST, CURSOR_NORMAL, TalkPanelAdvanceCallback,
+				TalkPanelAdvanceCallback);
 
 	//Define name region
 	MSYS_DefineRegion(&(gTalkPanel.NameRegion), (INT16)(gTalkPanel.sX + TALK_PANEL_NAME_X),
@@ -497,11 +497,17 @@ void InternalInitTalkingMenu(UINT8 const ubCharacterNum, INT16 sX, INT16 sY)
 }
 
 
+static bool TalkingMenuAcceptsChoice()
+{
+	return gfInTalkPanel && !gTalkPanel.fHandled &&
+		!gTalkPanel.face->fTalking && DialogueQueueIsEmpty();
+}
+
+
 static void DoneTalkingButtonClickCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && TalkingMenuAcceptsChoice())
 	{
-		// OK, pickup item....
 		gTalkPanel.fHandled = TRUE;
 		gTalkPanel.fHandledTalkingVal = gTalkPanel.face->fTalking;
 		gTalkPanel.fHandledCanDeleteVal = TRUE;
@@ -620,7 +626,6 @@ void DeleteTalkingMenu( )
 
 
 static void CalculatePopupTextPosition(INT16 sWidth, INT16 sHeight);
-static void TextRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason);
 
 
 void RenderTalkingMenu()
@@ -646,7 +651,7 @@ void RenderTalkingMenu()
 	MarkButtonsDirty();
 
 	// If guy is talking.... shadow area
-	if (tp->face->fTalking || !DialogueQueueIsEmpty())
+	if (!TalkingMenuAcceptsChoice())
 	{
 		INT32 const x = tp->sX + TALK_PANEL_SHADOW_AREA_X;
 		INT32 const y = tp->sY + TALK_PANEL_SHADOW_AREA_Y;
@@ -707,7 +712,7 @@ void RenderTalkingMenu()
 
 		UINT16 const x = tp->sPopupX;
 		UINT16 const y = tp->sPopupY;
-		MSYS_DefineRegion(&tp->TextRegion, x, y, x + usTextBoxWidth, y + usTextBoxHeight, MSYS_PRIORITY_HIGHEST, CURSOR_NORMAL, MSYS_NO_CALLBACK, TextRegionClickCallback);
+		MSYS_DefineRegion(&tp->TextRegion, x, y, x + usTextBoxWidth, y + usTextBoxHeight, MSYS_PRIORITY_HIGHEST, CURSOR_NORMAL, TalkPanelAdvanceCallback, TalkPanelAdvanceCallback);
 
 		tp->fTextRegionOn = TRUE;
 	}
@@ -793,13 +798,11 @@ static void TalkPanelMoveCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 
 static void TalkPanelClickCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
-	uint32_t const uiItemPos = pRegion - gTalkPanel.Regions;
-
 	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
-		// Donot do this if we are talking already
-		if (!gTalkPanel.face->fTalking)
+		if (TalkingMenuAcceptsChoice())
 		{
+			uint32_t const uiItemPos = pRegion - gTalkPanel.Regions;
 			if ( ubTalkMenuApproachIDs[ uiItemPos ] == APPROACH_BUYSELL )
 			{
 				//if its an arms dealer
@@ -859,46 +862,44 @@ static void TalkPanelClickCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 }
 
 
-static void TalkPanelBaseRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason)
+
+static void TalkPanelAdvanceCallback(MOUSE_REGION* pRegion, UINT32 reason)
 {
-	static BOOLEAN fLButtonDown = FALSE;
-
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_DWN )
+	// Tie the press to the region's lifetime, not to the next subtitle.
+	if (reason & MSYS_CALLBACK_REASON_LOST_MOUSE)
 	{
-		fLButtonDown = TRUE;
+		MSYS_SetRegionUserData(pRegion, 0, 0);
+		return;
 	}
 
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP && fLButtonDown )
+	if (!gfInTalkPanel || gTalkPanel.fHandled) return;
+
+	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN)
 	{
-		// Only do this if we are talking already
-		if (gTalkPanel.face->fTalking)
+		const UINT32 release = reason & MSYS_CALLBACK_REASON_TFINGER_DWN ?
+			MSYS_CALLBACK_REASON_TFINGER_UP : MSYS_CALLBACK_REASON_LBUTTON_UP;
+		MSYS_SetRegionUserData(pRegion, 0, gTalkPanel.face->fTalking ? release : 0);
+	}
+
+	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	{
+		const UINT32 release = MSYS_GetRegionUserData(pRegion, 0);
+		MSYS_SetRegionUserData(pRegion, 0, 0);
+		if ((reason & release) && gTalkPanel.face->fTalking)
 		{
-			// Stop speech, cancel
 			InternalShutupaYoFace(gTalkPanel.face, FALSE);
-
-			fLButtonDown = FALSE;
 		}
-	}
-	else if (iReason & MSYS_CALLBACK_REASON_LOST_MOUSE )
-	{
-		fLButtonDown = FALSE;
 	}
 }
 
 
 static void TalkPanelNameRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((iReason & MSYS_CALLBACK_REASON_POINTER_UP) && TalkingMenuAcceptsChoice())
 	{
-		// Donot do this if we are talking already
-		if (!gTalkPanel.face->fTalking)
-		{
-			// Say who are you?
-			Converse(gTalkPanel.ubCharNum, gubSrcSoldierProfile, NPC_WHOAREYOU);
-		}
+		Converse(gTalkPanel.ubCharNum, gubSrcSoldierProfile, NPC_WHOAREYOU);
 	}
 }
-
 
 static void TalkPanelNameRegionMoveCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
@@ -4661,25 +4662,6 @@ static BOOLEAN NPCOpenThing(SOLDIERTYPE* pSoldier, BOOLEAN fDoor)
 
 }
 
-
-static void TextRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason)
-{
-	static BOOLEAN fLButtonDown = FALSE;
-
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_DWN )
-	{
-		fLButtonDown = TRUE;
-	}
-
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP && fLButtonDown )
-	{
-		InternalShutupaYoFace(gTalkPanel.face, FALSE);
-	}
-	else if (iReason & MSYS_CALLBACK_REASON_LOST_MOUSE )
-	{
-		fLButtonDown = FALSE;
-	}
-}
 
 
 static void CarmenLeavesSectorCallback(void)
