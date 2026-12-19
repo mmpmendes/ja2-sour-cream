@@ -102,6 +102,8 @@ static void QueuePointerEvent(UINT16 eventType, UINT32 param)
 
 	gEventQueue[gusTailIndex].usEvent = eventType;
 	gEventQueue[gusTailIndex].usParam = param;
+	gEventQueue[gusTailIndex].pointerX = gusMouseXPos;
+	gEventQueue[gusTailIndex].pointerY = gusMouseYPos;
 
 	gusQueueCount++;
 
