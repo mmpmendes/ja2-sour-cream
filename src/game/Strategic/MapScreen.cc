@@ -7375,6 +7375,9 @@ static BOOLEAN RequestGiveSkyriderNewDestination(void)
 	// should we allow it?
 	if (CanHelicopterFly())
 	{
+		// Keep the original route until this plotting session ends.
+		if (fPlotForHelicopter) return TRUE;
+
 		// if not warned already, and chopper empty, but mercs are in this sector
 		if ( !gfSkyriderEmptyHelpGiven &&
 			( GetNumberInVehicle(GetHelicopter()) == 0 ) &&
@@ -7864,6 +7867,9 @@ static void InitPreviousPaths(void)
 
 void RememberPreviousPathForAllSelectedChars(void)
 {
+	// The helicopter snapshot is owned by RequestGiveSkyriderNewDestination.
+	if (fPlotForHelicopter) return;
+
 	Assert(0 <= bSelectedDestChar && bSelectedDestChar < MAX_CHARACTER_COUNT);
 	ClearPreviousPaths();
 	g_prev_path = CopyPaths(GetSoldierMercPathPtr(gCharactersList[bSelectedDestChar].merc));
@@ -7909,10 +7915,8 @@ static void RestorePreviousPaths(void)
 	if (fPlotForHelicopter)
 	{
 		VEHICLETYPE& v = GetHelicopter();
-		if (RestorePath(v.pMercPath, v.ubMovementGroup, g_prev_path))
-		{
-			CopyPathToAllSelectedCharacters(v.pMercPath);
-		}
+		// Passengers already use the vehicle path. Ground selections must keep theirs.
+		RestorePath(v.pMercPath, v.ubMovementGroup, g_prev_path);
 	}
 	else
 	{
