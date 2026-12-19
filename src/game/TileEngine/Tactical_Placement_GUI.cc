@@ -42,6 +42,8 @@
 #include <string_theory/string>
 #include <memory>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 
 struct MERCPLACEMENT
@@ -762,43 +764,38 @@ void HandleTacticalPlacementClicksInOverheadMap(INT32 reason)
 				{ //we have clicked within a valid part of the map.
 					BeginMapEdgepointSearch();
 
-					if( gubDefaultButton == GROUP_BUTTON )
-					{ //We are placing a whole group.
+					if (gubDefaultButton == GROUP_BUTTON)
+					{
+						std::vector<std::pair<MERCPLACEMENT*, GridNo>> proposed;
 						FOR_EACH_MERC_PLACEMENT(i)
-						{ //Find locations of each member of the group, but don't place them yet.  If
-							//one of the mercs can't be placed, then we won't place any, and tell the user
-							//the problem.  If everything's okay, we will place them all.
-							MERCPLACEMENT const& m = *i;
-							if (m.pSoldier->ubGroupID == gubSelectedGroupID)
+						{
+							if (i->pSoldier->ubGroupID != gubSelectedGroupID) continue;
+							const GridNo grid = SearchForClosestPrimaryMapEdgepoint(sGridNo, i->ubStrategicInsertionCode);
+							if (grid == NOWHERE)
 							{
-								m.pSoldier->usStrategicInsertionData = SearchForClosestPrimaryMapEdgepoint(sGridNo, m.ubStrategicInsertionCode);
-								if (m.pSoldier->usStrategicInsertionData == NOWHERE)
-								{
-									fInvalidArea = TRUE;
-									break;
-								}
+								fInvalidArea = TRUE;
+								break;
 							}
+							proposed.emplace_back(i, grid);
 						}
-						if( !fInvalidArea )
-						{ //One or more of the mercs in the group didn't get gridno assignments, so we
-							//report an error.
-							FOR_EACH_MERC_PLACEMENT(i)
+
+						if (!fInvalidArea)
+						{
+							for (const auto& [placement, grid] : proposed)
 							{
-								MERCPLACEMENT& m = *i;
-								m.pSoldier->ubStrategicInsertionCode = INSERTION_CODE_GRIDNO;
-								if (m.pSoldier->ubGroupID == gubSelectedGroupID)
-								{
-									PutDownMercPiece(m);
-								}
+								placement->pSoldier->usStrategicInsertionData = grid;
+								placement->pSoldier->ubStrategicInsertionCode = INSERTION_CODE_GRIDNO;
+								PutDownMercPiece(*placement);
 							}
 						}
 					}
 					else
-					{ //This is a single merc placement.  If valid, then place him, else report error.
+					{
 						MERCPLACEMENT& m = gMercPlacement[gbSelectedMercID];
-						m.pSoldier->usStrategicInsertionData = SearchForClosestPrimaryMapEdgepoint(sGridNo, m.ubStrategicInsertionCode);
-						if (m.pSoldier->usStrategicInsertionData != NOWHERE)
+						const GridNo grid = SearchForClosestPrimaryMapEdgepoint(sGridNo, m.ubStrategicInsertionCode);
+						if (grid != NOWHERE)
 						{
+							m.pSoldier->usStrategicInsertionData = grid;
 							m.pSoldier->ubStrategicInsertionCode = INSERTION_CODE_GRIDNO;
 							PutDownMercPiece(m);
 						}
@@ -806,13 +803,7 @@ void HandleTacticalPlacementClicksInOverheadMap(INT32 reason)
 						{
 							fInvalidArea = TRUE;
 						}
-
-						//gbSelectedMercID++;
-						//if( gbSelectedMercID == giPlacements )
-						//	gbSelectedMercID = 0;
-						//gpTacticalPlacementSelectedSoldier = gMercPlacement[ gbSelectedMercID ].pSoldier;
 						gfTacticalPlacementGUIDirty = TRUE;
-						//SetCursorMerc( gbSelectedMercID );
 					}
 					EndMapEdgepointSearch();
 
