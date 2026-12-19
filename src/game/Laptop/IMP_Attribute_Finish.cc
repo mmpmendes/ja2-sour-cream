@@ -101,7 +101,7 @@ static void DestroyAttributeFinishButtons(void)
 
 static void BtnIMPAttributeFinishYesCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_ATTRIBUTE_FINISH && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		// gone far enough
 		iCurrentImpPage = IMP_MAIN_PAGE;
@@ -124,7 +124,7 @@ static void BtnIMPAttributeFinishYesCallback(GUI_BUTTON *btn, UINT32 reason)
 
 static void BtnIMPAttributeFinishNoCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_ATTRIBUTE_FINISH && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		// if no, return to attribute
 		iCurrentImpPage = IMP_ATTRIBUTE_PAGE;
