@@ -1402,13 +1402,30 @@ void TacticalViewPortTouchCallbackRT(MOUSE_REGION* region, UINT32 reason) {
 			TogglePanMode();
 		}
 	} else if (reason & MSYS_CALLBACK_REASON_TFINGER_UP) {
-		auto selected = GetSelectedMan();
+		const bool singleTouch = gUIFingersDown == 1;
+		const auto* downTarget = gLastDownUIFullTarget;
+		// The input layer only forwards the active finger's release. End the gesture even
+		// if the pointer is off the map or the selected character disappeared.
+		gUIFingersDown = 0;
+		gLastDownUIFullTarget = nullptr;
 
-		if (gUIFingersDown == 1) {
-			gLastUpGridNo = guiCurrentCursorGridNo;
+		if (gCurrentUIMode == PAN_MODE || guiPendingOverrideEvent == P_PANMODE) {
+			gLastUpGridNo = NOWHERE;
+			if (gCurrentUIMode == PAN_MODE) {
+				TogglePanMode();
+			} else {
+				// The press and release can be processed before the next UI frame.
+				guiPendingOverrideEvent = A_CHANGE_TO_MOVE;
+			}
+			return;
 		}
 
-		if (guiCurrentCursorGridNo == NOWHERE || selected == NULL) return;
+		auto selected = GetSelectedMan();
+		if (guiCurrentCursorGridNo == NOWHERE || selected == NULL) {
+			gLastUpGridNo = NOWHERE;
+			return;
+		}
+		if (singleTouch) gLastUpGridNo = guiCurrentCursorGridNo;
 
 		if ( gpItemPointer != NULL ) {
 			// If we went up with item in hand change to confirm mode
@@ -1422,7 +1439,7 @@ void TacticalViewPortTouchCallbackRT(MOUSE_REGION* region, UINT32 reason) {
 				case LOOKCURSOR_MODE:
 				case HANDCURSOR_MODE:
 				case TALKCURSOR_MODE:
-					if (gUIFullTarget != NULL && gUIFullTarget == gLastDownUIFullTarget &&
+					if (gUIFullTarget != NULL && gUIFullTarget == downTarget &&
 							(guiUIFullTargetFlags & OWNED_MERC) &&
 							!(guiUIFullTargetFlags & UNCONSCIOUS_MERC))
 					{
@@ -1446,16 +1463,10 @@ void TacticalViewPortTouchCallbackRT(MOUSE_REGION* region, UINT32 reason) {
 				case ADJUST_STANCE_MODE:
 					guiPendingOverrideEvent = PADJ_ADJUST_STANCE;
 					break;
-				case PAN_MODE:
-					TogglePanMode();
-					break;
 				default:
 					break;
 			}
 		}
-		// We dont get the second up event, so reset here
-		gUIFingersDown = 0;
-		gLastDownUIFullTarget = NULL;
 	} else if (reason & MSYS_CALLBACK_REASON_TFINGER_REPEAT) {
 		auto selected = GetSelectedMan();
 
