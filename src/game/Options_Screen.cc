@@ -499,11 +499,19 @@ static void RenderOptionsScreen(void)
 static void SetOptionsExitScreen(ScreenID);
 
 
+static bool OptionsNavigationAvailable()
+{
+	return !gfOptionsScreenExit && !gfInMsgBox;
+}
+
+
 static void GetOptionsScreenUserInput(void)
 {
 	InputAtom Event;
 	while( DequeueSpecificEvent(&Event, KEYBOARD_EVENTS) )
 	{
+		if (!OptionsNavigationAvailable()) continue;
+
 		if( !HandleTextInput( &Event ) && Event.usEvent == KEY_DOWN )
 		{
 			switch( Event.usParam )
@@ -540,7 +548,7 @@ static void SetOptionsExitScreen(ScreenID const uiExitScreen)
 
 static void BtnOptGotoSaveGameCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && OptionsNavigationAvailable())
 	{
 		SetOptionsExitScreen( SAVE_LOAD_SCREEN );
 		gfSaveGame = TRUE;
@@ -550,7 +558,7 @@ static void BtnOptGotoSaveGameCallback(GUI_BUTTON* btn, UINT32 reason)
 
 static void BtnOptGotoLoadGameCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && OptionsNavigationAvailable())
 	{
 		SetOptionsExitScreen( SAVE_LOAD_SCREEN );
 		gfSaveGame = FALSE;
@@ -564,7 +572,7 @@ static void DoOptionsMessageBox(const ST::string& str, ScreenID uiExitScreen, Me
 
 static void BtnOptQuitCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && OptionsNavigationAvailable())
 	{
 		//Confirm the Exit to the main menu screen
 		DoOptionsMessageBox(zOptionsText[OPT_RETURN_TO_MAIN], OPTIONS_SCREEN, MSG_BOX_FLAG_YESNO, ConfirmQuitToMainMenuMessageBoxCallBack);
@@ -574,7 +582,7 @@ static void BtnOptQuitCallback(GUI_BUTTON* btn, UINT32 reason)
 
 static void BtnDoneCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) && OptionsNavigationAvailable())
 	{
 		SetOptionsExitScreen(guiPreviousOptionScreen);
 	}
