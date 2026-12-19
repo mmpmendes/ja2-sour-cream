@@ -3,6 +3,19 @@ name: Android debug APK
 on:
   push:
     branches: [android-enhancement]
+  pull_request:
+    branches: [android-enhancement]
+    paths:
+      - '.github/workflows/android-debug-apk.yml'
+      - '.ci/verify-android-debug-apk.py'
+      - 'android/**'
+      - 'src/**'
+      - 'rust/**'
+      - 'assets/**'
+      - 'cmake/**'
+      - 'dependencies/**'
+      - 'CMakeLists.txt'
+      - 'min-rust-version'
 
 permissions:
   contents: read
