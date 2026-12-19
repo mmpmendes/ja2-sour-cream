@@ -535,6 +535,11 @@ static void SetMercSkinAndHairColors(void)
 
 void HandleMercStatsForChangesInFace(void)
 {
+	if (gamepolicy(imp_pick_skills_directly))
+	{
+		// A failed hire can be retried. Rebuild the list from the current choices.
+		iLastElementInSkillsList = 0;
+	}
 	AddSelectedSkillsToSkillsList();
 
 	CreatePlayerSkills();
