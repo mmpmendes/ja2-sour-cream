@@ -605,8 +605,15 @@ static void BtnIMPCancelCallback(GUI_BUTTON *, UINT32 reason)
 				//ResetCharacterStats( );
 				break;
 
-			case IMP_PERSONALITY_QUIZ:
 			case IMP_SKILLTRAITS:
+				if (iCurrentProfileMode == 5)
+				{
+					iCurrentImpPage = IMP_FINISH;
+					fButtonPendingFlag = TRUE;
+					break;
+				}
+				/* FALLTHROUGH */
+			case IMP_PERSONALITY_QUIZ:
 			case IMP_PERSONALITY_FINISH:
 				giMaxPersonalityQuizQuestion = 0;
 				fStartOverFlag = TRUE;
