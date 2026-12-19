@@ -3727,13 +3727,22 @@ static void MAPBeginItemPointer(SOLDIERTYPE* pSoldier, UINT8 ubHandPos);
 
 
 // this is Map Screen's version of SMInvClickCallback()
+static SOLDIERTYPE* GetMapInventoryClickTarget(UINT32 slot)
+{
+	if (!fShowInventoryFlag || fEndShowInventoryFlag || slot >= NUM_INV_SLOTS) return nullptr;
+
+	SOLDIERTYPE* const soldier = GetSelectedInfoChar();
+	return soldier && MapCharacterHasAccessibleInventory(*soldier) ? soldier : nullptr;
+}
+
+
 static void MAPInvClickCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
 	UINT32 uiHandPos = MSYS_GetRegionUserData( pRegion, 0 );
 	UINT16	usOldItemIndex, usNewItemIndex;
 
-	SOLDIERTYPE* const pSoldier = GetSelectedInfoChar();
-	Assert(MapCharacterHasAccessibleInventory(*pSoldier));
+	SOLDIERTYPE* const pSoldier = GetMapInventoryClickTarget(uiHandPos);
+	if (!pSoldier) return;
 
 	// If we do not have an item in hand, start moving it
 	if ( gpItemPointer == NULL )
@@ -3799,34 +3808,14 @@ static void MAPInvClickCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason)
 		// !!! ATTACHING/MERGING ITEMS IN MAP SCREEN IS NOT SUPPORTED !!!
 		if ( uiHandPos == HANDPOS || uiHandPos == SECONDHANDPOS || uiHandPos == HELMETPOS || uiHandPos == VESTPOS || uiHandPos == LEGPOS )
 		{
-			//if ( ValidAttachmentClass( usNewItemIndex, usOldItemIndex ) )
-			if ( ValidAttachment( usNewItemIndex, usOldItemIndex ) )
+			if (ValidAttachment(usNewItemIndex, usOldItemIndex) || ValidMerge(usNewItemIndex, usOldItemIndex))
 			{
-				// it's an attempt to attach; bring up the inventory panel
-				if ( !InItemDescriptionBox( ) )
+				// Opening the description is not a request to move the item.
+				if (!InItemDescriptionBox())
 				{
-					MAPInternalInitItemDescriptionBox( &(pSoldier->inv[ uiHandPos ]), 0, pSoldier );
+					MAPInternalInitItemDescriptionBox(&pSoldier->inv[uiHandPos], 0, pSoldier);
 				}
 				return;
-			}
-			else if ( ValidMerge( usNewItemIndex, usOldItemIndex ) )
-			{
-				// bring up merge requestor
-				// TOO PAINFUL TO DO!! --CC
-				if ( !InItemDescriptionBox( ) )
-				{
-					MAPInternalInitItemDescriptionBox( &(pSoldier->inv[ uiHandPos ]), 0, pSoldier );
-				}
-
-				/*
-				gubHandPos = (UINT8) uiHandPos;
-				gusOldItemIndex = usOldItemIndex;
-				gusNewItemIndex = usNewItemIndex;
-				gfDeductPoints = fDeductPoints;
-
-				DoScreenIndependantMessageBox( Message[ STR_MERGE_ITEMS ], MSG_BOX_FLAG_YESNO, MergeMessageBoxCallBack );
-				return;
-				*/
 			}
 			// else handle normally
 		}
@@ -3876,8 +3865,8 @@ static void MAPInvClickCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason)
 static void MAPInvClickCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
 	UINT32 uiHandPos = MSYS_GetRegionUserData( pRegion, 0 );
-	SOLDIERTYPE* const pSoldier = GetSelectedInfoChar();
-	Assert(MapCharacterHasAccessibleInventory(*pSoldier));
+	SOLDIERTYPE* const pSoldier = GetMapInventoryClickTarget(uiHandPos);
+	if (!pSoldier) return;
 
 	// Return if empty
 	if (pSoldier->inv[ uiHandPos ].usItem == NOTHING )
