@@ -2275,6 +2275,29 @@ static void TMClickSecondHandInvCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iR
 static void TMClickSecondHandInvCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReason);
 
 
+static MOUSE_CALLBACK MakeTeamPortraitCallback()
+{
+	auto callback = MouseCallbackPrimarySecondary(MercFacePanelCallbackPrimary, MercFacePanelCallbackSecondary, MSYS_NO_CALLBACK, true);
+	return [callback, touchMerc = static_cast<SOLDIERTYPE*>(nullptr)](MOUSE_REGION* region, UINT32 reason) mutable {
+		auto* merc = region->GetUserPtr<TeamPanelSlot>()->merc;
+		if (reason & MSYS_CALLBACK_REASON_TFINGER_DWN) {
+			touchMerc = merc && merc->bActive ? merc : nullptr;
+		} else if (reason & (MSYS_CALLBACK_REASON_TFINGER_UP | MSYS_CALLBACK_REASON_TFINGER_REPEAT)) {
+			// A squad change can replace the occupant while the finger is held.
+			if (!touchMerc || merc != touchMerc || !merc->bActive) {
+				touchMerc = nullptr;
+				return;
+			}
+			if (reason & MSYS_CALLBACK_REASON_TFINGER_UP) touchMerc = nullptr;
+		} else if (reason & (MSYS_CALLBACK_REASON_LBUTTON_DWN | MSYS_CALLBACK_REASON_RBUTTON_DWN)) {
+			touchMerc = nullptr;
+		}
+
+		callback(region, reason);
+	};
+}
+
+
 void InitializeTEAMPanel()
 {
 	// INit viewport region
@@ -2312,7 +2335,7 @@ void InitializeTEAMPanel()
 	{
 		INT32 const face_x = dx + TM_FACE_X;
 		INT32 const face_y = dy + TM_FACE_Y;
-		MOUSE_CALLBACK mercFacePanelCallback = MouseCallbackPrimarySecondary(MercFacePanelCallbackPrimary, MercFacePanelCallbackSecondary, MSYS_NO_CALLBACK, true);
+		MOUSE_CALLBACK mercFacePanelCallback = MakeTeamPortraitCallback();
 
 		MakeRegion(tp, tp.face, face_x, face_y, TM_FACE_WIDTH, TM_FACE_HEIGHT,
 				MercFacePanelMoveCallback, mercFacePanelCallback);
