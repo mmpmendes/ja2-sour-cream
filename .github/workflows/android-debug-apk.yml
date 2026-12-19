@@ -1,0 +1,105 @@
+name: Android debug APK
+
+on:
+  push:
+    branches: [android-enhancement]
+  pull_request:
+    branches: [android-enhancement]
+    paths:
+      - '.github/workflows/android-debug-apk.yml'
+      - '.ci/verify-android-debug-apk.py'
+      - 'android/**'
+      - 'src/**'
+      - 'rust/**'
+      - 'assets/**'
+      - 'cmake/**'
+      - 'dependencies/**'
+      - 'CMakeLists.txt'
+      - 'min-rust-version'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Build and verify debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_BUILD_TOOLS: 36.0.0
+      ANDROID_CMAKE: 3.22.1
+
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle.properties
+            android/gradle/*.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+
+      - name: Install Android and Rust toolchains
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          compile_sdk=$(sed -nE 's/^[[:space:]]*compileSdk ([0-9]+)[[:space:]]*$/\1/p' android/app/build.gradle)
+          ndk_version=$(sed -nE 's/^[[:space:]]*ndkVersion "([0-9.]+)"[[:space:]]*$/\1/p' android/app/build.gradle)
+          rust_version=$(tr -d '[:space:]' < min-rust-version)
+          [[ "$compile_sdk" =~ ^[0-9]+$ ]]
+          [[ "$ndk_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+          # From API 37, the SDK repository includes the minor API level in the platform ID.
+          sdk_platform="android-$compile_sdk"
+          if (( compile_sdk >= 37 )); then sdk_platform="$sdk_platform.0"; fi
+          sdkmanager --install "platforms;$sdk_platform"  \
+            "build-tools;$ANDROID_BUILD_TOOLS" "cmake;$ANDROID_CMAKE" "ndk;$ndk_version"
+          rustup toolchain install "$rust_version" --profile minimal
+          rustup target add --toolchain "$rust_version"  \
+            armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+          echo "RUSTUP_TOOLCHAIN=$rust_version" >> "$GITHUB_ENV"
+
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify the signature and native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$apk"
+          python3 .ci/verify-android-debug-apk.py "$apk"
+
+          mkdir -p artifacts
+          cp "$apk" "artifacts/sour-cream-debug-$GITHUB_SHA.apk"
+          cd artifacts
+          sha256sum -- *.apk > SHA256SUMS
+
+      - name: Upload the verified APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: sour-cream-debug-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14

@@ -45,6 +45,15 @@ O Gradle chama CMake para o código C++, Cargo para a biblioteca Rust e empacota
 
 Para repetir a build depois de alterações, executar novamente `RUSTUP_TOOLCHAIN=1.85.1 ./gradlew :app:assembleDebug` dentro de `android/`. Não usar `assembleRelease` para este fluxo: `android/app/build.gradle` exige um keystore e a variável `ANDROID_KEYSTORE_PASSWORD` para a variante release. Não alterar `abiFilters` ou versões de ferramentas apenas para fazer passar uma build sem registar a razão.
 
+### APK gerado no GitHub Actions
+
+O workflow **Android debug APK** executa em cada push para `android-enhancement`. Em **Actions → Android debug APK → Artifacts**, descarregar `sour-cream-debug-<SHA>`. O ZIP inclui o APK e `SHA256SUMS`; depois de extrair, é possível validar a integridade com `sha256sum -c SHA256SUMS`. O GitHub conserva o artefacto por 14 dias.
+
+Antes de entregar o ficheiro, o workflow verifica a assinatura Android e a presença de `libja2.so` para os quatro ABIs. Não usa chaves de release, não publica uma release e não inclui os dados originais do jogo. Um APK de debug de um runner novo pode ter uma assinatura diferente da instalação anterior: **não desinstalar uma instalação com saves para contornar isso**. Usar primeiro um AVD descartável; para o Pixel, proteger os saves e confirmar a assinatura antes de atualizar.
+
+Esta etapa só confirma compilação e empacotamento. A validação em Android usa o mesmo artefacto mais tarde: instalar num AVD visível, abrir o launcher, recolher captura e `logcat`; a validação de campanha usa dados originais privados e um slot de teste.
+
+
 ## 3. Instalar o APK
 
 Com o dispositivo listado pelo ADB, abrir um terminal na raiz do repositório (ou executar `cd ..` se ainda estiver em `android/`):
