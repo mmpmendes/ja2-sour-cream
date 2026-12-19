@@ -24,7 +24,7 @@
 INT32 iCurrentVoices = 0;
 
 
-static UINT32 uiVocVoiceSound = 0;
+static UINT32 uiVocVoiceSound = SOUND_ERROR;
 // buttons needed for the IMP Voices screen
 static GUIButtonRef giIMPVoicesButton[3];
 static BUTTON_PICS* giIMPVoicesButtonImage[3];
@@ -40,22 +40,29 @@ static MOUSE_REGION gVoicePortraitRegion;
 static void CreateIMPVoiceMouseRegions(void);
 static void CreateIMPVoicesButtons(void);
 static void PlayVoice();
+static void StopVoice();
 
 
 void EnterIMPVoices( void )
 {
 	// the data may offer a different number of voices per gender, so an index
 	// left over from profiling the other one can be past the end
-	if (iCurrentVoices >= GetNumberOfIMPVoices(fCharacterIsMale)) iCurrentVoices = 0;
+	const INT32 count = GetNumberOfIMPVoices(fCharacterIsMale);
+	if (iCurrentVoices < 0 || iCurrentVoices >= count) iCurrentVoices = 0;
 
 	// create buttons
 	CreateIMPVoicesButtons( );
+	EnableButton(giIMPVoicesButton[0], count > 1);
+	EnableButton(giIMPVoicesButton[1], count > 1);
+	EnableButton(giIMPVoicesButton[2], count > 0);
 
 	// create mouse regions
 	CreateIMPVoiceMouseRegions( );
+	if (count == 0) gVoicePortraitRegion.Disable();
 
 	// render background
 	RenderIMPVoices( );
+	fReDrawVoicesScreenFlag = FALSE;
 
 	// play voice once
 	PlayVoice();
@@ -93,6 +100,8 @@ static void DestroyIMPVoicesButtons(void);
 
 void ExitIMPVoices( void )
 {
+	StopVoice();
+
 	// destroy buttons for IMP Voices page
 	DestroyIMPVoicesButtons( );
 
@@ -109,6 +118,7 @@ void HandleIMPVoices( void )
 
 		// reset redraw flag
 		fReDrawVoicesScreenFlag = FALSE;
+		EnableButton(giIMPVoicesButton[2], GetIMPVoiceIndex(fCharacterIsMale, iCurrentVoices) >= 0);
 	}
 }
 
@@ -186,32 +196,41 @@ static void DestroyIMPVoicesButtons(void)
 
 static void BtnIMPVoicesNextCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_VOICE && (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    GetNumberOfIMPVoices(fCharacterIsMale) > 1)
 	{
 		IncrementVoice();
-		if (SoundIsPlaying(uiVocVoiceSound)) SoundStop(uiVocVoiceSound);
+		StopVoice();
 		PlayVoice();
 		fReDrawVoicesScreenFlag = TRUE;
+		DisableButton(giIMPVoicesButton[2]);
 	}
 }
 
 
 static void BtnIMPVoicesPreviousCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_VOICE && (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    GetNumberOfIMPVoices(fCharacterIsMale) > 1)
 	{
 		DecrementVoice();
-		if (SoundIsPlaying(uiVocVoiceSound)) SoundStop(uiVocVoiceSound);
+		StopVoice();
 		PlayVoice();
 		fReDrawVoicesScreenFlag = TRUE;
+		DisableButton(giIMPVoicesButton[2]);
 	}
 }
 
 
 static void BtnIMPVoicesDoneCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_VOICE && (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    !fReDrawVoicesScreenFlag)
 	{
+		const INT32 voice = GetIMPVoiceIndex(fCharacterIsMale, iCurrentVoices);
+		if (voice < 0) return;
+
+		StopVoice();
 		iCurrentImpPage = IMP_MAIN_PAGE;
 
 		// if we are already done, leave
@@ -232,11 +251,18 @@ static void BtnIMPVoicesDoneCallback(GUI_BUTTON *btn, UINT32 reason)
 		}
 
 		// the voice the character will speak with, counted over both genders
-		LaptopSaveInfo.iVoiceId = GetIMPVoiceIndex(fCharacterIsMale, iCurrentVoices);
+		LaptopSaveInfo.iVoiceId = voice;
 
 		// set button up image pending
 		fButtonPendingFlag = TRUE;
 	}
+}
+
+
+static void StopVoice()
+{
+	if (uiVocVoiceSound != SOUND_ERROR && SoundIsPlaying(uiVocVoiceSound)) SoundStop(uiVocVoiceSound);
+	uiVocVoiceSound = SOUND_ERROR;
 }
 
 
@@ -273,9 +299,9 @@ static void DestroyIMPVoiceMouseRegions(void)
 static void IMPPortraitRegionButtonCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
 	// callback handler for imp portrait region button events
-	if(iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_VOICE && (iReason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
-		if( ! SoundIsPlaying( uiVocVoiceSound ) )
+		if (uiVocVoiceSound == SOUND_ERROR || !SoundIsPlaying(uiVocVoiceSound))
 		{
 			PlayVoice();
 		}
@@ -286,8 +312,9 @@ static void IMPPortraitRegionButtonCallback(MOUSE_REGION* pRegion, UINT32 iReaso
 static void RenderVoiceIndex(void)
 {
 	// render the voice index value on the the blank portrait
+	if (GetIMPVoiceIndex(fCharacterIsMale, iCurrentVoices) < 0) return;
 	SetFontAttributes(FONT12ARIAL, FONT_WHITE);
-	MPrint(290 + LAPTOP_UL_X, 320,
+	MPrint(290 + LAPTOP_UL_X, STD_SCREEN_Y + 320,
 		ST::format("{} {}", pIMPVoicesStrings, iCurrentVoices + 1),
 		CenterAlign(100));
 }
