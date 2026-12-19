@@ -254,16 +254,16 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 
 | Fase | Ecrã/estado único | Trabalho particular e verificação de saída |
 | --- | --- | --- |
-| F093 | Opções `OPTIONS_SCREEN` | Alternâncias, sliders, texto, voltar (`Options_Screen.cc`). |
-| F094 | Gravar/carregar `SAVE_LOAD_SCREEN` | Slot, nome, sobrescrever, load e cancelar (`SaveLoadScreen.cc`). |
+| F093 | Opções `OPTIONS_SCREEN` | **Código partilhado:** mantém a primeira decisão de navegação (Gravar, Carregar, Voltar ou confirmação de sair), mesmo com entradas enfileiradas. Testes isolados de navegação F093/F094: 48 verificações. Sliders, texto e ergonomia no Pixel pendentes. |
+| F094 | Gravar/carregar `SAVE_LOAD_SCREEN` | **Código partilhado:** bloqueia confirmações, seleção e scroll atrasados durante fecho, diálogos e fade, sem alterar o formato dos saves. Testes isolados de navegação F093/F094: 48 verificações. Gravação/carga real e teclado Android pendentes. |
 | F095 | Estado `LOADSAVE_SCREEN` | Auditar handler/alcance próprio e saída (`Screens.cc`, `SaveLoadScreen.cc`). |
-| F096 | Ajuda | Scroll, abas e fecho visível (`HelpScreen.cc`). |
-| F097 | Mensagem `MSG_BOX_SCREEN` | Ler, escolher e cancelar sem teclado (`MessageBoxScreen.cc`). |
-| F098 | Popup genérico | Escolha/fecho, teste com texto longo (`Utils/PopUpBox.cc`). |
+| F096 | Ajuda | **Código partilhado:** a barra só arrasta se o gesto tiver começado nela; mantém roda e limites. 50 verificações isoladas de arrasto/roda; abas, legibilidade e fecho no Pixel pendentes. |
+| F097 | Mensagem `MSG_BOX_SCREEN` | **Código partilhado:** a primeira resposta válida por rato, toque ou teclado fica fixa enquanto a caixa fecha. 220 verificações isoladas; renderização e percursos completos no Pixel pendentes. |
+| F098 | Popup genérico | **Sem patch genérico:** 576 verificações isoladas de tamanho com texto sintético de uma e duas colunas, visibilidade e redesenho. A seleção e o fecho pertencem a cada ecrã. Texto localizado e apresentação em Android pendentes. |
 | F099 | Erro `ERROR_SCREEN` | Botão de saída visível por toque e rato, sem carregar arte de botões; Esc e Alt+X continuam a funcionar (`JAScreens.cc`). 28 cenários isolados passaram. Renderização e toque nativo no Pixel pendentes. |
-| F100 | Transição `FADE_SCREEN` | Verificar que não retém input nem dispara toque em ecrã seguinte (`Fade_Screen.cc`). |
+| F100 | Transição `FADE_SCREEN` | **Código partilhado:** as transições bloqueiam eventos misturados de rato, toque e teclado; libertações de pressões ainda ativas são bloqueadas após a transição. 140 verificações da fila e das regiões com fixture. Motor/renderização em Android pendentes. |
 | F101 | Créditos `CREDIT_SCREEN` | Botão de saída por rato e toque (`Credits.cc`); mantém Esc e saída automática. 36 verificações isoladas passaram. Renderização e toque nativo no Pixel pendentes. |
-| F102 | Animação `SEX_SCREEN` | Confirmar transição/saída; nenhuma mecânica do evento alterada (`JAScreens.cc`). |
+| F102 | Animação `SEX_SCREEN` | **Código partilhado:** a animação usa o bloqueio de entrada das transições, sem alterar duração, progressão ou efeitos. 268 verificações do temporizador, da limpeza e do retorno, com áudio e renderização simulados. Pixel pendente. |
 | F103 | `DEMO_EXIT_SCREEN` | Auditar alcance/handler e classificar se legado (`Screens.cc`). |
 | F104 | `MAPUTILITY_SCREEN` | Auditar alcance/handler e classificar (`Screens.cc`). |
 | F105 | Editor `EDIT_SCREEN` | Inspecionar comandos e declarar cobertura própria; não confundir com campanha (`Editor/EditScreen.cc`). |
