@@ -1,6 +1,7 @@
 #include "GameLoop.h"
 #include "GameVersion.h"
 #include "Input.h"
+#include "MouseSystem.h"
 #include "SGP.h"
 #include "Screens.h"
 #include "ShopKeeper_Interface.h"
@@ -103,33 +104,76 @@ void    ShutdownGame(void)
 static void HandleNewScreenChange(UINT32 uiNewScreen, UINT32 uiOldScreen);
 
 
-// This is the main Gameloop. This should eventually by one big switch statement which represents
-// the state of the game (i.e. Main Menu, PC Generation, Combat loop, etc....)
-// This function exits constantly and reenters constantly
-void GameLoop(void)
-try
+static bool IsInputBlockingTransition(ScreenID screen)
+{
+	return screen == FADE_SCREEN || screen == SEX_SCREEN;
+}
+
+
+static void DispatchGameScreenInput()
 {
 	InputAtom InputEvent;
-	ScreenID uiOldScreen = guiCurrentScreen;
 
 	auto const MousePos{ GetMousePos() };
 	const BOOLEAN usingTouch = gfIsUsingTouch;
 	MusicPoll();
 
+	// Keep the blocker for the release of a press that outlives the transition.
+	// Refresh priority in case the destination has created its own regions.
+	static MOUSE_REGION blocker;
+	static bool blockerActive = false;
+	auto const transition = [] {
+		return !gfInMsgBox &&
+			(IsInputBlockingTransition(guiCurrentScreen) || IsInputBlockingTransition(guiPendingScreen));
+	};
+	auto const installBlocker = [&] {
+		MSYS_DefineRegion(&blocker, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT,
+			MSYS_PRIORITY_HIGHEST, MSYS_NO_CURSOR, MSYS_NO_CALLBACK,
+			[](MOUSE_REGION*, UINT32) {});
+		blockerActive = true;
+	};
+	if (blockerActive) MSYS_RemoveRegion(&blocker);
+	if (blockerActive || transition()) installBlocker();
+
 	HandleSingleClicksAndButtonRepeats();
-	while (DequeueSpecificEvent(&InputEvent, MOUSE_EVENTS | TOUCH_EVENTS))
+	// Specific-event dequeue only examines the head. Drain the whole queue
+	// while blocked, including keyboard/text interleaved with mouse and touch.
+	while (blockerActive ? DequeueEvent(&InputEvent) :
+		DequeueSpecificEvent(&InputEvent, MOUSE_EVENTS | TOUCH_EVENTS))
 	{
+		if (!(InputEvent.usEvent & (MOUSE_EVENTS | TOUCH_EVENTS))) continue;
 		// Region callbacks and button anchors can also read the global pointer position.
 		gusMouseXPos = InputEvent.pointerX;
 		gusMouseYPos = InputEvent.pointerY;
 		gfIsUsingTouch = (InputEvent.usEvent & TOUCH_EVENTS) != 0;
 		MouseSystemHook(InputEvent.usEvent, InputEvent.usParam, gusMouseXPos, gusMouseYPos);
+		// A callback can start a transition before the rest of this batch.
+		if (!blockerActive && transition()) installBlocker();
 	}
 	// Unqueued mouse motion still updates hover at the latest position, after the batch.
 	gusMouseXPos = MousePos.iX;
 	gusMouseYPos = MousePos.iY;
 	gfIsUsingTouch = usingTouch;
 	MouseSystemHook(MOUSE_POS, 0, MousePos.iX, MousePos.iY);
+	if (blockerActive && !IsMainFingerDown() &&
+		!IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) &&
+		!IsMouseButtonDown(MOUSE_BUTTON_RIGHT) && !IsMouseButtonDown(MOUSE_BUTTON_X1) &&
+		!IsMouseButtonDown(MOUSE_BUTTON_X2))
+	{
+		MSYS_RemoveRegion(&blocker);
+		blockerActive = false;
+	}
+}
+
+
+// This is the main Gameloop. This should eventually by one big switch statement which represents
+// the state of the game (i.e. Main Menu, PC Generation, Combat loop, etc....)
+// This function exits constantly and reenters constantly
+void GameLoop(void)
+try
+{
+	ScreenID uiOldScreen = guiCurrentScreen;
+	DispatchGameScreenInput();
 
 
 	if ( gfGlobalError )
