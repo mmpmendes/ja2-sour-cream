@@ -3540,6 +3540,13 @@ static void ProcessBattleFrame(void)
 	pAttacker = NULL;
 	iAttacksThisFrame = 0;
 
+	// A paused frame must not consume work saved by a previous frame's yield.
+	if (gpAR->fPaused)
+	{
+		gpAR->uiCurrTime = GetJA2Clock();
+		return;
+	}
+
 	if( fContinue )
 	{
 		gpAR->uiCurrTime = GetJA2Clock();
@@ -3557,8 +3564,6 @@ static void ProcessBattleFrame(void)
 		gpAR->uiCurrTime = GetJA2Clock();
 		return;
 	}
-	if( gpAR->fPaused )
-		return;
 
 	uiDiff = gpAR->uiCurrTime - gpAR->uiPrevTime;
 	if( gpAR->uiTimeSlice < 0xffffffff )
