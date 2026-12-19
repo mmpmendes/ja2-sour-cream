@@ -616,6 +616,12 @@ static void BtnIMPCancelCallback(GUI_BUTTON *, UINT32 reason)
 				break;
 
 			case IMP_ATTRIBUTE_PAGE:
+				if (fReviewStats)
+				{
+					iCurrentImpPage = IMP_FINISH;
+					fButtonPendingFlag = TRUE;
+					break;
+				}
 				SetAttributes();
 				/* FALLTHROUGH */
 
