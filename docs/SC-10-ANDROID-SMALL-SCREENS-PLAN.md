@@ -260,7 +260,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F096 | Ajuda | Scroll, abas e fecho visível (`HelpScreen.cc`). |
 | F097 | Mensagem `MSG_BOX_SCREEN` | Ler, escolher e cancelar sem teclado (`MessageBoxScreen.cc`). |
 | F098 | Popup genérico | Escolha/fecho, teste com texto longo (`Utils/PopUpBox.cc`). |
-| F099 | Erro `ERROR_SCREEN` | Substituir instrução exclusiva de ESC por saída tátil visível (`JAScreens.cc`). |
+| F099 | Erro `ERROR_SCREEN` | Botão de saída visível por toque e rato, sem carregar arte de botões; Esc e Alt+X continuam a funcionar (`JAScreens.cc`). 28 cenários isolados passaram. Renderização e toque nativo no Pixel pendentes. |
 | F100 | Transição `FADE_SCREEN` | Verificar que não retém input nem dispara toque em ecrã seguinte (`Fade_Screen.cc`). |
 | F101 | Crédito `CREDIT_SCREEN` | Scroll/saída por toque (`Screens.cc`). |
 | F102 | Animação `SEX_SCREEN` | Confirmar transição/saída; nenhuma mecânica do evento alterada (`JAScreens.cc`). |
