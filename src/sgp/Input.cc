@@ -514,7 +514,7 @@ bool IsMouseButtonDown(UINT32 mouseButton) {
 		case MOUSE_BUTTON_X1:
 			return gX1ButtonState.isDown();
 		case MOUSE_BUTTON_X2:
-			return gX1ButtonState.isDown();
+			return gX2ButtonState.isDown();
 		default:
 			SLOGE("Unknown button checked in IsMouseButtonDown: {}", mouseButton);
 			return false;

@@ -2052,7 +2052,7 @@ static void SelectHelpScrollAreaMovementCallBack(MOUSE_REGION* pRegion, UINT32 i
 {
 	if (iReason & MSYS_CALLBACK_REASON_MOVE)
 	{
-		if( IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMainFingerDown() )
+		if (gfScrollBoxIsScrolling && (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMainFingerDown()))
 		{
 			HelpScreenMouseMoveScrollBox( pRegion->MouseYPos );
 		}
