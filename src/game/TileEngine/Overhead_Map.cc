@@ -444,6 +444,8 @@ static void HandleOverheadUI(void)
 
 void KillOverheadMap()
 {
+	if (!gfInOverheadMap) return;
+
 	gfInOverheadMap = FALSE;
 	SetRenderFlags( RENDER_FLAG_FULL );
 	RenderWorld( );
@@ -842,6 +844,8 @@ static void RenderOverheadOverlays(void)
 
 static void ClickOverheadRegionCallbackPrimary(MOUSE_REGION* reg, UINT32 reason)
 {
+	if (!gfInOverheadMap) return;
+
 	if( gfTacticalPlacementGUIActive )
 	{
 		HandleTacticalPlacementClicksInOverheadMap(reason);
@@ -850,17 +854,21 @@ static void ClickOverheadRegionCallbackPrimary(MOUSE_REGION* reg, UINT32 reason)
 
 	// Get new proposed center location.
 	const GridNo pos = GetOverheadMouseGridNo();
-	INT16 cell_x;
-	INT16 cell_y;
-	ConvertGridNoToCenterCellXY(pos, &cell_x, &cell_y);
-
-	SetRenderCenter(cell_x, cell_y);
+	if (pos != NOWHERE)
+	{
+		INT16 cell_x;
+		INT16 cell_y;
+		ConvertGridNoToCenterCellXY(pos, &cell_x, &cell_y);
+		SetRenderCenter(cell_x, cell_y);
+	}
 
 	KillOverheadMap();
 }
 
 static void ClickOverheadRegionCallbackSecondary(MOUSE_REGION* reg, UINT32 reason)
 {
+	if (!gfInOverheadMap) return;
+
 	if( gfTacticalPlacementGUIActive )
 	{
 		HandleTacticalPlacementClicksInOverheadMap(reason);
@@ -881,12 +889,14 @@ static GridNo InternalGetOverheadMouseGridNo(const INT dy)
 
 	// Get new proposed center location.
 	const GridNo grid_no = GetMapPosFromAbsoluteScreenXY(sWorldScreenX, sWorldScreenY);
+	if (grid_no < 0 || grid_no >= WORLD_MAX) return NOWHERE;
 
 	// Adjust for height.....
 	sWorldScreenY += GetOffsetLandHeight(grid_no);
 	sWorldScreenY -= gsRenderHeight;
 
-	return GetMapPosFromAbsoluteScreenXY(sWorldScreenX, sWorldScreenY);
+	const GridNo adjusted_grid = GetMapPosFromAbsoluteScreenXY(sWorldScreenX, sWorldScreenY);
+	return adjusted_grid >= 0 && adjusted_grid < WORLD_MAX ? adjusted_grid : NOWHERE;
 }
 
 
