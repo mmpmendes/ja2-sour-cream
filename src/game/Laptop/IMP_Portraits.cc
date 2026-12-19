@@ -38,13 +38,18 @@ void EnterIMPPortraits( void )
 {
 	// the data may offer a different number of portraits per gender, so an index
 	// left over from profiling the other one can be past the end
-	if (iCurrentPortrait >= GetNumberOfIMPPortraits(fCharacterIsMale)) iCurrentPortrait = 0;
+	const INT32 count = GetNumberOfIMPPortraits(fCharacterIsMale);
+	if (iCurrentPortrait < 0 || iCurrentPortrait >= count) iCurrentPortrait = 0;
 
 	// create buttons
 	CreateIMPPortraitButtons( );
+	EnableButton(giIMPPortraitButton[0], count > 1);
+	EnableButton(giIMPPortraitButton[1], count > 1);
+	EnableButton(giIMPPortraitButton[2], count > 0);
 
 	// render background
 	RenderIMPPortraits( );
+	fReDrawPortraitScreenFlag = FALSE;
 }
 
 
@@ -88,6 +93,7 @@ void HandleIMPPortraits( void )
 
 		// reset redraw flag
 		fReDrawPortraitScreenFlag = FALSE;
+		EnableButton(giIMPPortraitButton[2], GetIMPPortraitIndex(fCharacterIsMale, iCurrentPortrait) >= 0);
 	}
 }
 
@@ -175,28 +181,37 @@ static void DestroyIMPPortraitButtons(void)
 
 static void BtnIMPPortraitNextCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_PORTRAIT && (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    GetNumberOfIMPPortraits(fCharacterIsMale) > 1)
 	{
 		IncrementPictureIndex();
 		fReDrawPortraitScreenFlag = TRUE;
+		DisableButton(giIMPPortraitButton[2]);
 	}
 }
 
 
 static void BtnIMPPortraitPreviousCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (iCurrentImpPage == IMP_PORTRAIT && (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    GetNumberOfIMPPortraits(fCharacterIsMale) > 1)
 	{
 		DecrementPicture();
 		fReDrawPortraitScreenFlag = TRUE;
+		DisableButton(giIMPPortraitButton[2]);
 	}
 }
 
 
 static void BtnIMPPortraitDoneCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	// Only confirm a portrait already presented to the player.
+	if (iCurrentImpPage == IMP_PORTRAIT && (reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
+	    !fReDrawPortraitScreenFlag)
 	{
+		const INT32 portrait = GetIMPPortraitIndex(fCharacterIsMale, iCurrentPortrait);
+		if (portrait < 0) return;
+
 		iCurrentImpPage = IMP_MAIN_PAGE;
 
 		// current mode now is voice
@@ -206,7 +221,7 @@ static void BtnIMPPortraitDoneCallback(GUI_BUTTON *btn, UINT32 reason)
 		if (iCurrentProfileMode == 5) iCurrentImpPage = IMP_FINISH;
 
 		// grab picture number
-		iPortraitNumber = GetIMPPortraitIndex(fCharacterIsMale, iCurrentPortrait);
+		iPortraitNumber = portrait;
 
 		fButtonPendingFlag = TRUE;
 	}
