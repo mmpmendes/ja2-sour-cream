@@ -63,33 +63,35 @@ static void CreateIMPPersonalityQuizAnswerButtons(void);
 static void CreateIMPPersonalityQuizButtons(void);
 static void PrintQuizQuestionNumber(void);
 static void ResetQuizAnswerButtons(void);
+static void CheckAndUpdateNextPreviousIMPQuestionButtonStates(void);
+
+
+static bool IsCurrentQuizQuestionReady()
+{
+	// The previous question's buttons can still receive input until the rebuild.
+	return iCurrentImpPage == IMP_PERSONALITY_QUIZ &&
+	       giCurrentPersonalityQuizQuestion == giPreviousPersonalityQuizQuestion;
+}
 
 
 void EnterIMPPersonalityQuiz( void )
 {
-
-	// void answers out the quiz
-	std::fill_n(iQuizAnswerList, MAX_NUMBER_OF_IMP_QUESTIONS, -1);
-
-	// if we are entering for first time, reset
-	if( giCurrentPersonalityQuizQuestion == MAX_NUMBER_OF_IMP_QUESTIONS )
+	// Reopening the laptop resumes the confirmed answers of an unfinished quiz.
+	if (giMaxPersonalityQuizQuestion == 0 || giCurrentPersonalityQuizQuestion >= MAX_NUMBER_OF_IMP_QUESTIONS)
 	{
+		std::fill_n(iQuizAnswerList, MAX_NUMBER_OF_IMP_QUESTIONS, -1);
 		giCurrentPersonalityQuizQuestion = 0;
+		giMaxPersonalityQuizQuestion = 0;
+		ResetSkillsAttributesAndPersonality();
 	}
-	// reset previous
+
+	iCurrentAnswer = -1;
 	giPreviousPersonalityQuizQuestion = -1;
 
-	// reset skills, attributes and personality
-	ResetSkillsAttributesAndPersonality( );
-
-	// create/destroy buttons for  questions, if needed
-	CreateIMPPersonalityQuizAnswerButtons( );
-
-	// now reset them
-	ResetQuizAnswerButtons( );
-
-	// create other buttons
-	CreateIMPPersonalityQuizButtons( );
+	CreateIMPPersonalityQuizAnswerButtons();
+	CreateIMPPersonalityQuizButtons();
+	CheckAndUpdateNextPreviousIMPQuestionButtonStates();
+	EnableButton(giIMPPersonalityQuizButton[0], iCurrentAnswer != -1);
 }
 
 void RenderIMPPersonalityQuiz( void )
@@ -114,10 +116,6 @@ static void DestroyPersonalityQuizButtons(void);
 
 void ExitIMPPersonalityQuiz( void )
 {
-	// set previous to current, we want it's buttons gone!
-	giPreviousPersonalityQuizQuestion = giCurrentPersonalityQuizQuestion;
-
-
 	// destroy regular quiz buttons: the done and start over buttons
 	DestroyIMPersonalityQuizButtons( );
 
@@ -143,10 +141,7 @@ void HandleIMPPersonalityQuiz( void )
 	// handle keyboard input
 	HandleIMPQuizKeyBoard( );
 
-	if( iCurrentAnswer == -1)
-	{
-		DisableButton(	giIMPPersonalityQuizButton[0] );
-	}
+	EnableButton(giIMPPersonalityQuizButton[0], iCurrentAnswer != -1);
 }
 
 
@@ -336,7 +331,7 @@ static void CheckStateOfTheConfirmButton(void);
 
 static void BtnQuizAnswerCallback(GUI_BUTTON* const btn, UINT32 const reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN)
+	if (IsCurrentQuizQuestionReady() && (reason & MSYS_CALLBACK_REASON_POINTER_DWN))
 	{
 		ResetQuizAnswerButtons();
 		btn->uiFlags |= BUTTON_CLICKED_ON;
@@ -349,13 +344,12 @@ static void BtnQuizAnswerCallback(GUI_BUTTON* const btn, UINT32 const reason)
 }
 
 
-static void CheckAndUpdateNextPreviousIMPQuestionButtonStates(void);
 static void CompileQuestionsInStatsAndWhatNot(void);
 
 
 static void BtnIMPPersonalityQuizAnswerConfirmCallback(GUI_BUTTON *, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (IsCurrentQuizQuestionReady() && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		if (iCurrentAnswer != -1)
 		{
@@ -373,7 +367,7 @@ static void BtnIMPPersonalityQuizAnswerConfirmCallback(GUI_BUTTON *, UINT32 reas
 			CheckAndUpdateNextPreviousIMPQuestionButtonStates();
 
 			// OPPS!, done..time to finish up
-			if (giCurrentPersonalityQuizQuestion > 15)
+			if (giCurrentPersonalityQuizQuestion >= MAX_NUMBER_OF_IMP_QUESTIONS)
 			{
 				iCurrentImpPage = IMP_PERSONALITY_FINISH;
 				CompileQuestionsInStatsAndWhatNot();
@@ -385,9 +379,8 @@ static void BtnIMPPersonalityQuizAnswerConfirmCallback(GUI_BUTTON *, UINT32 reas
 
 static void BtnIMPPersonalityQuizStartOverCallback(GUI_BUTTON *, UINT32 reason)
 {
-	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (IsCurrentQuizQuestionReady() && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
-		giPreviousPersonalityQuizQuestion = giCurrentPersonalityQuizQuestion;
 		giMaxPersonalityQuizQuestion = 0;
 		fStartOverFlag = TRUE;
 
@@ -839,7 +832,7 @@ static void ToggleQuestionNumberButtonOn(INT32 iAnswerNumber)
 
 static void PreviousQuestionButtonCallback(GUI_BUTTON *btn, UINT32 iReason)
 {
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (IsCurrentQuizQuestionReady() && (iReason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		MoveBackAQuestion( );
 	}
@@ -848,7 +841,7 @@ static void PreviousQuestionButtonCallback(GUI_BUTTON *btn, UINT32 iReason)
 
 static void NextQuestionButtonCallback(GUI_BUTTON *btn, UINT32 iReason)
 {
-	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
+	if (IsCurrentQuizQuestionReady() && (iReason & MSYS_CALLBACK_REASON_POINTER_UP))
 	{
 		MoveAheadAQuestion( );
 	}
