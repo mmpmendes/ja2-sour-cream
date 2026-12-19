@@ -1499,6 +1499,8 @@ void RenderOpenDoorMenu( )
 
 void CancelOpenDoorMenu( )
 {
+	if (!gfInOpenDoorMenu || gOpenDoorMenu.fMenuHandled) return;
+
 	// Signal end of event
 	gOpenDoorMenu.fMenuHandled = 2;
 }
@@ -1522,6 +1524,9 @@ static void DoorAction(INT16 const ap, INT16 const bp, HandleDoor const action)
 
 static void BtnDoorMenuCallback(GUI_BUTTON* btn, UINT32 reason)
 {
+	// A cancellation can be pending until the next UI update.
+	if (!gfInOpenDoorMenu || gOpenDoorMenu.fMenuHandled) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		btn->uiFlags |= BUTTON_CLICKED_ON;
