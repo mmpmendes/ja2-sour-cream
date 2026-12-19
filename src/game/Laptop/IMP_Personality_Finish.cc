@@ -26,7 +26,6 @@ UINT8 bPersonalityEndState = 0;
 static BOOLEAN fConfirmHasBeenSelectedFlag = FALSE;
 static BOOLEAN fConfirmIsYesFlag           = FALSE;
 static BOOLEAN fCreatedOkIMPButton         = FALSE;
-static BOOLEAN fExitIMPPerFinAtOk          = FALSE;
 static BOOLEAN fCreateFinishOkButton       = FALSE;
 
 
@@ -88,22 +87,18 @@ static void DestroyPersonalityFinishOkButton(void);
 void ExitIMPPersonalityFinish( void )
 {
 
-	// exit at IMP Ok button
-	if( fExitIMPPerFinAtOk )
+	// Between removing Yes/No and creating OK there are no page buttons.
+	if (fCreatedOkIMPButton)
 	{
-		// destroy the finish ok buttons
-		DestroyPersonalityFinishOkButton( );
+		DestroyPersonalityFinishOkButton();
 	}
-
-	if (!fExitIMPPerFinAtOk)
+	else if (!fCreateFinishOkButton)
 	{
-		// exit due to cancel button, not ok or Yes/no button
-		// get rid of yes no
-		DestroyIMPersonalityFinishButtons( );
+		DestroyIMPersonalityFinishButtons();
 	}
-
 
 	fCreatedOkIMPButton = FALSE;
+	fCreateFinishOkButton = FALSE;
 	fConfirmHasBeenSelectedFlag = FALSE;
 }
 
@@ -141,7 +136,6 @@ static void CheckIfConfirmHasBeenSelectedAndTimeDelayHasPassed(void)
 	{
 		DestroyIMPersonalityFinishButtons( );
 		fCreateFinishOkButton = TRUE;
-		fExitIMPPerFinAtOk = TRUE;
 	}
 }
 
@@ -182,19 +176,14 @@ static void DestroyIMPersonalityFinishButtons(void)
 
 static void BtnIMPPersonalityFinishYesCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	// btn callback for IMP personality quiz answer button
-
-	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN)
+	// Additional input can arrive before the next frame replaces these buttons.
+	if (iCurrentImpPage != IMP_PERSONALITY_FINISH || fConfirmHasBeenSelectedFlag)
 	{
-		// confirm flag set, get out of HERE!
-		if (fConfirmHasBeenSelectedFlag)
-		{
-			// now set this button off
-			btn->uiFlags&= ~BUTTON_CLICKED_ON;
-			return;
-		}
+		if (reason & MSYS_CALLBACK_REASON_POINTER_DWN) btn->uiFlags &= ~BUTTON_CLICKED_ON;
+		return;
 	}
-	else if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+
+	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		// set fact yes was selected
 		fConfirmIsYesFlag = TRUE;
@@ -212,19 +201,14 @@ static void BtnIMPPersonalityFinishYesCallback(GUI_BUTTON *btn, UINT32 reason)
 
 static void BtnIMPPersonalityFinishNoCallback(GUI_BUTTON *btn, UINT32 reason)
 {
-	// btn callback for IMP personality quiz answer button
-
-	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN)
+	// Additional input can arrive before the next frame replaces these buttons.
+	if (iCurrentImpPage != IMP_PERSONALITY_FINISH || fConfirmHasBeenSelectedFlag)
 	{
-		// confirm flag set, get out of HERE!
-		if (fConfirmHasBeenSelectedFlag)
-		{
-			// now set this button off
-			btn->uiFlags&=~(BUTTON_CLICKED_ON);
-			return;
-		}
+		if (reason & MSYS_CALLBACK_REASON_POINTER_DWN) btn->uiFlags &= ~BUTTON_CLICKED_ON;
+		return;
 	}
-	else if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+
+	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		// set fact yes was selected
 		fConfirmIsYesFlag = FALSE;
@@ -254,9 +238,9 @@ static void DestroyPersonalityFinishOkButton(void)
 }
 
 
-static void BtnIMPPersonalityFinishOkCallback(GUI_BUTTON *btn, UINT32 reason)
+static void BtnIMPPersonalityFinishOkCallback(GUI_BUTTON *, UINT32 reason)
 {
-	// btn callback for IMP personality quiz answer button
+	if (iCurrentImpPage != IMP_PERSONALITY_FINISH || !fCreatedOkIMPButton) return;
 
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
