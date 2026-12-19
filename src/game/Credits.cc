@@ -1,3 +1,4 @@
+#include "Button_System.h"
 #include "Cursors.h"
 #include "Debug.h"
 #include "Directories.h"
@@ -131,6 +132,8 @@ static MOUSE_REGION gCrdtBackgroundRegion;
 static MOUSE_REGION gCrdtMouseRegions[NUM_PEOPLE_IN_CREDITS];
 
 static BOOLEAN g_credits_active;
+static bool gCreditsExitRequested;
+static GUIButtonRef gCreditsExitButton;
 
 namespace {
 cache_key_t const guiCreditBackGroundImage{ INTERFACEDIR "/credits.sti" };
@@ -174,14 +177,16 @@ template<> ScreenID HandleScreen<CREDIT_SCREEN>()
 	}
 
 	GetCreditScreenUserInput();
-	HandleCreditScreen();
+	if (!gCreditsExitRequested) HandleCreditScreen();
 
-	if (!g_credits_active)
+	if (!g_credits_active || gCreditsExitRequested)
 	{
+		g_credits_active = FALSE;
 		ExitCreditScreen();
 		return MAINMENU_SCREEN;
 	}
 
+	RenderButtons();
 	return CREDIT_SCREEN;
 }
 
@@ -189,6 +194,12 @@ template<> ScreenID HandleScreen<CREDIT_SCREEN>()
 static void InitCreditEyeBlinking(void);
 static void RenderCreditScreen(void);
 static void SelectCreditFaceMovementRegionCallBack(MOUSE_REGION* pRegion, UINT32 iReason);
+
+
+static void CreditsExitButtonCallback(GUI_BUTTON*, UINT32 reason)
+{
+	if (reason & MSYS_CALLBACK_REASON_POINTER_UP) gCreditsExitRequested = true;
+}
 
 
 static BOOLEAN EnterCreditsScreen(void)
@@ -209,6 +220,16 @@ try
 	guiGapTillReadNextCredit    = CRDT_SPACE_BN_NODES;
 
 	gCreditsStrings = std::make_optional(EDTFile::CREDITS);
+	InitCreditEyeBlinking();
+	RenderCreditScreen();
+	// Blit the background before the button is drawn.
+	BltVideoSurface(guiSAVEBUFFER, FRAME_BUFFER, 0, 0, NULL);
+
+	gCreditsExitRequested = false;
+	gCreditsExitButton = CreateTextButton(pMessageStrings[MSG_CANCEL], FONT12ARIAL,
+		FONT_MCOLOR_WHITE, DEFAULT_SHADOW, STD_SCREEN_X + 500, STD_SCREEN_Y + 376,
+		124, 36, MSYS_PRIORITY_HIGHEST, CreditsExitButtonCallback);
+
 
 	MSYS_DefineRegion(&gCrdtBackgroundRegion, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, MSYS_PRIORITY_NORMAL, CURSOR_NORMAL, MSYS_NO_CALLBACK, MSYS_NO_CALLBACK);
 	for (INT32 i = 0; i != lengthof(gCrdtMouseRegions); ++i)
@@ -227,12 +248,6 @@ try
 	giCurrentlySelectedFace = -1;
 	gfPauseCreditScreen     = FALSE;
 
-	InitCreditEyeBlinking();
-
-	RenderCreditScreen();
-	// blit everything to the save buffer (cause the save buffer can bleed through)
-	BltVideoSurface(guiSAVEBUFFER, FRAME_BUFFER, 0, 0, NULL);
-
 	g_credits_active = TRUE;
 	return TRUE;
 }
@@ -244,6 +259,7 @@ static void DeleteFirstNode(void);
 
 static void ExitCreditScreen(void)
 {
+	RemoveButton(gCreditsExitButton);
 	RemoveVObject(guiCreditBackGroundImage);
 	RemoveVObject(guiCreditFaces);
 
@@ -304,7 +320,7 @@ static void GetCreditScreenUserInput(void)
 	{
 		if (Event.usEvent == KEY_UP && Event.usParam == SDLK_ESCAPE)
 		{
-			g_credits_active = FALSE;
+			gCreditsExitRequested = true;
 			// don't break here, dequeue all keyboard events.
 		}
 	}
