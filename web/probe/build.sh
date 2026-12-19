@@ -10,7 +10,7 @@ sdl="$(cd -- "$1" && pwd)"
 mkdir -p -- "$2"
 out="$(cd -- "$2" && pwd)"
 
-rustc +1.85.1 --target wasm32-unknown-emscripten --crate-type staticlib \
+rustc +1.94.0 --target wasm32-unknown-emscripten --crate-type staticlib \
     --edition 2021 -C opt-level=s -C panic=abort "$root/probe.rs" -o "$out/libprobe.a"
 emcmake cmake -G Ninja -S "$root" -B "$out" -DCMAKE_BUILD_TYPE=MinSizeRel \
     -DSOUR_CREAM_SDL_SOURCE="$sdl" -DSOUR_CREAM_RUST_ARCHIVE="$out/libprobe.a"

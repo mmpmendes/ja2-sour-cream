@@ -17,7 +17,7 @@ SDL_AppResult SDL_AppInit(void**, int, char**)
 {
     if (sour_cream_probe(35) != 42)
     {
-        std::fputs("Rust ABI result differed from 42\n", stderr);
+        std::fputs("Rust ABI/filesystem probe failed\n", stderr);
         return SDL_APP_FAILURE;
     }
     if (!SDL_Init(SDL_INIT_VIDEO) ||
@@ -50,7 +50,7 @@ SDL_AppResult SDL_AppIterate(void*)
     }
     if (frames < 3 && ++frames == 3)
     {
-        std::puts("SC11_PROBE_OK rust=42 sdl_frames=3");
+        std::puts("SC11_PROBE_OK rust=42 fs=ok sdl_frames=3");
         std::fflush(stdout);
     }
     return SDL_APP_CONTINUE;

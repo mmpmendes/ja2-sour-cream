@@ -12,7 +12,7 @@ const { PNG } = require('pngjs');
         page.on('pageerror', error => errors.push(error.message));
         page.on('requestfailed', request => failures.push(request.url()));
         const wasm = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/web-probe.wasm'));
-        const ready = page.waitForEvent('console', { predicate: event => event.text() === 'SC11_PROBE_OK rust=42 sdl_frames=3' });
+        const ready = page.waitForEvent('console', { predicate: event => event.text() === 'SC11_PROBE_OK rust=42 fs=ok sdl_frames=3' });
         const [response] = await Promise.all([
             wasm, ready, page.goto(process.argv[2] || 'http://127.0.0.1:8765/web-probe.html'),
         ]);
@@ -26,7 +26,7 @@ const { PNG } = require('pngjs');
         assert.deepEqual(pixel(10, 10), [17, 26, 43]);
         assert.deepEqual(errors, []);
         assert.deepEqual(failures, []);
-        console.log('SC11_BROWSER_OK: WASM HTTP 200, Rust returned 42, SDL rendered 3 frames at 320x200');
+        console.log('SC11_BROWSER_OK: WASM HTTP 200, Rust returned 42 and verified filesystem, SDL rendered 3 frames at 320x200');
     } finally {
         await browser.close();
     }

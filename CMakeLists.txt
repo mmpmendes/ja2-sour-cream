@@ -147,7 +147,13 @@ set(GAME_VERSION "v${ja2-stracciatella_VERSION}")
 message(STATUS "Setting directory for libraries to: ${INSTALL_LIB_DIR}")
 add_definitions(-DINSTALL_LIB_DIR="${INSTALL_LIB_DIR}")
 
-if(BUILD_SDL_LIB)
+set(JA2_SDL_TARGET SDL3::SDL3-shared)
+if(EMSCRIPTEN)
+    find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-static)
+    set(JA2_SDL_TARGET SDL3::SDL3-static)
+    set_target_properties(${JA2_BINARY} PROPERTIES SUFFIX ".html")
+    target_link_options(${JA2_BINARY} PRIVATE "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608")
+elseif(BUILD_SDL_LIB)
     message(STATUS "Building SDL from source")
     add_subdirectory("dependencies/lib-sdl3")
 elseif(NOT (LOCAL_SDL_LIB STREQUAL ""))
@@ -163,7 +169,7 @@ else()
     find_package(SDL3 REQUIRED CONFIG REQUIRED COMPONENTS SDL3-shared)
 endif()
 function(print_sdl3_info)
-    get_target_property(SDL3_LIBRARIES SDL3::SDL3-shared IMPORTED_LOCATION)
+    get_target_property(SDL3_LIBRARIES ${JA2_SDL_TARGET} IMPORTED_LOCATION)
     get_target_property(SDL3_INCLUDES SDL3::Headers INTERFACE_INCLUDE_DIRECTORIES)
     message(STATUS "SDL3 Libraries: ${SDL3_LIBRARIES}; SDL3 Include Dir: ${SDL3_INCLUDES}")
 endfunction()
@@ -203,7 +209,7 @@ if (WITH_UNITTESTS)
 endif()
 
 target_link_libraries(${JA2_BINARY} PRIVATE
-    SDL3::SDL3-shared
+    ${JA2_SDL_TARGET}
     ${GTEST_LIBRARIES}
     smacker
     ${STRACCIATELLA_LIBRARIES}

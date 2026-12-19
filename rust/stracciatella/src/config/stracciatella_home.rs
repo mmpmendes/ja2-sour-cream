@@ -1,12 +1,13 @@
+#[cfg(not(target_os = "emscripten"))]
 use crate::fs::resolve_existing_components;
 use std::path::PathBuf;
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "emscripten")))]
 const STRACCIATELLA_HOME_DIR_NAME: &str = ".ja2";
 #[cfg(windows)]
 const STRACCIATELLA_HOME_DIR_NAME: &str = "JA2";
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "emscripten")))]
 /// Find ja2 stracciatella configuration directory inside the user's home directory or the android app dir
 pub fn find_stracciatella_home() -> Result<PathBuf, String> {
     #[cfg(not(target_os = "android"))]
@@ -27,6 +28,12 @@ pub fn find_stracciatella_home() -> Result<PathBuf, String> {
         }
         None => Err(String::from("Could not find home directory")),
     }
+}
+
+#[cfg(target_os = "emscripten")]
+/// Use a dedicated profile root in the browser virtual filesystem.
+pub fn find_stracciatella_home() -> Result<PathBuf, String> {
+    Ok(PathBuf::from("/ja2-profile"))
 }
 
 #[cfg(windows)]
@@ -68,7 +75,7 @@ pub fn find_stracciatella_home() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    #[cfg(all(not(windows), not(target_os = "android")))]
+    #[cfg(all(not(windows), not(any(target_os = "android", target_os = "emscripten"))))]
     fn find_stracciatella_home_should_find_the_correct_stracciatella_home_path_on_unixlike() {
         use std::path::Path;
 
