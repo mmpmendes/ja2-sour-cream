@@ -239,7 +239,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | Fase | Ecrã/estado único | Trabalho particular e verificação de saída |
 | --- | --- | --- |
 | F082 | Mapa estratégico `MAP_SCREEN` | Setor, nível, rota e zoom visual opcional sem alterar destino. **Fila de input:** cada toque/clique conserva as coordenadas até à distribuição, incluindo vários eventos no mesmo quadro. 40 verificações isoladas passaram. **Mapa:** a seleção, a validação de rotas terrestres e as ações de rota usam o setor pressionado no mapa mesmo que o destaque mude. 44 verificações isoladas passaram. Validação em campanha e no Pixel pendente. |
-| F083 | Painel de equipa do mapa | Seleção de mercenário/esquadrão, estado e voltar (`Map_Screen_Interface.cc`). |
+| F083 | Painel de equipa do mapa | **Android:** botão Multi-select junto à lista; permite adicionar/remover mercenários e terminar a seleção sem a limpar. Preserva Ctrl/Shift e toque longo de inventário. 54 verificações isoladas passaram. Renderização e validação no Pixel pendentes. |
 | F084 | Menu de movimento/viagem | Rota, veículo, confirmação/cancelamento (`Map_Screen_Interface.cc`). |
 | F085 | Menu de atribuições | Trabalho/descanso/treino, escolha exata (`Assignments.cc`). |
 | F086 | Helicóptero | Selecionar destino e cancelar (`Map_Screen_Helicopter.cc`). |
