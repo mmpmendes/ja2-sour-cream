@@ -4075,6 +4075,7 @@ static void ItemPopupRegionCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason
 			else
 			{
 				gpItemPointer = NULL;
+				if (guiCurrentScreen == GAME_SCREEN) gbItemPointerSrcSlot = NO_SLOT;
 				gSMPanelRegion.ChangeCursor(CURSOR_NORMAL);
 				SetCurrentCursorFromDatabase( CURSOR_NORMAL );
 
@@ -4109,6 +4110,11 @@ static void ItemPopupRegionCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason
 			else
 			{
 				SetItemPointer(&gItemPointer, gpItemPopupSoldier);
+				if (guiCurrentScreen == GAME_SCREEN)
+				{
+					// The popup object is the inventory slot, not a copy of it.
+					gbItemPointerSrcSlot = static_cast<INT8>(gpItemPopupObject - gpItemPopupSoldier->inv);
+				}
 			}
 
 			//if we are in the shop keeper interface
