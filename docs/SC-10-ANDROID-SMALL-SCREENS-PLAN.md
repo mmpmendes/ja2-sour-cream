@@ -262,7 +262,7 @@ Além das seis fases IMP representativas, **cada estado visual distinto** dos re
 | F098 | Popup genérico | Escolha/fecho, teste com texto longo (`Utils/PopUpBox.cc`). |
 | F099 | Erro `ERROR_SCREEN` | Botão de saída visível por toque e rato, sem carregar arte de botões; Esc e Alt+X continuam a funcionar (`JAScreens.cc`). 28 cenários isolados passaram. Renderização e toque nativo no Pixel pendentes. |
 | F100 | Transição `FADE_SCREEN` | Verificar que não retém input nem dispara toque em ecrã seguinte (`Fade_Screen.cc`). |
-| F101 | Crédito `CREDIT_SCREEN` | Scroll/saída por toque (`Screens.cc`). |
+| F101 | Créditos `CREDIT_SCREEN` | Botão de saída por rato e toque (`Credits.cc`); mantém Esc e saída automática. 36 verificações isoladas passaram. Renderização e toque nativo no Pixel pendentes. |
 | F102 | Animação `SEX_SCREEN` | Confirmar transição/saída; nenhuma mecânica do evento alterada (`JAScreens.cc`). |
 | F103 | `DEMO_EXIT_SCREEN` | Auditar alcance/handler e classificar se legado (`Screens.cc`). |
 | F104 | `MAPUTILITY_SCREEN` | Auditar alcance/handler e classificar (`Screens.cc`). |
