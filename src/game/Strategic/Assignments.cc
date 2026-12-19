@@ -3126,6 +3126,9 @@ static void HandleShadingOfLinesForVehicleMenu()
 
 static void VehicleMenuBtnCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	// Regions are removed on the next UI update; a queued event may still arrive.
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowVehicleMenu) return;
+
 	// btn callback handler for assignment region
 	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
@@ -3159,6 +3162,8 @@ static void VehicleMenuBtnCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 
 static void VehicleMenuCancelBtnCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowVehicleMenu) return;
+
 	if (iReason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		UnHighLightBox(ghAssignmentBox);
@@ -3385,6 +3390,8 @@ static bool AssignMercToAMovementGroup(SOLDIERTYPE&);
 
 static void RepairMenuBtnCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowRepairMenu) return;
+
 	// btn callback handler for assignment region
 	auto const [ lineIndex, iRepairWhat, mercID, _ ] = pRegion->user.data;
 
@@ -4590,6 +4597,8 @@ static void AttributeMenuMvtCallBack(MOUSE_REGION* pRegion, UINT32 iReason)
 
 static void SquadMenuBtnCallback(MOUSE_REGION* const pRegion, UINT32 const reason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowSquadMenu) return;
+
 	// btn callback handler for assignment region
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
@@ -4669,6 +4678,8 @@ static void TrainingMenuBtnCallbackMarkDirty(MOUSE_REGION* pRegion, UINT32 iReas
 
 static void TrainingMenuBtnCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowTrainingMenu) return;
+
 	// btn callback handler for assignment region
 	INT32 iValue = MSYS_GetRegionUserData( pRegion, 0 );
 	ST::string sString;
@@ -4821,6 +4832,8 @@ static void TrainingMenuBtnCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason
 
 static void TrainingMenuBtnCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowTrainingMenu) return;
+
 	if( fShowAttributeMenu )
 	{
 		// cancel attribute submenu
@@ -4835,6 +4848,8 @@ static void TrainingMenuBtnCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReas
 
 static void AttributesMenuBtnCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier || !fShowTrainingMenu || !fShowAttributeMenu) return;
+
 	// btn callback handler for assignment region
 	INT32 iValue = -1;
 	SOLDIERTYPE * pSoldier = NULL;
@@ -4899,6 +4914,8 @@ static bool DisplayVehicleMenu(SOLDIERTYPE const&);
 
 static void AssignmentMenuBtnCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier) return;
+
 	// btn callback handler for assignment region
 	INT32 iValue = MSYS_GetRegionUserData( pRegion, 0 );
 	ST::string sString;
@@ -5143,6 +5160,8 @@ static void AssignmentMenuBtnCallbackPrimary(MOUSE_REGION* pRegion, UINT32 iReas
 
 static void AssignmentMenuBtnCallbackSecondary(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!fShowAssignmentMenu || !gAssignmentTargetSoldier) return;
+
 	if( ( fShowAttributeMenu )||( fShowTrainingMenu ) || ( fShowRepairMenu ) || ( fShowVehicleMenu ) ||( fShowSquadMenu ) )
 	{
 		fShowAttributeMenu = FALSE;
