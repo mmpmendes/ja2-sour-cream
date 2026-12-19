@@ -5,6 +5,7 @@
 #include "Timer_Control.h"
 #include "Types.h"
 #include "SaveLoadScreen.h"
+#include "MessageBoxScreen.h"
 #include "Video.h"
 #include "Font_Control.h"
 #include "Game_Clock.h"
@@ -596,6 +597,12 @@ static void ConfirmDeleteSavedGameCallBack(MessageBoxReturnValue const bExitValu
 static void InitSaveLoadScreenTextInputBoxes(void);
 
 
+static bool SaveLoadAcceptsUserInput()
+{
+	return !gfSaveLoadScreenExit && !gfStartedFadingOut && !gfInMsgBox && !gfLoadGameUponEntry;
+}
+
+
 static void GetSaveLoadScreenUserInput(void)
 {
 	// If we are going to be instantly leaving the screen, dont draw the numbers
@@ -604,6 +611,7 @@ static void GetSaveLoadScreenUserInput(void)
 	InputAtom e;
 	while (DequeueSpecificEvent(&e, KEYBOARD_EVENTS))
 	{
+		if (!SaveLoadAcceptsUserInput()) continue;
 		if (HandleTextInput(&e)) continue;
 
 		if (e.usEvent == KEY_REPEAT || e.usEvent == KEY_DOWN) {
@@ -991,12 +999,16 @@ static void HandleScrollEvent(INT32 const reason) {
 }
 
 static void BtnScrollUpCallback(GUI_BUTTON *, UINT32 reason) {
+	if (!SaveLoadAcceptsUserInput()) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN || reason & MSYS_CALLBACK_REASON_POINTER_REPEAT) {
 		ScrollUp();
 	}
 }
 
 static void BtnScrollDownCallback(GUI_BUTTON *, UINT32 reason) {
+	if (!SaveLoadAcceptsUserInput()) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN || reason & MSYS_CALLBACK_REASON_POINTER_REPEAT) {
 		ScrollDown();
 	}
@@ -1004,6 +1016,8 @@ static void BtnScrollDownCallback(GUI_BUTTON *, UINT32 reason) {
 
 static void BtnSlgCancelCallback(GUI_BUTTON *, UINT32 const reason)
 {
+	if (!SaveLoadAcceptsUserInput()) return;
+
 	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		LeaveSaveLoadScreen();
@@ -1014,6 +1028,8 @@ static void BtnSlgCancelCallback(GUI_BUTTON *, UINT32 const reason)
 
 static void BtnSlgSaveLoadCallback(GUI_BUTTON *, UINT32 reason)
 {
+	if (!SaveLoadAcceptsUserInput()) return;
+
 	if(reason & MSYS_CALLBACK_REASON_POINTER_UP)
 	{
 		if (gfSaveGame && gbSelectedSaveLocation == 0 && gfUserInTextInputMode) {
@@ -1031,6 +1047,8 @@ static void DisableSelectedSlot(void);
 
 static void SelectedSaveRegionCallBack(MOUSE_REGION* pRegion, UINT32 iReason)
 {
+	if (!SaveLoadAcceptsUserInput()) return;
+
 	INT32	bSelected = gCurrentScrollTop + MSYS_GetRegionUserData( pRegion, 0 );
 	if (bSelected >= INT32(gSavedGamesList.size())) {
 		bSelected = -1;
