@@ -305,7 +305,7 @@ void AddImpSkillTraitButtons()
 void BtnIMPSkillTraitAnswerCallback(GUI_BUTTON *btn,UINT32 reason)
 {
 	// btn callback for IMP personality quiz answer button
-	if (!(btn->uiFlags & BUTTON_ENABLED))
+	if (iCurrentImpPage != IMP_SKILLTRAITS || !(btn->uiFlags & BUTTON_ENABLED))
 		return;
 
 	if( reason & MSYS_CALLBACK_REASON_POINTER_DWN )
@@ -321,9 +321,10 @@ void HandleIMPSkillTraitAnswers( UINT32 uiSkillPressed, BOOLEAN fResetAllButtons
 {
 	UINT32 uiCnt;
 
-	//if we are DONE and are just reviewing
-	if( iCurrentProfileMode == 5 )
+	// The button system toggles the visual state before this callback.
+	if (iCurrentProfileMode == 5)
 	{
+		HandleSkillTraitButtonStates();
 		return;
 	}
 
@@ -349,7 +350,7 @@ void HandleIMPSkillTraitAnswers( UINT32 uiSkillPressed, BOOLEAN fResetAllButtons
 	//if its allready set
 	if( gfSkillTraitQuestions[ uiSkillPressed ] )
 	{
-		//dont need to do anything
+		HandleSkillTraitButtonStates();
 		return;
 	}
 
@@ -515,7 +516,7 @@ void IMPSkillTraitDisplaySkills()
 void BtnIMPSkillTraitFinishCallback(GUI_BUTTON *btn,UINT32 reason)
 {
 	// btn callback for IMP personality quiz answer button
-	if (!(btn->uiFlags & BUTTON_ENABLED))
+	if (iCurrentImpPage != IMP_SKILLTRAITS || !(btn->uiFlags & BUTTON_ENABLED))
 		return;
 
 	if( reason & MSYS_CALLBACK_REASON_POINTER_DWN )
