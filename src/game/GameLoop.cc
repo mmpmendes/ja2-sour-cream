@@ -113,19 +113,23 @@ try
 	ScreenID uiOldScreen = guiCurrentScreen;
 
 	auto const MousePos{ GetMousePos() };
-	// Hook into mouse stuff for MOVEMENT MESSAGES
-	MouseSystemHook(MOUSE_POS, 0, MousePos.iX, MousePos.iY);
+	const BOOLEAN usingTouch = gfIsUsingTouch;
 	MusicPoll();
 
 	HandleSingleClicksAndButtonRepeats();
-	while (DequeueSpecificEvent(&InputEvent, MOUSE_EVENTS))
+	while (DequeueSpecificEvent(&InputEvent, MOUSE_EVENTS | TOUCH_EVENTS))
 	{
-		MouseSystemHook(InputEvent.usEvent, InputEvent.usParam, MousePos.iX, MousePos.iY);
+		// Region callbacks and button anchors can also read the global pointer position.
+		gusMouseXPos = InputEvent.pointerX;
+		gusMouseYPos = InputEvent.pointerY;
+		gfIsUsingTouch = (InputEvent.usEvent & TOUCH_EVENTS) != 0;
+		MouseSystemHook(InputEvent.usEvent, InputEvent.usParam, gusMouseXPos, gusMouseYPos);
 	}
-	while (DequeueSpecificEvent(&InputEvent, TOUCH_EVENTS))
-	{
-		MouseSystemHook(InputEvent.usEvent, InputEvent.usParam, MousePos.iX, MousePos.iY);
-	}
+	// Unqueued mouse motion still updates hover at the latest position, after the batch.
+	gusMouseXPos = MousePos.iX;
+	gusMouseYPos = MousePos.iY;
+	gfIsUsingTouch = usingTouch;
+	MouseSystemHook(MOUSE_POS, 0, MousePos.iX, MousePos.iY);
 
 
 	if ( gfGlobalError )
