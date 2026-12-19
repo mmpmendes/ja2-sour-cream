@@ -946,7 +946,7 @@ void RenderPreBattleInterface()
 
 static void AutoResolveBattleCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if( !gfIgnoreAllInput )
+	if (gfPreBattleInterfaceActive && !gfIgnoreAllInput && !gfEnterAutoResolveMode)
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )
 		{
@@ -981,7 +981,7 @@ static void PutNonSquadMercsInBattleSectorOnSquads(BOOLEAN fExitVehicles);
 
 static void GoToSectorCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if( !gfIgnoreAllInput )
+	if (gfPreBattleInterfaceActive && !gfIgnoreAllInput && !gfEnterAutoResolveMode)
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )
 		{
@@ -1048,7 +1048,7 @@ static void GoToSectorCallback(GUI_BUTTON* btn, UINT32 reason)
 
 static void RetreatMercsCallback(GUI_BUTTON* btn, UINT32 reason)
 {
-	if( !gfIgnoreAllInput )
+	if (gfPreBattleInterfaceActive && !gfIgnoreAllInput && !gfEnterAutoResolveMode)
 	{
 		if( reason & MSYS_CALLBACK_REASON_POINTER_UP )
 		{
