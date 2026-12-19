@@ -5,6 +5,7 @@
 #include "VObject.h"
 #include "VSurface.h"
 #include "Input.h"
+#include "MouseSystem.h"
 #include "Font.h"
 #include "Debug_Pages.h"
 #include "Screens.h"
@@ -77,6 +78,55 @@ void SET_ERROR(const ST::string& msg)
 }
 
 
+// The error screen can be reached before game-specific button art is loaded.
+static constexpr INT16 ERROR_EXIT_LEFT = 50;
+static constexpr INT16 ERROR_EXIT_TOP = 126;
+static constexpr INT16 ERROR_EXIT_WIDTH = 174;
+static constexpr INT16 ERROR_EXIT_HEIGHT = 54;
+static MOUSE_REGION gErrorInputMask;
+static MOUSE_REGION gErrorExitRegion;
+static UINT32 gErrorExitRelease;
+static bool gErrorExitRequested;
+
+static void RequestErrorScreenExit()
+{
+	if (gErrorExitRequested) return;
+	gErrorExitRequested = true;
+	HandleShortCutExitState();
+}
+
+static void ErrorExitPointerCallback(MOUSE_REGION*, UINT32 reason)
+{
+	if (guiCurrentScreen != ERROR_SCREEN || reason & MSYS_CALLBACK_REASON_LOST_MOUSE)
+	{
+		gErrorExitRelease = 0;
+		return;
+	}
+	if (reason & MSYS_CALLBACK_REASON_POINTER_DWN)
+	{
+		gErrorExitRelease = reason & MSYS_CALLBACK_REASON_TFINGER_DWN ?
+			MSYS_CALLBACK_REASON_TFINGER_UP : MSYS_CALLBACK_REASON_LBUTTON_UP;
+	}
+	if (reason & MSYS_CALLBACK_REASON_POINTER_UP)
+	{
+		const bool activate = reason & gErrorExitRelease;
+		gErrorExitRelease = 0;
+		if (activate) RequestErrorScreenExit();
+	}
+}
+
+static void DrawErrorExitButton()
+{
+	const INT16 right = ERROR_EXIT_LEFT + ERROR_EXIT_WIDTH;
+	const INT16 bottom = ERROR_EXIT_TOP + ERROR_EXIT_HEIGHT;
+	ColorFillVideoSurfaceArea(FRAME_BUFFER, ERROR_EXIT_LEFT, ERROR_EXIT_TOP,
+		right, bottom, Get16BPPColor(175, 175, 175));
+	ColorFillVideoSurfaceArea(FRAME_BUFFER, ERROR_EXIT_LEFT + 2, ERROR_EXIT_TOP + 2,
+		right - 2, bottom - 2, Get16BPPColor(39, 43, 48));
+	MPrint(ERROR_EXIT_LEFT, ERROR_EXIT_TOP, "EXIT GAME",
+		HCenterVCenterAlign(ERROR_EXIT_WIDTH, ERROR_EXIT_HEIGHT));
+}
+
 ScreenID ErrorScreenHandle(void)
 {
 	InputAtom  InputEvent;
@@ -86,11 +136,18 @@ ScreenID ErrorScreenHandle(void)
 	SetFontAttributes(LARGEFONT1, FONT_MCOLOR_LTGRAY);
 	MPrint(50, 200, "RUNTIME ERROR");
 	MPrint(50, 225, "PRESS <ESC> TO EXIT");
+	DrawErrorExitButton();
 
 	DisplayWrappedString(50, 255, MAP_SCREEN_WIDTH - 50, 5, FONT12ARIAL, FONT_YELLOW, gubErrorText, 0, 0);
 
 	if ( !fFirstTime )
 	{
+		// Keep the game UI underneath the fatal error from handling touches.
+		MSYS_DefineRegion(&gErrorInputMask, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT,
+			MSYS_PRIORITY_HIGHEST, MSYS_NO_CURSOR, MSYS_NO_CALLBACK, MSYS_NO_CALLBACK);
+		MSYS_DefineRegion(&gErrorExitRegion, ERROR_EXIT_LEFT, ERROR_EXIT_TOP,
+			ERROR_EXIT_LEFT + ERROR_EXIT_WIDTH - 1, ERROR_EXIT_TOP + ERROR_EXIT_HEIGHT - 1,
+			MSYS_PRIORITY_HIGHEST, MSYS_NO_CURSOR, ErrorExitPointerCallback, ErrorExitPointerCallback);
 		SLOGE("Runtime Error: {} ", gubErrorText);
 		fFirstTime = TRUE;
 	}
@@ -104,9 +161,8 @@ ScreenID ErrorScreenHandle(void)
 		if( InputEvent.usEvent == KEY_DOWN )
 		{
 			if (InputEvent.usParam == SDLK_ESCAPE || (InputEvent.usParam == 'x' && InputEvent.usKeyState & ALT_DOWN))
-			{ // Exit the program
-				// handle shortcut exit
-				HandleShortCutExitState( );
+			{
+				RequestErrorScreenExit();
 			}
 		}
 	}
