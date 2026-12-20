@@ -38,3 +38,7 @@ Manter Sour Cream e o trabalho no motor comum. Compilar C++/SDL3 e a biblioteca 
 Fontes: [limites Pages](https://developers.cloudflare.com/pages/platform/limits/), [cabeçalhos](https://developers.cloudflare.com/pages/configuration/headers/), [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/), [acesso a previews](https://developers.cloudflare.com/pages/configuration/preview-deployments/).
 
 **Próximo passo executável:** fechar a SC-11.2 com a pasta Data de uma instalação GOG disponível localmente. Confirmar o menu, memória e som; só depois começar a validação de campanha/saves e preparar um deploy.
+
+### Aviso antes de abandonar uma sessão temporária
+
+Enquanto os saves forem apenas de sessão, o launcher regista um aviso nativo (`beforeunload`) só depois de o motor arrancar. O botão de recomeçar mantém uma confirmação própria e não apresenta um segundo aviso. No Chrome foi verificado o recarregamento com aceitação e cancelamento. O browser controla o diálogo nativo e pode suprimi-lo, sobretudo em mobile; o aviso não grava dados e não substitui a persistência de SC-11.3.
