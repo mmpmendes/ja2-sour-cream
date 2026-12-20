@@ -171,6 +171,9 @@ SDL_AudioSpec gTargetAudioSpec;
 ma_decoder_config gTargetDecoderConfig;
 static SDL_AudioStream* gAudioStream = NULL;
 
+static BOOLEAN fBuffersNeedService = FALSE;
+
+#ifndef __EMSCRIPTEN__
 // These synchronization primitives are used to signal between the buffer servicing thread and the sound callback thread
 // When the callback thread notices that the buffer for a channel is less than half filled, it will notify the stream processing
 // thread that it needs to do some processing through the condition_variable
@@ -179,8 +182,8 @@ static SDL_AudioStream* gAudioStream = NULL;
 SDL_Thread *bufferServiceThread = NULL;
 std::mutex mutexBuffersNeedService;
 std::condition_variable conditionBuffersNeedService;
-BOOLEAN fBuffersNeedService = FALSE;
 BOOLEAN fShutdownBufferServiceThread = FALSE;
+#endif
 
 // Sample cache list for files loaded
 static SAMPLETAG pSampleList[SOUND_MAX_CACHED]{};
@@ -200,7 +203,7 @@ bool IsSoundEnabled()
 
 
 static BOOLEAN SoundInitHardware(void);
-static int SoundServiceBuffers(void *_ptr);
+
 
 void InitializeSoundManager(void)
 {
@@ -543,6 +546,24 @@ static void FillRingBuffer(SOUNDTAG* channel) {
 	}
 }
 
+static void RefillPlayingChannels()
+{
+	for (auto& channel : pSoundList)
+	{
+		if (channel.State == CHANNEL_PLAY) FillRingBuffer(&channel);
+	}
+}
+
+#ifdef __EMSCRIPTEN__
+void SoundServiceBrowserBuffers()
+{
+	// SDL's non-threaded Emscripten backend runs the audio callback on the
+	// browser thread. Refill each playing ring at most once per browser frame.
+	if (!fSoundSystemInit || !fBuffersNeedService) return;
+	fBuffersNeedService = FALSE;
+	RefillPlayingChannels();
+}
+#else
 static int SoundServiceBuffers(void *)
 {
 	SLOGD("Started SoundManBufferServiceThread");
@@ -556,17 +577,13 @@ static int SoundServiceBuffers(void *)
 			return 0;
 		}
 		if (fBuffersNeedService) {
-			for (UINT32 i = 0; i < lengthof(pSoundList); i++)
-			{
-				SOUNDTAG* Sound = &pSoundList[i];
-				if (Sound->State == CHANNEL_PLAY) {
-					FillRingBuffer(Sound);
-				}
-			}
+			RefillPlayingChannels();
 			fBuffersNeedService = FALSE;
 		}
 	}
 }
+
+#endif
 
 void SoundServiceStreams(void)
 {
@@ -974,12 +991,16 @@ void SDLCALL SoundCallback(void* userdata, SDL_AudioStream* stream, int addition
 	SDL_stack_free(data);
 
 	if (ringBuffersNeedService) {
+#ifdef __EMSCRIPTEN__
+		fBuffersNeedService = TRUE;
+#else
 		// We try to lock the mutex. If it is already locked, buffers are already serviced
 		if (mutexBuffersNeedService.try_lock()) {
 			fBuffersNeedService = true;
 			mutexBuffersNeedService.unlock();
 			conditionBuffersNeedService.notify_one();
 		}
+#endif
 	}
 }
 
@@ -1010,10 +1031,15 @@ static BOOLEAN SoundInitHardware(void)
 
 		gTargetDecoderConfig = ma_decoder_config_init(SOUND_MA_SOUND_FORMAT, gTargetAudioSpec.channels, gTargetAudioSpec.freq);
 
+#ifdef __EMSCRIPTEN__
+		fBuffersNeedService = FALSE;
+#else
 		bufferServiceThread = SDL_CreateThread(SoundServiceBuffers, "SoundManBufferServiceThread", (void *)NULL);
 		if (!bufferServiceThread) {
 			throw std::runtime_error(ST::format("SDL_CreateThread for SoundManBufferServiceThread returned error: {}", SDL_GetError()).c_str());
 		}
+
+#endif
 
 		SDL_ResumeAudioDevice(gAudioDeviceID);
 
@@ -1031,6 +1057,9 @@ static BOOLEAN SoundInitHardware(void)
  */
 static void SoundShutdownHardware(void)
 {
+#ifdef __EMSCRIPTEN__
+	fBuffersNeedService = FALSE;
+#else
 	if (bufferServiceThread != NULL) {
 		{
 			std::lock_guard<std::mutex> lk(mutexBuffersNeedService);
@@ -1043,6 +1072,7 @@ static void SoundShutdownHardware(void)
 			SLOGE("SoundManBufferServiceThread exited with code: {}", returnValue);
 		}
 	}
+#endif
 	if (SDL_WasInit(SDL_INIT_AUDIO) != 0) {
 		if (gAudioStream != NULL) {
 			SDL_DestroyAudioStream(gAudioStream);

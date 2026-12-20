@@ -18,6 +18,8 @@ std::deque<int> queue;
 std::vector<int> input;
 int clocks = 0;
 int ticks = 0;
+int audioTicks = 0;
+void SoundServiceBrowserBuffers() { ++audioTicks; }
 
 void UpdateJA2Clock()
 {
@@ -26,13 +28,13 @@ void UpdateJA2Clock()
         for (int i = 0; i < 130; ++i) queue.push_back(i);
         queue.push_back(Background);
     } else if (clocks == 2) {
-        assert(ticks == 1 && input.size() == 128);
+        assert(ticks == 1 && audioTicks == 1 && input.size() == 128);
     } else if (clocks == 3) {
-        assert(ticks == 1 && input.size() == 130);
+        assert(ticks == 1 && audioTicks == 2 && input.size() == 130);
         queue.push_back(Foreground);
         queue.push_back(130);
     } else if (clocks == 4) {
-        assert(ticks == 2 && input.size() == 131);
+        assert(ticks == 2 && audioTicks == 3 && input.size() == 131);
         queue.push_back(SDL_EVENT_QUIT);
         queue.push_back(131);
     } else {
@@ -59,8 +61,8 @@ void deinitGameAndExit()
 {
     assert(input.size() == 131 && queue.size() == 1 && ticks == 2);
     emscripten_async_call([](void*) {
-        assert(clocks == 4 && ticks == 2);
-        std::puts("SC11_FRAME_OK: FIFO, cap, focus, quit, returned to page");
+        assert(clocks == 4 && ticks == 2 && audioTicks == 3);
+        std::puts("SC11_FRAME_OK: FIFO, cap, focus, audio while paused, quit, returned to page");
     }, nullptr, 100);
 }
 namespace FPS {
