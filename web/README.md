@@ -73,3 +73,30 @@ NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/real-audio-smoke.cjs 
 ```
 
 **Verified locally in Chromium 159:** the original GOG data opened the main menu and produced continuous non-silent Web Audio callbacks past the initial ring buffer. The optional smoke test counts buffers without retaining audio, blocks non-loopback requests and does not modify the original files. The browser-frame harness also verifies that the refill still runs during a paused frame, but not after quitting. The full WASM is 10,140,348 bytes, below the Pages per-file limit. Browser suspension/resume, speech, campaign and save persistence are not yet verified.
+
+## Browser saves and periodic autosave
+
+The launcher mounts only the browser profile at `/ja2-profile` in IndexedDB and
+restores it before Play. The original Data import stays in memory and must be
+selected again after reopening. Saved-game format and native paths are unchanged.
+The status confirms persistence only after the browser finishes the write; if
+it fails, keep the tab open and retry. A second tab cannot write the same
+profile. If browser storage is unavailable, the launcher explicitly falls back
+to a temporary session and disables periodic autosave.
+
+The default interval is five minutes of active time on the strategic map.
+Choose one or ten minutes, or Off, before Play. Autosaves rotate the existing
+`Auto01` and `Auto02` slots and never replace a manual save. The timer skips
+combat, Dead Is Dead, pre-battle, transitions and hidden tabs. Closing a tab
+may not emit a browser warning on mobile. Browser saves are scoped to this site
+in this browser profile; clearing its data can delete them. Export and import
+for portable backup are separate work.
+
+```bash
+python3 web/tests/check-autosave-timer.py
+NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/periodic-autosave-smoke.cjs http://127.0.0.1:8752/
+```
+
+The browser smoke needs `JA2_ORIGINAL_GAME_DIR` pointing to locally owned
+Data, a loopback preview, Playwright and about three minutes. It uses a
+disposable browser profile with no transfers outside the local preview.

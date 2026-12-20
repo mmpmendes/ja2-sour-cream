@@ -45,6 +45,12 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include "JAScreens.h"
+#include "Meanwhile.h"
+#include "Options_Screen.h"
+#include "PreBattle_Interface.h"
+#include "SaveLoadGame.h"
+#include "Overhead.h"
 #endif
 
 #include <string_theory/format>
@@ -180,6 +186,45 @@ static void DispatchSdlEvent(SDL_Event& event, bool& doGameCycles)
 #ifdef __EMSCRIPTEN__
 static bool webGameCycles = true;
 
+static double webAutosaveIntervalMs = 0;
+static double webAutosaveElapsedMs = 0;
+static double webAutosaveLastFrame = 0;
+
+EM_JS(int, WebAutosaveMinutes, (), {
+    const minutes = Module["webAutosaveMinutes"];
+    return [1, 5, 10].includes(minutes) ? minutes : 0;
+});
+
+EM_JS(int, WebTabVisible, (), { return document.visibilityState === "visible"; });
+EM_JS(void, NotifyWebAutosaveFailure, (), {
+    if (typeof Module["onAutosaveFailed"] === "function") Module["onAutosaveFailed"]();
+});
+
+static void BrowserAutoSave()
+{
+	const double now = emscripten_get_now();
+	const double delta = now - webAutosaveLastFrame;
+	webAutosaveLastFrame = now;
+	if (!webAutosaveIntervalMs || !webGameCycles || !WebTabVisible()) return;
+	if (guiCurrentScreen != MAP_SCREEN || guiPendingScreen != NO_PENDING_SCREEN ||
+	    gGameOptions.ubGameSaveMode == DIF_DEAD_IS_DEAD || gfPreBattleInterfaceActive ||
+	    AreInMeanwhile() || (gTacticalStatus.uiFlags & (INCOMBAT | LOADING_SAVED_GAME)) ||
+	    !CanGameBeSaved()) return;
+	// Count time on the safe map only. Never catch up after suspension.
+	if (delta > 0 && delta <= 250) webAutosaveElapsedMs += delta;
+	if (webAutosaveElapsedMs < webAutosaveIntervalMs) return;
+	webAutosaveElapsedMs = 0;
+
+	// SaveGame uses this to choose the screen restored after loading.
+	struct RestorePreviousScreen {
+		ScreenID value = guiPreviousOptionScreen;
+		~RestorePreviousScreen() { guiPreviousOptionScreen = value; }
+	} restore;
+	guiPreviousOptionScreen = MAP_SCREEN;
+	const auto name = GetAutoSaveName(GetNextIndexForAutoSave());
+	if (!SaveGame(name, name)) NotifyWebAutosaveFailure();
+}
+
 static void BrowserFrame()
 {
 	extern void UpdateJA2Clock();
@@ -202,11 +247,15 @@ static void BrowserFrame()
 	{
 		FPS::GameLoopPtr();
 	}
+	BrowserAutoSave();
 }
 
 static void MainLoop()
 {
 	webGameCycles = true;
+	webAutosaveIntervalMs = WebAutosaveMinutes() * 60000.0;
+	webAutosaveElapsedMs = 0;
+	webAutosaveLastFrame = emscripten_get_now();
 	// Keep the game alive using the browser's animation callback; main can return.
 	emscripten_set_main_loop(BrowserFrame, 0, false);
 }
