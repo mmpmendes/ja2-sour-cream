@@ -161,7 +161,7 @@ if(EMSCRIPTEN)
     # The game uses C++ exceptions for expected failures, e.g. creating the first profile.
     target_compile_options(${JA2_BINARY} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fexceptions>")
     target_link_options(${JA2_BINARY} PRIVATE
-        "-fexceptions" "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608"
+        "-fexceptions" "-lidbfs.js" "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608"
         "-sEXPORTED_RUNTIME_METHODS=FS,callMain")
     if(SC_WEB_PRELOAD_RESOURCES)
         set(SC_WEB_RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/externalized")

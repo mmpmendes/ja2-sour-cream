@@ -11,7 +11,69 @@ let selected = false;
 let started = false;
 let aborted = false;
 let lastError = '';
-let volatileSession = false;
+let sessionStarted = false;
+let persistent = false;
+let pendingSave = false;
+let syncing = false;
+const saveStatus = document.querySelector('#save-status');
+const retry = document.querySelector('#save-retry');
+const autosave = document.querySelector('#autosave-minutes');
+const profileDir = '/ja2-profile';
+
+function profileLock() {
+    // Keep at most one writer per origin, for the lifetime of the tab.
+    return new Promise(resolve => {
+        if (!navigator.locks) return resolve(false);
+        navigator.locks.request('sour-cream-profile', {ifAvailable: true}, async lock => {
+            resolve(Boolean(lock));
+            if (lock) await new Promise(() => {});
+        }).catch(() => resolve(false));
+    });
+}
+
+async function restoreProfile() {
+    if (!await profileLock()) {
+        saveStatus.textContent = 'Browser save storage is unavailable or in use in another tab. This session is temporary.';
+        return;
+    }
+    const fs = Module.FS;
+    let mounted = false;
+    try {
+        fs.mkdirTree(profileDir);
+        fs.mount(fs.filesystems.IDBFS, {}, profileDir);
+        mounted = true;
+        await new Promise((resolve, reject) => fs.syncfs(true, err => err ? reject(err) : resolve()));
+        persistent = true;
+        saveStatus.textContent = 'Browser save storage is ready.';
+    } catch (error) {
+        if (mounted) fs.unmount(profileDir);
+        saveStatus.textContent = 'Could not open browser save storage. This session is temporary.';
+    }
+}
+
+function flushProfile() {
+    if (!persistent || syncing || !pendingSave) return;
+    syncing = true;
+    pendingSave = false;
+    retry.hidden = true;
+    saveStatus.textContent = 'Saving to this browser…';
+    const finish = error => {
+        syncing = false;
+        if (error) {
+            pendingSave = true;
+            saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
+            retry.hidden = false;
+        } else if (pendingSave) {
+            queueMicrotask(flushProfile);
+        } else {
+            saveStatus.textContent = 'Saved in this browser.';
+        }
+    };
+    try { Module.FS.syncfs(false, finish); }
+    catch (error) { finish(error); }
+}
+
+retry.addEventListener('click', flushProfile);
 
 function confirmLeaving(event) {
     event.preventDefault();
@@ -43,8 +105,7 @@ window.Module = {
         if (message.includes('[ERROR]')) lastError = message.slice(0, 360);
         console.warn(message);
     },
-    onRuntimeInitialized() {
-        ready = true;
+    async onRuntimeInitialized() {
         if (!Module.FS.analyzePath('/ja2-runtime/externalized').exists) {
             showFailure('The engine build is missing its externalized resources. Use the local preview build.');
             return;
@@ -53,8 +114,23 @@ window.Module = {
             showFailure('This browser does not support selecting a directory. Try Chromium on a desktop.');
             return;
         }
+        await restoreProfile();
+        ready = true;
+        if (aborted) return;
         choose.disabled = false;
         say('Choose the installed game directory or its Data folder.');
+    },
+    webAutosaveMinutes: 0,
+    onSaveWritten() {
+        if (!persistent) {
+            saveStatus.textContent = 'Saved for this tab only. Closing or reloading it will lose this save.';
+            return;
+        }
+        pendingSave = true;
+        queueMicrotask(flushProfile);
+    },
+    onAutosaveFailed() {
+        saveStatus.textContent = 'Autosave failed. Try saving manually.';
     },
     onAbort() { showFailure(lastError || 'The engine stopped. Reload this page to try again.'); },
 };
@@ -87,6 +163,8 @@ play.addEventListener('click', () => {
     started = true;
     choose.disabled = true;
     play.disabled = true;
+    Module.webAutosaveMinutes = persistent ? Number(autosave.value) : 0;
+    autosave.disabled = true;
     canvas.hidden = false;
     canvas.focus();
     reload.hidden = false;
@@ -98,16 +176,22 @@ play.addEventListener('click', () => {
         if (result !== 0) {
             showFailure(lastError || 'The engine could not start. Reload and verify the original game data.');
         } else {
-            volatileSession = true;
+            sessionStarted = true;
             window.addEventListener('beforeunload', confirmLeaving);
-            say('Engine started. Closing or reloading this tab discards this session and its saves.');
+            say(persistent ? 'Engine started. Progress since the last browser save can be lost when leaving.'
+                : 'Engine started. Closing or reloading this tab discards this session and its saves.');
         }
     } catch (error) {
         if (!aborted) showFailure(lastError || 'Could not start the engine. Check that you selected a complete JA2 Data folder, then reload.');
     }
 });
 reload.addEventListener('click', () => {
-    if (volatileSession && !window.confirm('Start over? This will discard this session and its saves.')) return;
+    if (sessionStarted) {
+        const warning = persistent && !pendingSave && !syncing
+            ? 'Restart? Progress since the last browser save will be lost.'
+            : 'Restart? Progress not stored in this browser will be lost.';
+        if (!window.confirm(warning)) return;
+    }
     // The launcher already asked; don't show the browser prompt a second time.
     window.removeEventListener('beforeunload', confirmLeaving);
     location.reload();

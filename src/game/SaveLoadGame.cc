@@ -1,3 +1,11 @@
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+
+EM_JS(void, NotifyBrowserSaveWritten, (), {
+    if (typeof Module["onSaveWritten"] === "function") Module["onSaveWritten"]();
+});
+#endif
+
 #include "AI.h"
 #include "Ambient_Control.h"
 #include "Animated_ProgressBar.h"
@@ -519,12 +527,16 @@ BOOLEAN SaveGame(const ST::string& saveName, const ST::string& gameDesc)
 	}
 
 	SaveGameSettings();
-
-	// Display a screen message that the save was succesful (unless we are in Dead is Dead Mode to prevent message spamming)
+#ifdef __EMSCRIPTEN__
+	// The launcher reports persistence only after the browser storage callback.
+	NotifyBrowserSaveWritten();
+#else
+	// Display a screen message that the save was successful (unless we are in Dead is Dead Mode to prevent message spamming)
 	if (!IsAutoSaveName(saveName) && gGameOptions.ubGameSaveMode != DIF_DEAD_IS_DEAD)
 	{
 		ScreenMsg(FONT_MCOLOR_WHITE, MSG_INTERFACE, pMessageStrings[MSG_SAVESUCCESS]);
 	}
+#endif
 
 	// Restore the music mode
 	SetMusicMode(gubMusicMode);

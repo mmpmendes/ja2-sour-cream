@@ -10,15 +10,24 @@
 <body>
   <main>
     <h1>Sour Cream</h1>
-    <p>Local browser preview. Start with desktop Chromium. Saves do not persist after reload.</p>
+    <p>Local browser preview. Saves are stored on this browser and site, not uploaded.</p>
     <p>Only files inside the selected game’s <code>Data</code> folder are read. They are never uploaded.</p>
     <section aria-label="Game controls">
       <label for="game-directory">Choose game data</label>
       <input id="game-directory" type="file" webkitdirectory disabled>
+      <label for="autosave-minutes">Autosave on the strategic map</label>
+      <select id="autosave-minutes">
+        <option value="0">Off</option>
+        <option value="1">Every minute</option>
+        <option value="5" selected>Every 5 minutes</option>
+        <option value="10">Every 10 minutes</option>
+      </select>
       <button id="play" type="button" disabled>Play</button>
       <button id="reload" type="button" hidden>Start over</button>
     </section>
     <p id="status" role="status">Loading engine…</p>
+    <p id="save-status" role="status"></p>
+    <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
     <canvas id="canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
   </main>
 </body>

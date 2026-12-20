@@ -19,6 +19,14 @@ std::vector<int> input;
 int clocks = 0;
 int ticks = 0;
 int audioTicks = 0;
+int autosaveTicks = 0;
+bool webGameCycles = true;
+double webAutosaveIntervalMs = 0;
+double webAutosaveElapsedMs = 0;
+double webAutosaveLastFrame = 0;
+int WebAutosaveMinutes() { return 5; }
+void BrowserAutoSave() { ++autosaveTicks; }
+
 void SoundServiceBrowserBuffers() { ++audioTicks; }
 
 void UpdateJA2Clock()
@@ -61,7 +69,7 @@ void deinitGameAndExit()
 {
     assert(input.size() == 131 && queue.size() == 1 && ticks == 2);
     emscripten_async_call([](void*) {
-        assert(clocks == 4 && ticks == 2 && audioTicks == 3);
+        assert(clocks == 4 && ticks == 2 && audioTicks == 3 && autosaveTicks == 3);
         std::puts("SC11_FRAME_OK: FIFO, cap, focus, audio while paused, quit, returned to page");
     }, nullptr, 100);
 }
@@ -88,8 +96,7 @@ def main() -> None:
     parser.add_argument("--compiler", default="em++")
     args = parser.parse_args()
     source = (Path(__file__).resolve().parents[2] / "src/sgp/SGP.cc").read_text()
-    marker = "#ifdef __EMSCRIPTEN__\nstatic bool webGameCycles"
-    start = source.index(marker) + len("#ifdef __EMSCRIPTEN__\n")
+    start = source.index("static void BrowserFrame()")
     browser_code = source[start:source.index("\n#else", start)]
     args.out.mkdir(parents=True, exist_ok=True)
     cpp = args.out / "frame-check.cc"
