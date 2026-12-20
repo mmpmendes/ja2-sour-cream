@@ -28,6 +28,12 @@
     <p id="status" role="status">Loading engine…</p>
     <p id="save-status" role="status"></p>
     <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
+    <section aria-label="Portable save backups">
+      <button id="backup-export" type="button" disabled>Export saves</button>
+      <label for="backup-import">Import a save backup before Play</label>
+      <input id="backup-import" type="file" accept=".scsaves" disabled>
+    </section>
+    <p id="backup-status" role="status"></p>
     <canvas id="canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
   </main>
 </body>

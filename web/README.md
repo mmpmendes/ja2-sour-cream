@@ -89,10 +89,18 @@ Choose one or ten minutes, or Off, before Play. Autosaves rotate the existing
 `Auto01` and `Auto02` slots and never replace a manual save. The timer skips
 combat, Dead Is Dead, pre-battle, transitions and hidden tabs. Closing a tab
 may not emit a browser warning on mobile. Browser saves are scoped to this site
-in this browser profile; clearing its data can delete them. Export and import
-for portable backup are separate work.
+in this browser profile; clearing its data can delete them.
+
+Use **Export saves** to download a local `.scsaves` file. It includes game
+saves only, not the original Data or browser settings. On the destination
+site or browser profile, use **Import a save backup before Play**, then open
+**Load Game**. Import requires browser storage and rejects a corrupt backup
+or any filename collision without replacing existing saves. Use a clean
+profile if a name already exists. The limit is 128 saves, 8 MiB each and
+32 MiB total. Backups and game data are not uploaded.
 
 ```bash
+node --test web/tests/backup.test.mjs
 python3 web/tests/check-autosave-timer.py
 NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/periodic-autosave-smoke.cjs http://127.0.0.1:8752/
 ```
@@ -100,3 +108,9 @@ NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/periodic-autosave-smo
 The browser smoke needs `JA2_ORIGINAL_GAME_DIR` pointing to locally owned
 Data, a loopback preview, Playwright and about three minutes. It uses a
 disposable browser profile with no transfers outside the local preview.
+
+**Verified locally in Chromium 159:** a portable backup with one manual save
+and two autosaves was restored in a fresh profile, survived a browser restart,
+and reopened A9 Omerta on Day 1 at 01:00 with the original $45,000 balance.
+Corrupt backups and collisions failed without replacement; a simulated storage
+failure rolled back the import before a successful retry.

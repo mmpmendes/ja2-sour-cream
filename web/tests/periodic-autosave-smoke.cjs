@@ -9,7 +9,9 @@ const {chromium} = require('playwright');
     assert.ok(data, 'Set JA2_ORIGINAL_GAME_DIR to the local original Data directory');
     const url = new URL(process.argv[2] || 'http://127.0.0.1:8752/');
     assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), 'Use a loopback preview');
-    const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'ja2-web-profile-'));
+    const sourceProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'ja2-web-profile-'));
+    let userData = sourceProfile;
+    let cleanProfile;
     const blocked = [];
     const errors = [];
     let context;
@@ -106,11 +108,60 @@ const {chromium} = require('playwright');
         await tap(330,64); await tap(215,452);
         await page.waitForTimeout(2000);
         await shot('loaded');
+
+        const exported = page.waitForEvent('download');
+        await page.locator('#backup-export').click();
+        const download = await exported;
+        assert.match(download.suggestedFilename(), /^sour-cream-.*\.scsaves$/);
+        const backupPath = path.join(sourceProfile, download.suggestedFilename());
+        await download.saveAs(backupPath);
+        const originals = await page.evaluate(names => names.map(name =>
+            Array.from(Module.FS.readFile('/ja2-profile/SavedGames/' + name))), files);
+        await context.close();
+        context = undefined;
+        cleanProfile = await fs.mkdtemp(path.join(os.tmpdir(), 'ja2-web-restored-'));
+        userData = cleanProfile;
+        await open();
+        const restore = page.locator('#backup-import');
+        const damaged = await fs.readFile(backupPath);
+        damaged[damaged.length - 1] ^= 1;
+        await restore.setInputFiles({name: 'damaged.scsaves', mimeType: 'application/octet-stream', buffer: damaged});
+        await page.waitForFunction(() => document.querySelector('#backup-status').textContent.includes('integrity check'));
+        assert.equal(await page.evaluate(() => Module.FS.analyzePath('/ja2-profile/SavedGames').exists), false);
+        await page.evaluate(() => {
+            const {FS} = Module;
+            const sync = FS.syncfs;
+            FS.syncfs = function(populate, callback) {
+                FS.syncfs = sync;
+                queueMicrotask(() => callback(new Error('Synthetic backup storage failure')));
+            };
+        });
+        await restore.setInputFiles(backupPath);
+        await page.waitForFunction(() => document.querySelector('#backup-status').textContent.includes('Synthetic backup storage failure'));
+        assert.deepEqual(await page.evaluate(profileFiles), []);
+        await restore.setInputFiles(backupPath);
+        await page.waitForFunction(() => document.querySelector('#backup-status').textContent.startsWith('Imported 3'));
+        await restore.setInputFiles(backupPath);
+        await page.waitForFunction(() => document.querySelector('#backup-status').textContent.includes('Nothing was replaced'));
+        await context.close();
+        context = undefined;
+        await open();
+        assert.deepEqual((await page.evaluate(profileFiles)).sort(), files);
+        assert.deepEqual(await page.evaluate(names => names.map(name =>
+            Array.from(Module.FS.readFile('/ja2-profile/SavedGames/' + name))), files), originals);
+        await start();
+        assert.equal(await page.locator('#backup-import').isDisabled(), true);
+        await tap(320,326);
+        await tap(330,64); await tap(215,452);
+        await page.waitForTimeout(2000);
+        await shot('portable-loaded');
         assert.deepEqual(blocked, []);
         assert.deepEqual(errors, []);
         console.log('SC11_AUTOSAVE_OK: two automatic slots, unchanged manual save, failed sync recovery, real restart');
+        console.log('SC11_BACKUP_OK: download, corruption rejected, write rollback, collisions rejected, clean profile restore and game load');
     } finally {
         if (context) await context.close();
-        await fs.rm(userData, {recursive:true,force:true});
+        if (cleanProfile) await fs.rm(cleanProfile, {recursive:true,force:true});
+        await fs.rm(sourceProfile, {recursive:true,force:true});
     }
 })().catch(err => { console.error(err); process.exitCode = 1; });
