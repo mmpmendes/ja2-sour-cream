@@ -6,3 +6,5 @@ button, input { font: inherit; max-width: 100%; }
 button { min-height: 2.75rem; }
 canvas { display: block; max-width: 100%; height: auto; background: #000; touch-action: none; }
 [hidden] { display: none; }
+#movie-dialog { max-width: min(94vw, 58rem); max-height: 92vh; }
+#movie-player { display: block; max-width: 100%; max-height: 70vh; margin: auto; }

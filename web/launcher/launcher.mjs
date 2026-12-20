@@ -180,7 +180,61 @@ function showFailure(message) {
     say(message);
 }
 
+const movieInput = document.querySelector('#movie-files');
+const movieDialog = document.querySelector('#movie-dialog');
+const movieVideo = document.querySelector('#movie-player');
+const movieStatus = document.querySelector('#movie-state');
+let movieURL = null;
+
+function stopMovie() {
+    if (!movieURL) return;
+    const url = movieURL;
+    movieURL = null;
+    movieVideo.pause();
+    movieVideo.removeAttribute('src');
+    movieVideo.load();
+    URL.revokeObjectURL(url);
+    movieDialog.close();
+    canvas.focus();
+}
+movieVideo.addEventListener('ended', () => { if (movieVideo.ended) stopMovie(); });
+movieVideo.addEventListener('error', () => { if (movieVideo.error) stopMovie(); });
+movieDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    stopMovie();
+});
+document.querySelector('#movie-skip').addEventListener('click', stopMovie);
+window.addEventListener('pagehide', stopMovie);
+
+const webMovie = {
+    start(filename) {
+        stopMovie();
+        const leaf = filename.replaceAll(String.fromCharCode(92), '/').split('/').pop().toLowerCase();
+        if (!/^[a-z0-9_]+[.]smk$/.test(leaf)) return false;
+        const name = leaf.slice(0, -4) + '.webm';
+        const files = Array.from(movieInput.files).filter(file => file.name.toLowerCase() === name);
+        if (files.length !== 1 || files[0].size === 0 || files[0].size > 32 * 1024 * 1024) return false;
+        movieURL = URL.createObjectURL(files[0]);
+        const playing = movieURL;
+        movieVideo.src = playing;
+        movieStatus.textContent = '';
+        movieDialog.showModal();
+        movieVideo.play().catch(error => {
+            if (movieURL !== playing) return;
+            if (error.name === 'NotAllowedError') {
+                movieStatus.textContent = 'Press Play or Skip cutscene to continue.';
+            } else {
+                stopMovie();
+            }
+        });
+        return true;
+    },
+    active() { return movieURL !== null; },
+    stop: stopMovie,
+};
+
 window.Module = {
+    webMovie,
     canvas,
     noInitialRun: true,
     print: message => {

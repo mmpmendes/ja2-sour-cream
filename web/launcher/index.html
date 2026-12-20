@@ -25,6 +25,9 @@
       <button id="play" type="button" disabled>Play</button>
       <button id="reload" type="button" hidden>Start over</button>
     </section>
+    <p><label>Optional local WebM cutscenes <input id="movie-files" type="file" accept=".webm,video/webm" multiple></label></p>
+    <dialog id="movie-dialog" aria-label="Game cutscene"><video id="movie-player" controls playsinline></video>
+      <p id="movie-state" role="status"></p><button id="movie-skip" type="button">Skip cutscene</button></dialog>
     <p id="status" role="status">Loading engine…</p>
     <p id="save-status" role="status"></p>
     <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
