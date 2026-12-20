@@ -75,7 +75,10 @@ pub fn find_stracciatella_home() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    #[cfg(all(not(windows), not(any(target_os = "android", target_os = "emscripten"))))]
+    #[cfg(all(
+        not(windows),
+        not(any(target_os = "android", target_os = "emscripten"))
+    ))]
     fn find_stracciatella_home_should_find_the_correct_stracciatella_home_path_on_unixlike() {
         use std::path::Path;
 
