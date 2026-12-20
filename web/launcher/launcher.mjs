@@ -1,3 +1,4 @@
+import {makeBackup, readBackup, saveKey} from './backup.mjs';
 import {clearFolder, gameRoot, importFolder, planFolder} from './import.mjs';
 
 const choose = document.querySelector('#game-directory');
@@ -19,6 +20,91 @@ const saveStatus = document.querySelector('#save-status');
 const retry = document.querySelector('#save-retry');
 const autosave = document.querySelector('#autosave-minutes');
 const profileDir = '/ja2-profile';
+const saveDir = profileDir + '/SavedGames';
+const exportSaves = document.querySelector('#backup-export');
+const importSaves = document.querySelector('#backup-import');
+const backupStatus = document.querySelector('#backup-status');
+let backupBusy = false;
+
+function updateControls() {
+    exportSaves.disabled = !ready || backupBusy;
+    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy;
+    play.disabled = !selected || started || aborted || backupBusy;
+}
+
+function savedFiles(fs) {
+    return fs.analyzePath(saveDir).exists
+        ? fs.readdir(saveDir).filter(name => /\.sav$/i.test(name)) : [];
+}
+
+exportSaves.addEventListener('click', async () => {
+    if (!ready || backupBusy) return;
+    backupBusy = true;
+    updateControls();
+    try {
+        const fs = Module.FS;
+        let size = 0;
+        const saves = savedFiles(fs).sort().map(name => {
+            const path = saveDir + '/' + name;
+            const stat = fs.lstat(path);
+            size += stat.size;
+            if (!fs.isFile(stat.mode) || stat.size > 8 * 1024 * 1024 || size > 32 * 1024 * 1024) {
+                throw new Error('The saves contain an unsupported file or exceed the backup size limit.');
+            }
+            return {name, bytes: fs.readFile(path)};
+        });
+        const backup = await makeBackup(saves);
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(backup);
+        link.download = 'sour-cream-' + new Date().toISOString().slice(0, 10) + '.scsaves';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        backupStatus.textContent = 'Backup download started: ' + saves.length + ' save(s). Keep the file somewhere safe.';
+    } catch (error) {
+        backupStatus.textContent = 'Could not export saves: ' + error.message;
+    } finally {
+        backupBusy = false;
+        updateControls();
+    }
+});
+
+importSaves.addEventListener('change', async () => {
+    const file = importSaves.files[0];
+    importSaves.value = '';
+    if (!file || !ready || !persistent || started || aborted || backupBusy) return;
+    backupBusy = true;
+    updateControls();
+    const fs = Module.FS;
+    const written = [];
+    try {
+        backupStatus.textContent = 'Checking the backup…';
+        const saves = await readBackup(file);
+        const existing = fs.analyzePath(saveDir).exists ? fs.readdir(saveDir) : [];
+        const names = new Set(existing.map(saveKey));
+        if (saves.some(save => names.has(saveKey(save.name)))) {
+            throw new Error('Existing saves have the same names. Nothing was replaced. Use a clean browser profile to restore this backup.');
+        }
+        fs.mkdirTree(saveDir);
+        for (const {name, bytes} of saves) {
+            const path = saveDir + '/' + name;
+            if (fs.analyzePath(path).exists) throw new Error('A save with that name already exists.');
+            written.push(path);
+            // Emscripten uses Linux flag values: O_WRONLY | O_CREAT | O_EXCL.
+            fs.writeFile(path, bytes, {flags: 1 | 64 | 128});
+        }
+        // Only possible before Play, so no game save or retry can race this write.
+        await new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
+        backupStatus.textContent = 'Imported ' + saves.length + ' save(s) into this browser. Use Load Game after Play.';
+    } catch (error) {
+        for (const path of written) if (fs.analyzePath(path).exists) fs.unlink(path);
+        backupStatus.textContent = 'Could not import saves: ' + error.message;
+    } finally {
+        backupBusy = false;
+        updateControls();
+    }
+});
 
 function profileLock() {
     // Keep at most one writer per origin, for the lifetime of the tab.
@@ -88,7 +174,7 @@ function say(message) { status.textContent = message; }
 function showFailure(message) {
     aborted = true;
     choose.disabled = true;
-    play.disabled = true;
+    updateControls();
     canvas.hidden = true;
     reload.hidden = false;
     say(message);
@@ -118,6 +204,7 @@ window.Module = {
         ready = true;
         if (aborted) return;
         choose.disabled = false;
+        updateControls();
         say('Choose the installed game directory or its Data folder.');
     },
     webAutosaveMinutes: 0,
@@ -147,7 +234,7 @@ choose.addEventListener('change', async () => {
             if (i === total || i % 16 === 0) say(`Reading local files: ${i} of ${total}`);
         });
         selected = true;
-        play.disabled = false;
+        updateControls();
         say(`Ready: ${plan.entries.length} files read locally. Select Play to start.`);
     } catch (error) {
         clearFolder(Module.FS);
@@ -159,10 +246,10 @@ choose.addEventListener('change', async () => {
 });
 
 play.addEventListener('click', () => {
-    if (!selected || started || aborted) return;
+    if (!selected || started || aborted || backupBusy) return;
     started = true;
     choose.disabled = true;
-    play.disabled = true;
+    updateControls();
     Module.webAutosaveMinutes = persistent ? Number(autosave.value) : 0;
     autosave.disabled = true;
     canvas.hidden = false;
