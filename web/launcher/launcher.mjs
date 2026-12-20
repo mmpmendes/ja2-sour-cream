@@ -11,6 +11,12 @@ let selected = false;
 let started = false;
 let aborted = false;
 let lastError = '';
+let volatileSession = false;
+
+function confirmLeaving(event) {
+    event.preventDefault();
+    event.returnValue = true;
+}
 
 // Keep the secondary button available to the game, not the browser menu.
 canvas.addEventListener('contextmenu', event => event.preventDefault());
@@ -92,14 +98,18 @@ play.addEventListener('click', () => {
         if (result !== 0) {
             showFailure(lastError || 'The engine could not start. Reload and verify the original game data.');
         } else {
-            say('Engine started. This prototype does not keep saves after reload.');
+            volatileSession = true;
+            window.addEventListener('beforeunload', confirmLeaving);
+            say('Engine started. Closing or reloading this tab discards this session and its saves.');
         }
     } catch (error) {
         if (!aborted) showFailure(lastError || 'Could not start the engine. Check that you selected a complete JA2 Data folder, then reload.');
     }
 });
 reload.addEventListener('click', () => {
-    if (started && !aborted && !window.confirm('Start over? This prototype does not keep saves after reload.')) return;
+    if (volatileSession && !window.confirm('Start over? This will discard this session and its saves.')) return;
+    // The launcher already asked; don't show the browser prompt a second time.
+    window.removeEventListener('beforeunload', confirmLeaving);
     location.reload();
 });
 
