@@ -197,6 +197,7 @@ static void BrowserFrame()
 		}
 		DispatchSdlEvent(event, webGameCycles);
 	}
+	SoundServiceBrowserBuffers();
 	if (webGameCycles)
 	{
 		FPS::GameLoopPtr();

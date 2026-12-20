@@ -158,8 +158,10 @@ if(EMSCRIPTEN)
     find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-static)
     set(JA2_SDL_TARGET SDL3::SDL3-static)
     set_target_properties(${JA2_BINARY} PROPERTIES SUFFIX ".html")
+    # The game uses C++ exceptions for expected failures, e.g. creating the first profile.
+    target_compile_options(${JA2_BINARY} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fexceptions>")
     target_link_options(${JA2_BINARY} PRIVATE
-        "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608"
+        "-fexceptions" "-sALLOW_MEMORY_GROWTH=1" "-sSTACK_SIZE=8388608"
         "-sEXPORTED_RUNTIME_METHODS=FS,callMain")
     if(SC_WEB_PRELOAD_RESOURCES)
         set(SC_WEB_RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/assets/externalized")

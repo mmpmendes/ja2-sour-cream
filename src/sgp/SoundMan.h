@@ -50,6 +50,9 @@ UINT32 SoundPlayRandom(const char* pFilename, UINT32 time_min, UINT32 time_max, 
  * If you are using the end of sample callbacks, you must call this function
  * periodically to check the sample's status. */
 void SoundServiceStreams(void);
+#ifdef __EMSCRIPTEN__
+void SoundServiceBrowserBuffers();
+#endif
 
 /* This function should be polled by the application if random samples are
  * used. The time marks on each are checked and if it is time to spawn a new

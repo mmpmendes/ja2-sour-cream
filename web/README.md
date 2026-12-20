@@ -62,4 +62,14 @@ NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/frame-smoke.cjs http:
 
 **Verified in Chromium 145:** the full WASM build (8,719,109 B) and the resource pack (1,690,618 B) loaded. Six import-unit cases passed. The launcher smoke rejected a wrong directory, copied a synthetic Data folder byte-for-byte, skipped a sibling file, and observed no upload. The real engine refused the intentionally malformed synthetic archive. The real browser-frame callbacks with fixture events verified FIFO order, a 128-event per-frame limit, pause/resume, shutdown and returning control to the page. The native SGP startup translation unit passed a host C++ syntax check, not an Android build.
 
-**Next evidence needed:** open the real GOG Data folder locally and reach the main menu. Record the first failure if any and check initial asset load time, memory and audio. Only after getting to the menu proceed to campaign and save persistence (SC-11.3).
+## First real-data startup and audio
+
+The default Emscripten build now catches C++ exceptions, including the expected missing `Ja2.set` on first run. The single-threaded SDL browser build refills its audio channels once per animation frame when requested instead of spawning the native private buffer worker. The native worker is unchanged.
+
+With the preview served locally, set `JA2_ORIGINAL_GAME_DIR` to the original local **Data** directory:
+
+```bash
+NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/real-audio-smoke.cjs http://127.0.0.1:8752/
+```
+
+**Verified locally in Chromium 159:** the original GOG data opened the main menu and produced continuous non-silent Web Audio callbacks past the initial ring buffer. The optional smoke test counts buffers without retaining audio, blocks non-loopback requests and does not modify the original files. The browser-frame harness also verifies that the refill still runs during a paused frame, but not after quitting. The full WASM is 10,140,348 bytes, below the Pages per-file limit. Browser suspension/resume, speech, campaign and save persistence are not yet verified.
