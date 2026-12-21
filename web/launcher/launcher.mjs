@@ -169,6 +169,24 @@ function confirmLeaving(event) {
 // Keep the secondary button available to the game, not the browser menu.
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 
+// With a short landscape viewport the game fits, but Chrome can leave it on
+// the old scroll position after rotation. Follow the active game, not a user
+// interacting with the backup/import controls above it.
+const landscape = window.matchMedia('(orientation: landscape)');
+let frameGame = 0;
+function frameActiveGame() {
+    cancelAnimationFrame(frameGame);
+    frameGame = requestAnimationFrame(() => {
+        frameGame = requestAnimationFrame(() => {
+            if (!canvas.hidden && document.activeElement === canvas && !movieDialog.open) {
+                canvas.scrollIntoView({block: 'center', inline: 'nearest'});
+            }
+        });
+    });
+}
+landscape.addEventListener('change', frameActiveGame);
+
+
 function say(message) { status.textContent = message; }
 
 function showFailure(message) {
@@ -307,7 +325,8 @@ play.addEventListener('click', () => {
     Module.webAutosaveMinutes = persistent ? Number(autosave.value) : 0;
     autosave.disabled = true;
     canvas.hidden = false;
-    canvas.focus();
+    canvas.focus({preventScroll: true});
+    frameActiveGame();
     reload.hidden = false;
     say('Starting the engine…');
     try {

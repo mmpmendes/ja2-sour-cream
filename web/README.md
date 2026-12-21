@@ -114,3 +114,16 @@ and two autosaves was restored in a fresh profile, survived a browser restart,
 and reopened A9 Omerta on Day 1 at 01:00 with the original $45,000 balance.
 Corrupt backups and collisions failed without replacement; a simulated storage
 failure rolled back the import before a successful retry.
+
+## Chrome Android: native folder picker and landscape (SC-11.4)
+
+Chrome Android can return a folder's local Android document IDs in the directory input, rather than plain relative paths. The importer accepts those IDs only for descendants of the selected local-storage tree. It keeps reading just `Data` and does not send game files anywhere. Chrome's confirmation may call this “Upload”; that is the browser's stock confirmation, not a feature of this local preview.
+
+On a short landscape touch viewport the canvas is constrained by height, and rotation recentres the focused game without grabbing focus from the launcher controls. On the Android 17 emulator in Chrome 145, the native picker imported 178 original test files locally and opened the main menu. After portrait → landscape, the full canvas was visible in a 914 × 307 CSS-pixel viewport. These measurements do not certify the physical Pixel or touch ergonomics.
+
+```bash
+node --test web/tests/import.test.mjs web/tests/backup.test.mjs
+NODE_PATH=/path/to/node_modules node web/tests/touch-landscape-layout.cjs http://127.0.0.1:8769/
+```
+
+The layout test requires a loopback preview built from this revision; set `CHROMIUM_EXECUTABLE` if using a system Chrome. This work does not change the distribution decision or publish anything.
