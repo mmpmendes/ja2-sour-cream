@@ -60,6 +60,18 @@
                         android:text="@string/select_directory_button_label" />
                 </LinearLayout>
 
+                <TextView
+                    android:id="@+id/gameImportStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone" />
+                <Button
+                    android:id="@+id/cancelGameImport"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@android:string/cancel"
+                    android:visibility="gone" />
+
             </LinearLayout>
 
             <LinearLayout
@@ -133,9 +145,26 @@
                         android:layout_width="200dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/select_directory_button_label" />
+                        android:text="@string/scoped_save_import" />
                 </LinearLayout>
 
+                <Button
+                    android:id="@+id/exportSaveButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/scoped_save_export" />
+                <TextView
+                    android:id="@+id/saveFileStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite"
+                    android:visibility="gone" />
+                <TextView
+                    android:id="@+id/legacySaveNotice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/scoped_save_legacy"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

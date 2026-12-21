@@ -10,17 +10,11 @@
     <string name="storage_permission_denied_message">To choose this directory, allow storage access for JA2 Stracciatella in Android app settings.</string>
     <string name="open_app_settings">Open settings</string>
     <string name="game_dir_title_text">Original Jagged Alliance 2 Game Directory</string>
-    <string name="game_dir_info_text">
-        Jagged Alliance 2 Stracciatella to run needs a copy the original game files.
-        Copy them to your Android device and select the directory here.
-        This directory should contain e.g. the .exe files and a Data directory.
-    </string>
+    <string name="game_dir_info_text">Choose the original Jagged Alliance 2 folder that contains Data. The game copies Data into its own storage; it does not change the original files.</string>
     <string name="game_dir_empty_text">No directory chosen yet</string>
-    <string name="save_game_dir_title_text">Save Game Directory</string>
-    <string name="save_game_dir_info_text">
-        Change the save game directory. This allows e.g. synchronizing your saves with the cloud.
-    </string>
-    <string name="save_game_dir_empty_text">Use default directory</string>
+    <string name="save_game_dir_title_text">Save games</string>
+    <string name="save_game_dir_info_text">The game keeps saves in private storage. Use the Android file picker to import or export a .sav file.</string>
+    <string name="save_game_dir_empty_text">Private saves</string>
     <string name="game_version_title_text">Original Jagged Alliance 2 Game Version</string>
     <string name="game_version_info_text">
         Select the game version of you original Jagged Alliance 2 game files.
@@ -45,4 +39,21 @@
     <string name="common_mistakes_no_data_dir_found_description">The Data directory was not found within game directory. This means the chosen directory does not contain a Jagged Alliance 2 installation.</string>
     <string name="common_mistakes_one_dot_thirteen_detected_title">Modified game directory detected</string>
     <string name="common_mistakes_one_dot_thirteen_detected_description">We detected that the game directory contains the 1.13 patch. JA2 Stracciatella will not work properly with the modified files. Please use a clean installation of Jagged Alliance 2.</string>
+    <string name="game_data_ready">Original game imported</string>
+    <string name="import_game_choose_first">Choose and import the original game folder first.</string>
+    <string name="import_game_invalid">Choose the original game folder containing Data and Binarydata.slf, not the Data subfolder or a JA2 1.13 installation.</string>
+    <string name="import_game_limit">This folder is too large for game import.</string>
+    <string name="import_game_space">There is not enough free space for a private copy. The previous game data, if any, was kept.</string>
+    <string name="import_game_failed">The game files could not be copied. Check the selected folder and try again. The previous game data, if any, was kept.</string>
+    <string name="import_game_settings_failed">The game settings could not be saved.</string>
+    <string name="import_game_progress">Importing game data: %1$s copied</string>
+    <string name="import_game_picker_unavailable">No Android file picker is available.</string>
+    <string name="scoped_save_import">Import save</string>
+    <string name="scoped_save_export">Export save</string>
+    <string name="scoped_save_none">There are no private saves to export yet.</string>
+    <string name="scoped_save_imported">Save copied into the game.</string>
+    <string name="scoped_save_exported">Save exported.</string>
+    <string name="scoped_save_failed">Could not transfer the save. Select a readable .sav file or a writable destination.</string>
+    <string name="scoped_save_already_exists">A save with this name already exists. Nothing was replaced.</string>
+    <string name="scoped_save_legacy">Saves in the old external folder were left untouched. Import the .sav files you want to use.</string>
 </resources>
