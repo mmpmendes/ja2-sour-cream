@@ -78,10 +78,12 @@ O resultado da segunda linha deve incluir `Data`. `/sdcard/Download/JA2` é um e
 
 No ecrã **Data** do launcher:
 
-1. Em **Original Jagged Alliance 2 Game Directory**, tocar em **Choose** e selecionar `/storage/emulated/0/Download/JA2` (equivalente habitual de `/sdcard/Download/JA2`). Autorizar o acesso a ficheiros quando o Android pedir.
-2. Em **Original Jagged Alliance 2 Game Version**, escolher a edição/localização correspondente aos ficheiros copiados.
-3. Deixar **Save Game Directory** no valor padrão, salvo se estiver a testar explicitamente outra pasta. Na página **Settings**, começar com a resolução detetada automaticamente e um modo de escala legível.
-4. Tocar no botão de iniciar jogo. Confirmar que aparece o menu principal, sem mensagem sobre `Data` em falta ou recursos inválidos.
+1. Em **Original Jagged Alliance 2 Game Directory**, toca em **Choose** e, no seletor do Android, escolhe a pasta da instalação que contém `Data/`. Não escolhas a própria pasta `Data/` nem a raiz de Downloads. A app pede acesso apenas à pasta escolhida; não pede acesso geral a multimédia.
+2. Aguarda a cópia privada de `Data/` (precisa de espaço adicional, aproximadamente o tamanho dessa pasta). A origem não é alterada. O jogo usa a cópia depois de reabrir, sem precisar de conservar a permissão à pasta original. Uma tentativa cancelada ou incompleta não substitui a cópia anterior.
+3. Escolhe a edição/localização correspondente. Em **Save games**, podes importar ou exportar ficheiros `.sav` pelo seletor nativo. A importação não sobrescreve um save com o mesmo nome. Os saves privados existentes ficam no mesmo local; os saves anteriormente guardados numa pasta externa não são movidos nem apagados e podem ser importados individualmente.
+4. Toca em iniciar e confirma que aparece o menu sem erro de recursos.
+
+Os passos de validação física do APK anterior estão no [registo Pixel 8](ANDROID_PIXEL_8_QA.md). Esta alteração à escolha da pasta precisa de nova validação com uma instalação limpa.
 
 ## 5. Fazer os testes no dispositivo
 

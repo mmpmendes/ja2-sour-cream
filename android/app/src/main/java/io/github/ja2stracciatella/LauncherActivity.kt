@@ -1,13 +1,10 @@
 package io.github.ja2stracciatella
 
-import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.tabs.TabLayoutMediator
 import io.github.ja2stracciatella.databinding.ActivityLauncherBinding
@@ -24,7 +21,6 @@ class LauncherActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLauncherBinding
 
     private val activityLogTag = "LauncherActivity"
-    private val requestPermissionsCode = 1000
     private val jsonFormat = Json {
         prettyPrint = true
     }
@@ -39,6 +35,9 @@ class LauncherActivity : AppCompatActivity() {
         val view = binding.root
 
         loadJA2Json()
+        if (configurationModel.importBusy.value != true) {
+            configurationModel.setVanillaGameDir(GameDataSelection(this).active()?.absolutePath)
+        }
 
         setContentView(view)
         val sectionsPagerAdapter = SectionsPagerAdapter(this)
@@ -49,6 +48,12 @@ class LauncherActivity : AppCompatActivity() {
                 applicationContext.resources.getString(SectionsPagerAdapter.getTabTitle(position))
         }.attach()
 
+        fun refreshPlayButton() {
+            binding.fab.isEnabled = configurationModel.importBusy.value != true &&
+                configurationModel.saveBusy.value != true
+        }
+        configurationModel.importBusy.observe(this) { refreshPlayButton() }
+        configurationModel.saveBusy.observe(this) { refreshPlayButton() }
         binding.fab.setOnClickListener {
             startGame()
         }
@@ -67,43 +72,6 @@ class LauncherActivity : AppCompatActivity() {
             ).show()
             NativeExceptionContainer.resetException()
         }
-    }
-
-    private fun getPermissionsIfNecessaryForAction(action: () -> Unit) {
-        val permissions = arrayOf(
-            android.Manifest.permission.READ_EXTERNAL_STORAGE,
-            android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-        )
-        val hasAllPermissions = permissions.all {
-            ContextCompat.checkSelfPermission(
-                applicationContext,
-                android.Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-        if (hasAllPermissions) {
-            action()
-        } else {
-            requestPermissions(permissions, requestPermissionsCode)
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        if (requestCode == requestPermissionsCode) {
-            if (grantResults.all { r -> r == PackageManager.PERMISSION_GRANTED }) {
-                startGame()
-            } else {
-                Toast.makeText(
-                    this,
-                    "Cannot start the game without proper permissions",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     fun getRecommendedResolution(): Resolution {
@@ -129,22 +97,19 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     private fun startGame() {
+        if (configurationModel.importBusy.value == true || configurationModel.saveBusy.value == true) return
+        val selected = GameDataSelection(this).active()
+        if (selected == null) {
+            Toast.makeText(this, R.string.import_game_choose_first, Toast.LENGTH_LONG).show()
+            return
+        }
         try {
-            getPermissionsIfNecessaryForAction {
-                GameDir.checkGameDirectoryForCommonMistakes(
-                    this,
-                    configurationModel.vanillaGameDir.value
-                ) {
-                    saveJA2Json()
-                    NativeExceptionContainer.resetException()
-                    val intent = Intent(this@LauncherActivity, StracciatellaActivity::class.java)
-                    startActivity(intent)
-                }
-            }
-        } catch (e: IOException) {
-            val message = "Could not write ${ja2JsonPath}: ${e.message}"
-            Log.e(activityLogTag, message)
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            configurationModel.setVanillaGameDir(selected.absolutePath)
+            saveJA2Json()
+            NativeExceptionContainer.resetException()
+            startActivity(Intent(this, StracciatellaActivity::class.java))
+        } catch (_: IOException) {
+            Toast.makeText(this, R.string.import_game_settings_failed, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -158,8 +123,12 @@ class LauncherActivity : AppCompatActivity() {
             val text = File(ja2JsonPath).readText()
             val json: Ja2Json = jsonFormat.decodeFromString(text)
 
-            configurationModel.setVanillaGameDir(json.vanillaGameDir)
-            configurationModel.setSaveGameDir(json.saveGameDir)
+            val preferences = getSharedPreferences("original-game", MODE_PRIVATE)
+            if (json.saveGameDir != null) {
+                // Leave existing external saves alone. They can be brought in one at a time.
+                preferences.edit().putBoolean("legacy-saves", true).apply()
+            }
+            configurationModel.legacySaveNotice.value = preferences.getBoolean("legacy-saves", false)
 
             if (json.vanillaGameVersion != null) {
                 configurationModel.setVanillaGameVersion(json.vanillaGameVersion)
@@ -198,7 +167,7 @@ class LauncherActivity : AppCompatActivity() {
         val json = Ja2Json(
             configurationModel.vanillaGameDir.value,
             configurationModel.vanillaGameVersion.value,
-            configurationModel.saveGameDir.value,
+            null, // Use the native engine's private SavedGames directory.
             configurationModel.resolution.value,
             configurationModel.scalingQuality.value,
             configurationModel.debug.value
