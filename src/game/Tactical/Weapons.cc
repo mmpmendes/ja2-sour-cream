@@ -690,8 +690,7 @@ static void UseGun(SOLDIERTYPE * const pSoldier, GridNo const sTargetGridNo)
 		// above
 		if (IsOnOurTeam(*pSoldier) &&
 			pSoldier->target != NULL  &&
-			(!pSoldier->bDoBurst || pSoldier->bDoBurst == 2) &&
-			gTacticalStatus.uiFlags & INCOMBAT)
+			(!pSoldier->bDoBurst || pSoldier->bDoBurst == 2))
 		{
 			const SOLDIERTYPE* const tgt = pSoldier->target;
 			if (SoldierToSoldierBodyPartChanceToGetThrough(pSoldier, tgt, pSoldier->bAimShotLocation) > 0)
@@ -1255,6 +1254,11 @@ void UseHandToHand(SOLDIERTYPE* const pSoldier, INT16 const sTargetGridNo, BOOLE
 				FreeUpAttacker(pSoldier);
 			}
 		}
+	}
+	else
+	{
+		SLOGD("Freeing up attacker - no target in HTH attack");
+		FreeUpAttacker(pSoldier);
 	}
 
 	// possibly reduce monster smell (gunpowder smell)

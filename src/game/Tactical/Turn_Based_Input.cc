@@ -1161,7 +1161,7 @@ void GetPolledKeyboardInput(UIEventKind* puiNewEvent)
 		fDeleteDown = FALSE;
 	}
 
-	if (_KeyDown(SDLK_END))
+	if (_KeyDown(SDLK_END) && !_KeyDown(SHIFT))
 	{
 		DisplayGridNoVisibleToSoldierGrid( );
 
@@ -1178,8 +1178,14 @@ void GetPolledKeyboardInput(UIEventKind* puiNewEvent)
 
 void TacticalViewPortTouchCallbackTB(MOUSE_REGION* region, UINT32 reason) {
 	static SOLDIERTYPE* gLastDownUIFullTarget = NULL;
+	static bool fIgnoreNextFingerUp = false;
 
-	if (reason & MSYS_CALLBACK_REASON_TFINGER_DWN) {
+	if ((reason & MSYS_CALLBACK_REASON_TFINGER_DOUBLETAP) && HandleTouchQuickExchange()) {
+		// Double tap on a civilian next to the selected merc: exchange places
+		fIgnoreNextFingerUp = true;
+		gUIFingersDown = 0;
+		guiPendingOverrideEvent = A_CHANGE_TO_MOVE;
+	} else if (reason & MSYS_CALLBACK_REASON_TFINGER_DWN) {
 		gUIFingersDown += 1;
 		if (gUIFingersDown == 1) {
 			gLastDownUIFullTarget = gUIFullTarget;
@@ -1245,6 +1251,9 @@ void TacticalViewPortTouchCallbackTB(MOUSE_REGION* region, UINT32 reason) {
 		gUIFingersDown = 0;
 		gLastDownUIFullTarget = nullptr;
 
+		const bool consumedTap = fIgnoreNextFingerUp;
+		fIgnoreNextFingerUp = false;
+
 		if (gCurrentUIMode == PAN_MODE || guiPendingOverrideEvent == P_PANMODE) {
 			if (gCurrentUIMode == PAN_MODE) {
 				TogglePanMode();
@@ -1252,6 +1261,11 @@ void TacticalViewPortTouchCallbackTB(MOUSE_REGION* region, UINT32 reason) {
 				// The gesture ended before the UI could enter pan mode.
 				guiPendingOverrideEvent = A_CHANGE_TO_MOVE;
 			}
+			return;
+		}
+
+		// Quick exchange already handled this tap on press.
+		if (consumedTap) {
 			return;
 		}
 
@@ -1564,24 +1578,8 @@ static void HandleModNone(UINT32 const key, UIEventKind* const new_event)
 		case 'p': HandleStanceChangeFromUIKeys(ANIM_PRONE); break;
 
 		case 'r':
-		{
-			SOLDIERTYPE* const sel = GetSelectedMan();
-			if (sel && !MercInWater(sel) && !(sel->uiStatusFlags & SOLDIER_ROBOT))
-			{
-				// Change selected merc to run
-				if (sel->usUIMovementMode != WALKING && sel->usUIMovementMode != RUNNING)
-				{
-					UIHandleSoldierStanceChange(sel, ANIM_STAND);
-				}
-				else
-				{
-					sel->usUIMovementMode = RUNNING;
-					gfPlotNewMovement     = TRUE;
-				}
-				sel->fUIMovementFast = 1;
-			}
+			HandleRunFromUIKeys();
 			break;
-		}
 
 		case 's':
 			if (GetSelectedMan())
@@ -1650,11 +1648,14 @@ static void HandleModNone(UINT32 const key, UIEventKind* const new_event)
 
 		case SDLK_END:
 		{
-			SOLDIERTYPE* const sel = GetSelectedMan();
-			if (sel && CheckForMercContMove(sel))
+			if (!gamepolicy(isHotkeyEnabled(UI_Tactical, HKMOD_SHIFT, SDLK_END)))
 			{
-				ContinueMercMovement(sel);
-				ErasePath();
+				SOLDIERTYPE* const sel = GetSelectedMan();
+				if (sel && CheckForMercContMove(sel))
+				{
+					ContinueMercMovement(sel);
+					ErasePath();
+				}
 			}
 			break;
 		}
@@ -1738,6 +1739,19 @@ static void HandleModShift(UINT32 const key, UIEventKind* const new_event)
 				*new_event = M_ON_TERRAIN;
 			}
 			break;
+
+		case SDLK_END:
+		{
+			if (gamepolicy(isHotkeyEnabled(UI_Tactical, HKMOD_SHIFT, SDLK_END)))
+			{
+				SOLDIERTYPE* const sel = GetSelectedMan();
+				if (sel && CheckForMercContMove(sel))
+				{
+					ContinueMercMovement(sel);
+					ErasePath();
+				}
+			}
+		}
 
 	case 'j':
 		if (gamepolicy(isHotkeyEnabled(UI_Tactical, HKMOD_SHIFT, 'j')))
@@ -2593,6 +2607,10 @@ BOOLEAN HandleCheckForExitArrowsInput( BOOLEAN fAdjustConfirm )
 			{
 				const GridNo sMapPos = guiCurrentCursorGridNo;
 				if (sMapPos == NOWHERE) return FALSE;
+				// The cursor may have moved off the exit grid since the cursor type was
+				// determined, e.g. when confirming with a slightly different touch
+				// position. Without an exit grid there is no sector to go to.
+				if (!ExitGridAtGridNo(sMapPos)) return FALSE;
 
 				// Goto next sector
 				//SimulateMouseMovement( gusMouseXPos - 5, gusMouseYPos );
@@ -3280,6 +3298,47 @@ static void ToggleMapEdgepoints(void)
 		HideMapEdgepoints();
 	}
 	SetRenderFlags( RENDER_FLAG_FULL );
+}
+
+
+static void MakeMercRun(SOLDIERTYPE& s)
+{
+	if (MercInWater(&s) || (s.uiStatusFlags & SOLDIER_ROBOT)) return;
+
+	if (s.usUIMovementMode != WALKING && s.usUIMovementMode != RUNNING)
+	{
+		UIHandleSoldierStanceChange(&s, ANIM_STAND);
+	}
+	else
+	{
+		s.usUIMovementMode = RUNNING;
+		gfPlotNewMovement  = TRUE;
+	}
+	s.fUIMovementFast = 1;
+}
+
+
+void HandleRunFromUIKeys()
+{
+	// If we have multiple guys selected, make all of them run, like the stance
+	// changes in HandleStanceChangeFromUIKeys(). A multi selection move uses the
+	// stance of each merc, so only making the selected merc stand up and run
+	// would leave the others crouching or crawling.
+	if (gTacticalStatus.fAtLeastOneGuyOnMultiSelect)
+	{
+		FOR_EACH_IN_TEAM(s, OUR_TEAM)
+		{
+			if (s->bInSector && s->uiStatusFlags & SOLDIER_MULTI_SELECTED)
+			{
+				MakeMercRun(*s);
+			}
+		}
+	}
+	else
+	{
+		SOLDIERTYPE* const sel = GetSelectedMan();
+		if (sel != NULL) MakeMercRun(*sel);
+	}
 }
 
 
