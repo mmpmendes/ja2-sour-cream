@@ -8,6 +8,7 @@ on:
     types: [ opened, synchronize, reopened ]
 
 jobs:
+  # Sour Cream keeps macOS build and lint runners paused.
   ci-build:
     strategy:
       fail-fast: false
@@ -21,14 +22,6 @@ jobs:
         - name: Linux mingw64
           os: ubuntu-24.04
           target: linux-mingw64
-
-        - name: macOS intel
-          os: macos-15-intel
-          target: mac
-
-        - name: macOS arm64
-          os: macos-15
-          target: mac
 
         - name: Android
           os: ubuntu-22.04
@@ -170,12 +163,6 @@ jobs:
         cfg:
         - os: ubuntu-latest
           target: linux
-
-        - name: macOS intel
-          os: macos-15-intel
-
-        - name: macOS arm64
-          os: macos-15
 
         - os: windows-latest
           target: windows
