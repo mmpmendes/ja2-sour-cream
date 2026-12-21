@@ -197,10 +197,13 @@ print_sdl3_info()
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-magic_enum")
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-lua")
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-sol2")
-if(LOCAL_SMACKER_LIB)
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-smacker")
-else()
-    find_package(Smacker REQUIRED)
+if(NOT EMSCRIPTEN)
+    if(LOCAL_SMACKER_LIB)
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-smacker")
+    else()
+        find_package(Smacker REQUIRED)
+    endif()
+    set(JA2_SMACKER_TARGET smacker)
 endif()
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-stracciatella")
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-string_theory")
@@ -228,7 +231,7 @@ endif()
 target_link_libraries(${JA2_BINARY} PRIVATE
     ${JA2_SDL_TARGET}
     ${GTEST_LIBRARIES}
-    smacker
+    ${JA2_SMACKER_TARGET}
     ${STRACCIATELLA_LIBRARIES}
     string_theory-internal
     lua

@@ -1,0 +1,85 @@
+name: WebAssembly cutscenes
+
+on:
+  pull_request:
+    branches: [web-enhancement]
+  push:
+    branches: [web-enhancement]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-cutscenes-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == 'web-enhancement'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22.14.0'
+      - name: Install build tools and synthetic fixture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build ffmpeg
+          rustup toolchain install 1.94.0 --profile minimal --target wasm32-unknown-emscripten
+      - name: Build and verify the WASM engine
+        env:
+          RUSTUP_TOOLCHAIN: '1.94.0'
+          EMSDK_REV: 62a853cd3b3134398ce85cde8bb5cbb2ef0194cb # 4.0.10
+          SDL_REV: 147a8ee32dbf9ac02f3794964490687b6bbda1bc # 3.4.14
+        run: |
+          fetch_at() {
+            local remote="$1" rev="$2" dest="$3"
+            git init -q "$dest"
+            git -C "$dest" fetch --quiet --depth=1 "$remote" "$rev"
+            git -C "$dest" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$rev"
+          }
+          fetch_at https://github.com/emscripten-core/emsdk.git "$EMSDK_REV" "$RUNNER_TEMP/emsdk"
+          fetch_at https://github.com/libsdl-org/SDL.git "$SDL_REV" "$RUNNER_TEMP/SDL"
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.10
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.10
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash web/probe/build.sh "$RUNNER_TEMP/SDL" "$RUNNER_TEMP/sdl-probe"
+          build="$RUNNER_TEMP/ja2-web"
+          emcmake cmake -G Ninja -S . -B "$build" \
+            -DCMAKE_BUILD_TYPE=MinSizeRel -DSDL3_DIR="$RUNNER_TEMP/sdl-probe/sdl" \
+            -DBUILD_LAUNCHER=OFF -DWITH_UNITTESTS=OFF -DWITH_RUST_BINARIES=OFF \
+            -DSC_WEB_PRELOAD_RESOURCES=ON -DCARGO_BUILD_TARGET=wasm32-unknown-emscripten
+          ninja -C "$build" -t commands ja2 > "$RUNNER_TEMP/ja2-build-commands.txt"
+          if grep -Ei '([/[:space:]]libsmacker([/.[:space:]]|$)|-lsmacker|/Cinematics[.]cc)' "$RUNNER_TEMP/ja2-build-commands.txt"; then
+            echo 'Unexpected native Smacker dependency in the WASM build' >&2
+            exit 1
+          fi
+          grep -F 'CinematicsWeb.cc' "$RUNNER_TEMP/ja2-build-commands.txt"
+          cmake --build "$build" --target ja2 --parallel 3
+          git diff --exit-code -- rust/Cargo.lock
+          python3 web/stage-preview.py "$build" "$RUNNER_TEMP/web-preview"
+          test -s "$RUNNER_TEMP/web-preview/ja2.wasm"
+      - name: Test converter and launcher with synthetic inputs
+        run: |
+          python3 web/tests/test-local-cutscenes.py
+          node --test web/tests/backup.test.mjs web/tests/import.test.mjs
+          python3 web/tests/check-autosave-timer.py
+          npm install --prefix "$RUNNER_TEMP/web-test" --save-exact playwright@1.58.2 pngjs@7.0.0
+          "$RUNNER_TEMP/web-test/node_modules/.bin/playwright" install --with-deps chromium --only-shell
+          ffmpeg -hide_banner -loglevel error -nostdin \
+            -f lavfi -i 'testsrc2=size=128x96:rate=12' \
+            -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+            -t 2 -c:v libvpx-vp9 -c:a libopus "$RUNNER_TEMP/splashscreen.webm"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/web-preview" &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          url=http://127.0.0.1:8765/
+          curl -fsS --retry 5 --retry-connrefused --retry-max-time 15 -o /dev/null "${url}ja2.wasm"
+          export NODE_PATH="$RUNNER_TEMP/web-test/node_modules"
+          node web/tests/cutscenes-smoke.cjs "$url" "$RUNNER_TEMP/splashscreen.webm"
