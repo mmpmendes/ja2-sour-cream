@@ -144,7 +144,7 @@ test('remote file streams chunks and reports actual bytes before completion', as
         },
     });
     assert.ok(seen.some(e => e.stage === 'Downloading' && e.received === 2 && e.completed === 0));
-    assert.deepEqual(seen.at(-1), {stage:'Ready to play',received:4,total:4,completed:1,count:1});
+    assert.deepEqual(seen.at(-1), {stage:'Ready to play',received:4,total:4,completed:1,count:1,cached:0,downloaded:4});
     assert.equal(Buffer.from(fs.files.get(gameRoot+'/data/Binarydata.slf')).toString(),'test');
 });
 

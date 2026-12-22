@@ -1,8 +1,9 @@
-# Private Sour Cream self-host — Phase 1
+# Private Sour Cream self-host — Phases 1–2
 
 This Docker Compose prototype serves the compiled Web engine and a protected
-read-only data API. It does NOT include the original game files, a cloud save
-service or persistent game-asset cache yet. No store credentials are needed.
+read-only data API. The browser can keep verified assets in an origin-private
+cache. It does NOT include the original game files or a cloud save service.
+No store credentials are needed.
 
 ## Prepare
 
@@ -39,7 +40,7 @@ docker compose ps
 Open http://127.0.0.1:8085/ on the host only; use the configured local owner
 username and password. Select the server game data mode. The progress screen
 shows transfer and verification. Use Play to start; local-folder mode remains
-available. Saves remain in the browser in Phase 1; export .sav or .scsaves
+available. Saves remain in the browser in this version; export .sav or .scsaves
 before moving to a different browser or site address.
 
 For access from another machine, put the service behind your private HTTPS
@@ -51,5 +52,48 @@ enforces owner credentials. Do not expose a raw unencrypted HTTP port to the
 network. Avoid CDN/shared caches, and do not publicly distribute game data.
 HTTPS also enables browser storage and integrity APIs.
 
-Phase 1 intentionally re-transfers game bytes for a fresh session; Phase 2
-will add a versioned cache. Server saves and Android sync come later.
+## Browser game cache (Phase 2)
+
+- **Keep game data on this browser** is enabled by default for this private,
+  single-owner server. First load may transfer nearly 1 GiB. Subsequent loads
+  fetch the authenticated manifest, reuse verified blobs by SHA-256, and only
+  fetch missing or changed content. The panel separates cached and downloaded
+  bytes; a corrupt blob is replaced using a verified download.
+- Data is stored in the Origin Private File System (OPFS), under
+  `sourcream-game-cache-v1`, separate from the IDBFS save profile. Unchanged
+  files are reused across manifest revisions, obsolete hashes are removed,
+  and a canceled or failed load keeps earlier verified entries. The game still
+  needs RAM for its in-memory data tree; caching reduces network use, not RAM.
+- The browser estimates storage usage before cache writes and reserves at
+  least 128 MiB of estimated origin quota for saves. Persistent storage is
+  requested without blocking the game, but browser eviction and quota changes
+  can still happen. If storage is unavailable, full or busy in another tab,
+  missing files download directly to memory. HTTPS or loopback is required.
+- On a shared computer, uncheck **Keep game data on this browser** before
+  loading and use **Clear game cache (keep saves)** to remove existing blobs
+  before leaving. Unchecking alone does not delete prior cached files.
+  Use a separate/private browser profile: browser Basic authentication can
+  retain credentials until the browser is closed, and saves are independently
+  persisted unless the profile is temporary. Do not clear all site data unless
+  saved campaigns have been exported.
+- Cache use does not grant offline access: each load must obtain the current
+  manifest from the authenticated private server. Do not expose assets through
+  a shared CDN or distribute the original data. Server saves and Android sync
+  come later.
+
+## Verify
+
+`node --test web/tests/backup.test.mjs web/tests/import.test.mjs`
+
+With a staged Web build and Playwright installed, run
+`node web/tests/selfhost-progress-smoke.cjs /path/to/site` and
+`node web/tests/selfhost-cache-smoke.cjs /path/to/site`. The latter checks
+a browser restart, selective updates, hash corruption, authentication,
+opt-out, cache clear, failure and retry, low quota and unsupported storage,
+and persistence of an independent test save.
+
+For actual game testing on a private loopback deployment, run
+`web/tests/selfhost-real-smoke.cjs` as documented in its environment checks.
+It creates a temporary separate browser profile, starts a campaign, creates
+a test save, reopens the browser, and asserts zero game asset downloads
+on the second load. Original data is never written.

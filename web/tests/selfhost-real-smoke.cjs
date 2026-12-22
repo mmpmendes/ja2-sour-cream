@@ -20,23 +20,27 @@ const {chromium, request} = require('playwright');
             assert.equal(response.status(),401,endpoint + ' must require authentication');
         }
     } finally { await unauth.dispose(); }
-    const context = await chromium.launchPersistentContext(profile, {
-        executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
-        viewport:{width:1280,height:900},
-        httpCredentials:{username,password,origin:url.origin}
-    });
     const unexpected=[], errors=[], delivered=new Set();
-    try {
+    let context, page;
+    const open=async()=>{
+        context=await chromium.launchPersistentContext(profile, {
+            executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+            viewport:{width:1280,height:900},
+            httpCredentials:{username,password,origin:url.origin}
+        });
         await context.route(/^https?:/, route => {
             const r=route.request(), u=new URL(r.url());
             if (u.origin===url.origin && r.method()==='GET' && !r.postData()) return route.continue();
             unexpected.push(r.method()+' '+u.origin);return route.abort();
         });
-        const page=context.pages()[0];
+        page=context.pages()[0];
         page.on('pageerror', err=>errors.push(err.message));
         page.on('response', r=>{
             const u=new URL(r.url()); if (r.ok() && u.pathname.startsWith('/api/game/files/')) delivered.add(u.pathname);
         });
+    };
+    try {
+        await open();
         await page.goto(url.href);
         await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='Browser save storage is ready.');
         assert.equal(await page.locator('#server-data').isVisible(),true);
@@ -55,11 +59,14 @@ const {chromium, request} = require('playwright');
         await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:180000});
         const progress = await page.locator('#server-bar').evaluate(e=>({value:e.value,max:e.max}));
         assert.deepEqual(progress,{value:manifest.totalBytes,max:manifest.totalBytes});
-        assert.equal(delivered.size,manifest.files.length);
+        const unique=new Map(manifest.files.map(f=>[f.sha256,f.size]));
+        assert.equal(delivered.size,unique.size);
+        const networkBytes=manifest.files.filter(f=>delivered.has('/api/game/files/'+f.id)).reduce((sum,f)=>sum+f.size,0);
+        assert.equal(networkBytes,[...unique.values()].reduce((sum,n)=>sum+n,0));
         const total = await page.evaluate(files => files.reduce((total,file)=>total+Module.FS.stat('/ja2-local/data/'+file.path).size,0),manifest.files);
         assert.equal(total,manifest.totalBytes);
         if(output) await page.locator('#server-progress').screenshot({path:path.join(output,'selfhost-progress.png')});
-        console.log('SELFHOST_DATA_OK:', JSON.stringify({files:delivered.size,bytes:total,seconds:(Date.now()-began)/1000}));
+        console.log('SELFHOST_DATA_OK:', JSON.stringify({files:manifest.files.length,networkFiles:delivered.size,networkBytes,bytes:total,seconds:(Date.now()-began)/1000}));
         await page.locator('#autosave-minutes').selectOption('0');
         await page.locator('#play').click();
         await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Engine started'));
@@ -79,5 +86,32 @@ const {chromium, request} = require('playwright');
         assert.deepEqual(unexpected,[]);
         assert.deepEqual(errors,[]);
         console.log('SELFHOST_CAMPAIGN_OK: authenticated remote data, actual new campaign, local save',saves[0]);
-    } finally { await context.close(); await fs.rm(profile,{recursive:true,force:true}); }
+        const savedBytes=await page.evaluate(name=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/'+name)),saves[0]);
+        await context.close(); context=null;
+        delivered.clear();
+        await open();
+        await page.goto(url.href);
+        await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='Browser save storage is ready.');
+        assert.deepEqual(await page.evaluate(name=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/'+name)),saves[0]),savedBytes);
+        const warmStart=Date.now();
+        await page.locator('#server-data').click();
+        await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:180000});
+        const warm=await page.locator('#server-bar').evaluate(e=>({value:e.value,max:e.max}));
+        assert.deepEqual(warm,progress);
+        assert.equal(delivered.size,0,'Warm start must not download game files');
+        assert.match(await page.locator('#server-detail').textContent(),/0.0 MB downloaded/);
+        if(output)await page.locator('#server-progress').screenshot({path:path.join(output,'selfhost-warm.png')});
+        console.log('SELFHOST_WARM_OK:',JSON.stringify({networkFiles:delivered.size,cachedBytes:total,seconds:(Date.now()-warmStart)/1000}));
+        await page.locator('#autosave-minutes').selectOption('0');
+        await page.locator('#play').click();
+        await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('Engine started'));
+        await page.locator('#canvas').focus();
+        await page.waitForTimeout(4800);
+        await tap(320,326);await tap(330,64);await tap(215,452);
+        await page.waitForTimeout(2500);await shot('selfhost-warm-loaded');
+        assert.deepEqual(unexpected,[]);
+        assert.deepEqual(errors,[]);
+        console.log('SELFHOST_WARM_SAVE_OK: original saved bytes preserved across browser restart');
+
+    } finally { if(context)await context.close(); await fs.rm(profile,{recursive:true,force:true}); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

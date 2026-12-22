@@ -1,5 +1,5 @@
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
-import {clearFolder, gameRoot, importFolder, planFolder, importRemote} from './import.mjs';
+import {clearFolder, gameRoot, importFolder, planFolder, importRemote, clearGameCache} from './import.mjs';
 
 const choose = document.querySelector('#game-directory');
 const play = document.querySelector('#play');
@@ -44,13 +44,25 @@ const detail = document.querySelector('#server-detail');
 const bar = document.querySelector('#server-bar');
 const cancel = document.querySelector('#server-cancel');
 const retryDownload = document.querySelector('#server-retry');
+const cacheControls = document.querySelector('#server-cache-controls');
+const cacheEnabled = document.querySelector('#server-cache');
+const cacheClear = document.querySelector('#server-cache-clear');
+const cacheStatus = document.querySelector('#server-cache-status');
+cacheControls.hidden = !allowServer;
+const cacheMessages = {
+    enabled: 'Game cache enabled on this browser. The browser may reclaim storage.',
+    disabled: 'Cache not used or written for this load. Existing cache stays until cleared.',
+    unavailable: 'Game cache unavailable or busy. Loading directly from the server.',
+    'read-only': 'Could not write game cache (storage may be full). Loading directly when needed.',
+};
+
 let dataBusy = false;
 let remote = null;
 let fromServer = false;
 let lastReport = -Infinity;
 let lastStage = '';
 
-function reportDownload({stage, received, total, completed, count}) {
+function reportDownload({stage, received, total, completed, count, cached, downloaded}) {
     const now = performance.now();
     const elapsed = (now - remote.startedAt) / 1000;
     if (lastStage !== stage) {
@@ -66,10 +78,11 @@ function reportDownload({stage, received, total, completed, count}) {
     bar.max = total;
     bar.value = received;
     const mb = n => (n / 1e6).toFixed(1);
-    const speed = elapsed >= 2 && received > 0 ? received / elapsed : 0;
+    const speed = elapsed >= 2 && downloaded > 0 ? downloaded / elapsed : 0;
     const eta = speed && stage === 'Downloading' ? Math.ceil((total - received) / speed) : 0;
     detail.textContent = `${Math.floor(100 * received / total)}% · ${mb(received)} of ${mb(total)} MB · ${completed}/${count} files`
-        + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s remaining` : '');
+        + ` · ${mb(cached)} MB cached · ${mb(downloaded)} MB downloaded`
+        + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s if remaining data is downloaded` : '');
 }
 
 async function loadFromServer() {
@@ -85,7 +98,8 @@ async function loadFromServer() {
     cancel.hidden = false;
     updateControls();
     try {
-        await importRemote(Module.FS, {signal: controller.signal, report: reportDownload});
+        await importRemote(Module.FS, {signal: controller.signal, report: reportDownload,
+            useCache: cacheEnabled.checked, onCache: state => {cacheStatus.textContent = cacheMessages[state];}});
         selected = true;
         say('Server game data verified. Select Play to start.');
     } catch (error) {
@@ -105,6 +119,21 @@ useServer.hidden = !allowServer;
 useServer.addEventListener('click', loadFromServer);
 retryDownload.addEventListener('click', loadFromServer);
 cancel.addEventListener('click', () => remote?.controller.abort());
+cacheClear.addEventListener('click', async () => {
+    if (!allowServer || !ready || started || aborted || backupBusy || dataBusy) return;
+    dataBusy = true;
+    updateControls();
+    try {
+        await clearGameCache();
+        cacheStatus.textContent = 'Game cache cleared. Your saves have not been changed.';
+    } catch (error) {
+        cacheStatus.textContent = 'Could not clear game cache: ' + error.message;
+    } finally {
+        dataBusy = false;
+        updateControls();
+    }
+});
+
 
 
 function updateControls() {
@@ -112,6 +141,8 @@ function updateControls() {
     choose.disabled = !localSupported || loadingUnavailable;
     useServer.disabled = !allowServer || loadingUnavailable;
     retryDownload.disabled = useServer.disabled;
+    cacheEnabled.disabled = useServer.disabled;
+    cacheClear.disabled = useServer.disabled;
     exportSaves.disabled = !ready || backupBusy || dataBusy;
     refreshSaveChoices();
     rawName.disabled = !ready || backupBusy || dataBusy || !rawName.options.length;

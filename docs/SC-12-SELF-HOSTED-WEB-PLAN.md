@@ -78,6 +78,18 @@ Se o proxy correr noutra rede Docker, preferir uma rede privada partilhada sem p
 - Usar cache como fonte do loader, sem carregar todas as cópias em memória ao mesmo tempo; medir RAM. Se necessário, estudar filesystem virtual/lazy-read com adaptação do motor, como trabalho separado; não prometer execução em qualquer telefone antes de medir.
 - **Aceitação:** primeira sessão transfere os bytes necessários; reabertura na mesma origem/browser não transfere novamente os assets inalterados (medir requests e bytes); manifest alterado só atualiza ficheiros necessários; interrupção não compromete cache boa; quota reduzida não destrói saves; cache limpa recupera normalmente.
 
+**Validação SC12-02 (Chrome Linux, Docker privado, 22-12-2026):** 178 ficheiros,
+902 176 064 bytes de dados. Primeira sessão: 101 pedidos de ficheiros, 902 106 032 bytes
+transferidos (ficheiros com hash idêntico já reutilizados), 3,939 s de preparação
+na loopback. Novo processo Chrome, mesmo perfil: 0 pedidos e 0 bytes de assets,
+902 176 064 bytes reutilizados, 1,506 s de preparação. Início de campanha,
+save local, reabertura e regresso ao mapa comprovados; conteúdo do save preservado.
+A árvore de processos desse Chrome isolado ocupava cerca de 2,12 GiB RSS numa
+amostra durante a campanha (soma de RSS, pode incluir páginas partilhadas;
+não é pico nem medida de RAM exclusiva). A cache reduz o tráfego, não a
+memória necessária ao motor. Compatibilidade entre navegadores e dispositivos
+continua para SC12-05. O servidor foi desligado após os ensaios.
+
 ### SC12-03 — Sincronização fiável das gravações Web
 - Conservar IDBFS como cópia local de trabalho; ao concluir save, fazer sync local primeiro, depois enfileirar upload. UI indica «local», «a sincronizar», «no servidor», «conflito», «offline» ou erro. Retry com backoff; não depender exclusivamente de unload.
 - API: GET /api/saves (metadados e revisões), GET /api/saves/{id} (bytes), PUT/POST /api/saves (criar/nova versão mediante revisão). Usar If-Match/ETag ou revisão como controlo otimista; validar extensão, basename, tamanho, hash, quota e proprietário; armazenar nomes sem os interpretar como caminhos. Single-owner inicialmente, modelo já separa user/slots por identidade.
