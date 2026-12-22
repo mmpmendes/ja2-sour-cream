@@ -1,0 +1,45 @@
+services:
+  sourcream:
+    build:
+      context: ../../web/selfhost
+      dockerfile: Dockerfile
+    image: sour-cream-selfhost:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SOURCREAM_PORT:-8085}:8080"
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      SOURCREAM_WEB_ROOT: /site
+      SOURCREAM_GAME_PATH: /game/Data
+      SOURCREAM_USERNAME: "${SOURCREAM_USERNAME:?Set a private owner username}"
+      SOURCREAM_PASSWORD_FILE: /run/secrets/sourcream-password
+      SOURCREAM_STATE_PATH: /state
+      SOURCREAM_PUBLIC_ORIGIN: "${SOURCREAM_PUBLIC_ORIGIN:-}"
+    volumes:
+      - type: bind
+        source: "${SOURCREAM_SITE_DIR:?Path to staged Web build}"
+        target: /site
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${SOURCREAM_DATA_DIR:?Path to original Data directory}"
+        target: /game/Data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${SOURCREAM_PASSWORD_PATH:?Path to owner password file}"
+        target: /run/secrets/sourcream-password
+        read_only: true
+        bind:
+          create_host_path: false
+      - sourcream-state:/state:rw
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp
+
+volumes:
+  sourcream-state:

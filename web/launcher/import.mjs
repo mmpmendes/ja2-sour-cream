@@ -127,3 +127,314 @@ export async function importFolder(fs, {entries}, report = () => {}) {
         throw error;
     }
 }
+
+export function planRemote(manifest) {
+    if (!manifest || typeof manifest.version !== 'string' || !manifest.version ||
+        !Array.isArray(manifest.files) || manifest.files.length > maxFiles)
+        throw new Error('Invalid server game manifest.');
+    const ids = new Set();
+    const files = manifest.files.map(({id, path, size, sha256}) => {
+        if (typeof id !== 'string' || !/^[0-9a-f]{1,128}$/.test(id) || ids.has(id) ||
+            typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
+            typeof path !== 'string' || path.length > 4096 ||
+            !path.split('/').every(part => portable(part) && part.length <= 255))
+            throw new Error('Invalid server game file entry.');
+        ids.add(id);
+        return {id, webkitRelativePath: 'data/' + path, size, sha256};
+    });
+    const plan = planFolder(files);
+    if (manifest.totalBytes !== plan.bytes) throw new Error('Incorrect server game manifest size.');
+    return plan;
+}
+
+async function remoteRequest(url, signal, request) {
+    const response = await request(url, {signal, credentials: 'same-origin', mode: 'same-origin',
+        redirect: 'error', cache: 'no-store'});
+    if (response.status === 401 || response.status === 403) throw new Error('Sign in to the private game server and retry.');
+    if (!response.ok) throw new Error('The game server could not deliver the requested data.');
+    return response;
+}
+
+// A separate, origin-private game cache. Never touch the IDBFS save profile
+// or remove other origin data. Entries are immutable, addressed by SHA-256.
+export const gameCacheName = 'sourcream-game-cache-v1';
+const cacheLock = 'sourcream-game-cache-v1';
+export const blobCacheName = 'sourcream-game-blobs-v1';
+// Do not consume the entire origin quota: IDBFS needs room for saves.
+const saveHeadroom = 128 * 1024 * 1024;
+
+async function digest(bytes) {
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function withCacheLock(work, fallback) {
+    const nav = globalThis.navigator;
+    if (!nav?.locks?.request) return fallback();
+    let entered = false;
+    try {
+        return await nav.locks.request(cacheLock, {ifAvailable:true}, async lock => {
+            entered = true;
+            if (!lock) return fallback();
+            return work(nav.storage);
+        });
+    } catch (error) {
+        // Never retry a failed load as a fresh download. Only fall back when
+        // the lock API itself is unavailable.
+        if (entered) throw error;
+        return fallback();
+    }
+}
+
+export async function clearGameCache() {
+    return withCacheLock(async storage => {
+        let supported = false, failure = null;
+        if (storage?.getDirectory) {
+            supported = true;
+            try {
+                const root = await storage.getDirectory();
+                await root.removeEntry(gameCacheName, {recursive:true});
+            } catch (error) { if (error.name !== 'NotFoundError') failure = error; }
+        }
+        try {
+            if (globalThis.indexedDB) {
+                supported = true;
+                await new Promise((resolve,reject) => {
+                    const request = indexedDB.deleteDatabase(blobCacheName);
+                    request.onsuccess = () => resolve();
+                    request.onerror = () => reject(request.error);
+                    request.onblocked = () => reject(new Error('Game cache is in use.'));
+                });
+            }
+        } catch (error) { failure = error; }
+        if (!supported || failure) throw failure || new Error('Game cache unavailable.');
+    }, () => { throw new Error('Game cache unavailable or in use in another tab.'); });
+}
+
+async function verifyQuota(storage, size) {
+    if (!storage?.estimate) return;
+    const {quota, usage} = await storage.estimate();
+    if (Number.isFinite(quota) && Number.isFinite(usage) && quota - usage < size + saveHeadroom)
+        throw new Error('Insufficient game cache space with save headroom.');
+}
+
+function requestPersistence(storage) {
+    // Don't block loading on a permission prompt.
+    if (storage?.persist) Promise.resolve().then(() => storage.persist()).catch(() => {});
+}
+
+// Some browsers do not expose OPFS or a working Cache Storage API. Use a
+// separate IndexedDB database of verified content-addressed blobs, not the
+// engine's IDBFS save database. No service worker or public HTTP cache.
+async function openBlobCache(storage, plan, onCache) {
+    const db = await new Promise((resolve,reject) => {
+        let blocked = false;
+        const request = indexedDB.open(blobCacheName, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('files');
+        request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => { blocked = true; reject(new Error('Game cache is in use.')); };
+    });
+    const operation = (mode, run) => new Promise((resolve,reject) => {
+        const tx = db.transaction('files', mode);
+        const request = run(tx.objectStore('files'));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error || new Error('Game cache transaction failed.'));
+    });
+    const wanted = new Map(plan.entries.map(({file}) => [file.sha256,file.size]));
+    let writable = Boolean(storage?.estimate) ||
+        [...wanted.values()].reduce((sum,size) => sum + size,0) <= maxBytes - saveHeadroom;
+    try {
+        for (const hash of await operation('readonly', store => store.getAllKeys())) {
+            if (!wanted.has(hash)) await operation('readwrite', store => store.delete(hash));
+        }
+    } catch { writable = false; }
+    if (!writable) onCache('read-only');
+    requestPersistence(storage);
+    return {
+        async read(file) {
+            try {
+                const blob = await operation('readonly', store => store.get(file.sha256));
+                if (!blob) return null;
+                if (blob instanceof Blob && blob.size === file.size) {
+                    const bytes = new Uint8Array(await blob.arrayBuffer());
+                    if (bytes.length === file.size && await digest(bytes) === file.sha256) return bytes;
+                }
+            } catch { /* Treat corrupt/inaccessible entries as misses. */ }
+            await operation('readwrite', store => store.delete(file.sha256)).catch(() => {});
+            return null;
+        },
+        async write(file, bytes, signal) {
+            if (!writable) return;
+            try {
+                signal.throwIfAborted();
+                await verifyQuota(storage, bytes.length);
+                signal.throwIfAborted();
+                // The transaction commits the complete verified Blob atomically.
+                await operation('readwrite', store => store.put(new Blob([bytes]), file.sha256));
+            } catch (error) {
+                signal.throwIfAborted();
+                writable = false;
+                // With no quota estimate a quota failure could leave too little
+                // space for saves. Reclaim only reconstructable cache data.
+                if (!storage?.estimate && (error?.name === 'QuotaExceededError' || error?.name === 'AbortError'))
+                    await operation('readwrite', store => store.clear()).catch(() => {});
+                onCache('read-only');
+            }
+        },
+        close() { db.close(); },
+    };
+}
+
+async function openGameCache(storage, plan, onCache) {
+    const root = await storage.getDirectory();
+    const dir = await root.getDirectoryHandle(gameCacheName, {create:true});
+    const wanted = new Set(plan.entries.map(({file}) => file.sha256));
+    let writable = true;
+    try {
+        // Retain only hashes in the latest authenticated and validated manifest.
+        // This bounds disk use to the current game data (at most 1 GiB).
+        for await (const name of dir.keys()) {
+            if (/^[0-9a-f]{64}$/.test(name) && !wanted.has(name)) await dir.removeEntry(name);
+        }
+    } catch {
+        writable = false;
+        onCache('read-only');
+    }
+    // A denied persistence request is fine: browser eviction remains possible.
+    // Do not block starting a game on a permission prompt.
+    requestPersistence(storage);
+    return {
+        async read(file) {
+            try {
+                const handle = await dir.getFileHandle(file.sha256);
+                const blob = await handle.getFile();
+                if (blob.size === file.size) {
+                    const bytes = new Uint8Array(await blob.arrayBuffer());
+                    if (bytes.length === file.size && await digest(bytes) === file.sha256) return bytes;
+                }
+                // A corrupt entry never reaches the game. Try fresh network data.
+                await dir.removeEntry(file.sha256);
+            } catch { /* Missing, inaccessible or evicted: use the network. */ }
+            return null;
+        },
+        async write(file, bytes, signal) {
+            if (!writable) return;
+            let stream;
+            try {
+                signal.throwIfAborted();
+                await verifyQuota(storage, bytes.length);
+                const handle = await dir.getFileHandle(file.sha256, {create:true});
+                stream = await handle.createWritable();
+                await stream.write(bytes);
+                signal.throwIfAborted();
+                await stream.close(); // Commit only verified complete data.
+            } catch {
+                if (stream) await stream.abort().catch(() => {});
+                // An interrupted write can leave a zero-length placeholder.
+                // This was a cache miss, so no known-good entry is removed.
+                await dir.removeEntry(file.sha256).catch(() => {});
+                signal.throwIfAborted();
+                writable = false;
+                onCache('read-only');
+            }
+        },
+    };
+}
+
+export async function importRemote(fs, {signal, report, request = fetch, useCache = true, onCache = () => {}}) {
+    let received = 0, cached = 0, downloaded = 0;
+    const emit = (stage, total = 0, completed = 0, count = 0) =>
+        report({stage, received, total, completed, count, cached, downloaded});
+    try {
+        clearFolder(fs);
+        emit('Preparing');
+        // Always authenticate and validate the current manifest BEFORE opening
+        // the cache. Local assets cannot bypass the server's access controls.
+        const response = await remoteRequest('/api/game/manifest', signal, request);
+        const plan = planRemote(await response.json());
+        signal.throwIfAborted();
+        fs.mkdirTree(gameRoot + '/data');
+        const load = async cache => {
+            for (const [index, {path, file}] of plan.entries.entries()) {
+                signal.throwIfAborted();
+                let bytes = null;
+                if (cache) {
+                    emit('Checking cached data', plan.bytes, index, plan.entries.length);
+                    bytes = await cache.read(file);
+                    signal.throwIfAborted();
+                }
+                if (bytes) {
+                    cached += bytes.length;
+                    received += bytes.length;
+                } else {
+                    emit('Downloading', plan.bytes, index, plan.entries.length);
+                    const response = await remoteRequest('/api/game/files/' + file.id, signal, request);
+                    bytes = new Uint8Array(file.size);
+                    let offset = 0;
+                    const reader = response.body.getReader();
+                    try {
+                        for (;;) {
+                            const {value, done} = await reader.read();
+                            signal.throwIfAborted();
+                            if (done) break;
+                            if (offset + value.byteLength > file.size) throw new Error('Server sent more data than expected.');
+                            bytes.set(value, offset);
+                            offset += value.byteLength;
+                            downloaded += value.byteLength;
+                            received += value.byteLength;
+                            emit('Downloading', plan.bytes, index, plan.entries.length);
+                        }
+                    } finally {
+                        await reader.cancel().catch(() => {});
+                        reader.releaseLock();
+                    }
+                    if (offset !== file.size) throw new Error('Server download was incomplete.');
+                    emit('Verifying', plan.bytes, index, plan.entries.length);
+                    if (await digest(bytes) !== file.sha256)
+                        throw new Error('Server download failed its integrity check.');
+                    signal.throwIfAborted();
+                    if (cache) {
+                        emit('Saving game cache', plan.bytes, index, plan.entries.length);
+                        await cache.write(file, bytes, signal);
+                    }
+                }
+                signal.throwIfAborted();
+                emit('Loading game data', plan.bytes, index, plan.entries.length);
+                const out = gameRoot + '/' + path;
+                fs.mkdirTree(out.slice(0, out.lastIndexOf('/')));
+                fs.writeFile(out, bytes, {canOwn: true});
+            }
+            emit('Ready to play', plan.bytes, plan.entries.length, plan.entries.length);
+            return plan;
+        };
+        if (!useCache) { onCache('disabled'); return await load(null); }
+        const withoutCache = () => { onCache('unavailable'); return load(null); };
+        return await withCacheLock(async storage => {
+            let cache;
+            try {
+                // Keep using an existing fallback cache after browser upgrades
+                // rather than duplicating the entire dataset in another store.
+                if (globalThis.indexedDB?.databases &&
+                    (await indexedDB.databases()).some(db => db.name === blobCacheName)) {
+                    onCache('blob-cache');
+                    cache = await openBlobCache(storage, plan, onCache);
+                }
+            } catch { /* Try OPFS instead. */ }
+            if (!cache) try {
+                onCache('enabled');
+                cache = await openGameCache(storage, plan, onCache);
+            } catch {
+                try {
+                    onCache('blob-cache');
+                    cache = await openBlobCache(storage, plan, onCache);
+                } catch { return withoutCache(); }
+            }
+            try { return await load(cache); }
+            finally { cache.close?.(); }
+        }, withoutCache);
+    } catch (error) {
+        clearFolder(fs);
+        throw error;
+    }
+}

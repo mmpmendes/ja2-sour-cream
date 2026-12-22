@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 
 ENGINE = ("ja2.js", "ja2.wasm", "ja2.data")
-LAUNCHER = ("index.html", "style.css", "import.mjs", "backup.mjs", "launcher.mjs")
+LAUNCHER = ("index.html", "style.css", "import.mjs", "backup.mjs", "sync.mjs", "devices.mjs", "launcher.mjs")
 ASSET_LIMIT = 25 * 1024 * 1024
 
 

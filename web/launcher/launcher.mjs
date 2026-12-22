@@ -1,5 +1,7 @@
+import {setupDeviceManager} from './devices.mjs';
+import {syncSaves, saveDigest, validName, validSize} from './sync.mjs';
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
-import {clearFolder, gameRoot, importFolder, planFolder} from './import.mjs';
+import {clearFolder, gameRoot, importFolder, planFolder, importRemote, clearGameCache} from './import.mjs';
 
 const choose = document.querySelector('#game-directory');
 const play = document.querySelector('#play');
@@ -16,6 +18,7 @@ let sessionStarted = false;
 let persistent = false;
 let pendingSave = false;
 let syncing = false;
+let cacheRecoveryAttempted = false;
 const saveStatus = document.querySelector('#save-status');
 const retry = document.querySelector('#save-retry');
 const autosave = document.querySelector('#autosave-minutes');
@@ -27,14 +30,250 @@ const rawExport = document.querySelector('#save-export');
 const rawName = document.querySelector('#save-export-name');
 const backupStatus = document.querySelector('#backup-status');
 let backupBusy = false;
+const useServer = document.querySelector('#server-data');
+const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhost"][content="enabled"]'));
+if (allowServer) setupDeviceManager();
+const localSupported = 'webkitdirectory' in choose;
+if (allowServer) {
+    document.title = 'Sour Cream | Private game server';
+    document.querySelector('#deployment-mode').textContent =
+        'Private game server. Saves are stored locally first and synchronized with your private server.';
+    document.querySelector('#data-explanation').textContent =
+        'Load game data from the private server, or select a local Data folder. Original game data selected locally is never uploaded.';
+}
+
+const panel = document.querySelector('#server-progress');
+const stageLabel = document.querySelector('#server-stage');
+const detail = document.querySelector('#server-detail');
+const bar = document.querySelector('#server-bar');
+const cancel = document.querySelector('#server-cancel');
+const retryDownload = document.querySelector('#server-retry');
+const cacheControls = document.querySelector('#server-cache-controls');
+const cacheEnabled = document.querySelector('#server-cache');
+const cacheClear = document.querySelector('#server-cache-clear');
+const cacheStatus = document.querySelector('#server-cache-status');
+cacheControls.hidden = !allowServer;
+const cacheMessages = {
+    enabled: 'Game cache enabled on this browser. The browser may reclaim storage.',
+    'blob-cache': 'Compatible game cache enabled. The browser may reclaim storage.',
+    disabled: 'Cache not used or written for this load. Existing cache stays until cleared.',
+    unavailable: 'Game cache unavailable or busy. Loading directly from the server.',
+    'read-only': 'Could not write game cache (storage may be full). Loading directly when needed.',
+};
+
+let dataBusy = false;
+let remote = null;
+let fromServer = false;
+let lastReport = -Infinity;
+let lastStage = '';
+
+function reportDownload({stage, received, total, completed, count, cached, downloaded}) {
+    const now = performance.now();
+    const elapsed = (now - remote.startedAt) / 1000;
+    if (lastStage !== stage) {
+        stageLabel.textContent = stage;
+        lastStage = stage;
+    } else if (now - lastReport < 120) return;
+    lastReport = now;
+    if (!total) {
+        bar.removeAttribute('value');
+        detail.textContent = '';
+        return;
+    }
+    bar.max = total;
+    bar.value = received;
+    const mb = n => (n / 1e6).toFixed(1);
+    const speed = elapsed >= 2 && downloaded > 0 ? downloaded / elapsed : 0;
+    const eta = speed && stage === 'Downloading' ? Math.ceil((total - received) / speed) : 0;
+    detail.textContent = `${Math.floor(100 * received / total)}% · ${mb(received)} of ${mb(total)} MB · ${completed}/${count} files`
+        + ` · ${mb(cached)} MB cached · ${mb(downloaded)} MB downloaded`
+        + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s if remaining data is downloaded` : '');
+}
+
+async function loadFromServer() {
+    if (!allowServer || !ready || started || aborted || backupBusy || dataBusy) return;
+    dataBusy = true;
+    selected = false;
+    fromServer = true;
+    const controller = new AbortController();
+    remote = {controller, startedAt: performance.now()};
+    lastStage = '';
+    panel.hidden = false;
+    retryDownload.hidden = true;
+    cancel.hidden = false;
+    updateControls();
+    try {
+        await importRemote(Module.FS, {signal: controller.signal, report: reportDownload,
+            useCache: cacheEnabled.checked, onCache: state => {cacheStatus.textContent = cacheMessages[state];}});
+        selected = true;
+        say('Server game data verified. Select Play to start.');
+    } catch (error) {
+        stageLabel.textContent = controller.signal.aborted ? 'Download canceled.' : 'Download failed.';
+        detail.textContent = controller.signal.aborted ? '' : (error.message || 'Could not load game data.');
+        retryDownload.hidden = false;
+        say(stageLabel.textContent);
+    } finally {
+        remote = null;
+        dataBusy = false;
+        cancel.hidden = true;
+        updateControls();
+    }
+}
+
+useServer.hidden = !allowServer;
+useServer.addEventListener('click', loadFromServer);
+retryDownload.addEventListener('click', loadFromServer);
+cancel.addEventListener('click', () => remote?.controller.abort());
+cacheClear.addEventListener('click', async () => {
+    if (!allowServer || !ready || started || aborted || backupBusy || dataBusy) return;
+    dataBusy = true;
+    updateControls();
+    try {
+        await clearGameCache();
+        cacheStatus.textContent = 'Game cache cleared. Your saves have not been changed.';
+    } catch (error) {
+        cacheStatus.textContent = 'Could not clear game cache: ' + error.message;
+    } finally {
+        dataBusy = false;
+        updateControls();
+    }
+});
+
+
+
+const syncPanel = document.querySelector('#server-sync');
+const syncStatus = document.querySelector('#server-sync-status');
+const syncRetry = document.querySelector('#server-sync-retry');
+const syncKey = 'sour-cream-save-revisions-v1';
+let syncMetadata = new Map();
+let syncBusy = false;
+let syncQueued = false;
+let syncPull = false;
+let syncTimer;
+let syncDelay = 1000;
+let saveGeneration = 0;
+let conflictSeen = false;
+
+function loadSyncMetadata() {
+    try {
+        const records = JSON.parse(localStorage.getItem(syncKey) || '[]');
+        if (Array.isArray(records) && records.length <= 512) syncMetadata = new Map(records);
+    } catch { /* Missing metadata is treated as unknown, never overwritten. */ }
+}
+
+function persistRevision(key, previous) {
+    syncMetadata.set(key, previous);
+    try { localStorage.setItem(syncKey, JSON.stringify([...syncMetadata].slice(-512))); }
+    catch { /* Preserve local/server copies even when preferences cannot be stored. */ }
+}
+
+function syncDisk(fs) {
+    return new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
+}
+
+async function storeServerSave(name, bytes, expectedHash, updatedUtc) {
+    if (started || !syncPull || !validName(name) || !validSize(bytes.length)) throw new Error('Save transfer is not available during play.');
+    const fs = Module.FS;
+    fs.mkdirTree(saveDir);
+    const path = saveDir + '/' + name;
+    const previous = fs.analyzePath(path).exists ? fs.readFile(path) : null;
+    if (expectedHash === null ? previous !== null : !previous || await saveDigest(previous) !== expectedHash)
+        throw new Error('A local save changed during synchronization. Nothing was replaced.');
+    fs.writeFile(path,bytes);
+    // Preserve the server's modification ordering for the engine load menu.
+    const mtime = Date.parse(updatedUtc);
+    if (Number.isFinite(mtime) && fs.utime) {
+        try {fs.utime(path,mtime,mtime);} catch { /* Ordering is not a safety condition. */ }
+    }
+    try { await syncDisk(fs); }
+    catch (error) {
+        if (previous) fs.writeFile(path,previous);
+        else fs.unlink(path);
+        throw error;
+    }
+}
+
+function queueServerSync(immediate = false) {
+    if (!allowServer || !persistent) return;
+    syncQueued = true;
+    if (syncBusy) return;
+    if (immediate) clearTimeout(syncTimer);
+    else if (syncTimer) return;
+    syncTimer = setTimeout(() => {
+        syncTimer = undefined;
+        void runServerSync();
+    }, immediate ? 0 : syncDelay);
+}
+
+async function runServerSync() {
+    if (!allowServer || !persistent || syncBusy || pendingSave || syncing || backupBusy) {
+        if (syncQueued && !syncBusy) queueServerSync();
+        return;
+    }
+    syncQueued = false;
+    syncBusy = true;
+    syncPull = !started;
+    updateControls();
+    syncStatus.textContent = 'Synchronizing saves…';
+    syncRetry.hidden = true;
+    const fs = Module.FS;
+    const generation = saveGeneration;
+    try {
+        const snapshot = savedFiles(fs).flatMap(name => {
+            const stat = fs.lstat(saveDir + '/' + name);
+            return fs.isFile(stat.mode) ? [{name,size:stat.size}] : [];
+        });
+        const result = await syncSaves({
+            snapshot,
+            pull:syncPull,
+            read: async file => {
+                if (file.bytes) return file.bytes;
+                if (generation !== saveGeneration || pendingSave || syncing) return null;
+                const path = saveDir + '/' + file.name;
+                return fs.analyzePath(path).exists ? fs.readFile(path) : null;
+            },
+            store:storeServerSave,
+            known:key => syncMetadata.get(key),
+            acknowledge:persistRevision,
+        });
+        conflictSeen ||= result.conflicts;
+        syncStatus.textContent = conflictSeen
+            ? 'Save conflict: both versions were kept. Reopen the launcher if playing, then choose the version in Load Game.'
+            : result.remotePending ? 'Newer or additional server saves are available. Reopen the launcher to load them.'
+            : result.skipped ? 'Some local saves are outside the server name or size limits.'
+            : 'Saves are synchronized with the server.';
+        syncDelay = 1000;
+    } catch (error) {
+        syncStatus.textContent = navigator.onLine
+            ? 'Saves kept locally. ' + (error.message || 'Synchronization failed.')
+            : 'Offline. Saves kept locally and will synchronize when online.';
+        syncRetry.hidden = false;
+        syncDelay = Math.min(60000, syncDelay * 2);
+        syncQueued = true;
+    } finally {
+        syncBusy = false;
+        syncPull = false;
+        updateControls();
+        if (syncQueued) queueServerSync();
+    }
+}
+
+syncRetry.addEventListener('click', () => queueServerSync(true));
+window.addEventListener('online', () => queueServerSync(true));
 
 function updateControls() {
-    exportSaves.disabled = !ready || backupBusy;
+    const loadingUnavailable = !ready || started || aborted || backupBusy || dataBusy;
+    choose.disabled = !localSupported || loadingUnavailable;
+    useServer.disabled = !allowServer || loadingUnavailable;
+    retryDownload.disabled = useServer.disabled;
+    cacheEnabled.disabled = useServer.disabled;
+    cacheClear.disabled = useServer.disabled;
+    exportSaves.disabled = !ready || backupBusy || dataBusy;
     refreshSaveChoices();
-    rawName.disabled = !ready || backupBusy || !rawName.options.length;
+    rawName.disabled = !ready || backupBusy || dataBusy || !rawName.options.length;
     rawExport.disabled = rawName.disabled || !rawName.value;
-    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy;
-    play.disabled = !selected || started || aborted || backupBusy;
+    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy || dataBusy || syncPull;
+    play.disabled = !selected || started || aborted || backupBusy || dataBusy || syncPull;
 }
 
 function savedFiles(fs) {
@@ -66,7 +305,7 @@ function download(blob, name) {
 
 rawName.addEventListener('change', updateControls);
 rawExport.addEventListener('click', () => {
-    if (!ready || backupBusy || !rawName.value) return;
+    if (!ready || backupBusy || dataBusy || !rawName.value) return;
     backupBusy = true;
     const name = rawName.value;
     updateControls();
@@ -89,7 +328,7 @@ rawExport.addEventListener('click', () => {
 });
 
 exportSaves.addEventListener('click', async () => {
-    if (!ready || backupBusy) return;
+    if (!ready || backupBusy || dataBusy) return;
     backupBusy = true;
     updateControls();
     try {
@@ -118,7 +357,7 @@ exportSaves.addEventListener('click', async () => {
 importSaves.addEventListener('change', async () => {
     const file = importSaves.files[0];
     importSaves.value = '';
-    if (!file || !ready || !persistent || started || aborted || backupBusy) return;
+    if (!file || !ready || !persistent || started || aborted || backupBusy || dataBusy || syncPull) return;
     backupBusy = true;
     updateControls();
     const fs = Module.FS;
@@ -141,6 +380,8 @@ importSaves.addEventListener('change', async () => {
         }
         // Only possible before Play, so no game save or retry can race this write.
         await new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
+        saveGeneration++;
+        queueServerSync(true);
         backupStatus.textContent = 'Imported ' + saves.length + ' save(s) into this browser. Use Load Game after Play.';
     } catch (error) {
         for (const path of written) if (fs.analyzePath(path).exists) fs.unlink(path);
@@ -192,12 +433,29 @@ function flushProfile() {
         syncing = false;
         if (error) {
             pendingSave = true;
+            if (allowServer && fromServer && cacheEnabled.checked && !cacheRecoveryAttempted) {
+                cacheRecoveryAttempted = true;
+                syncing = true;
+                saveStatus.textContent = 'Local save failed. Freeing game cache and retrying…';
+                clearGameCache().then(() => {
+                    cacheStatus.textContent = 'Game cache cleared to recover space for your saves.';
+                    syncing = false;
+                    flushProfile();
+                }).catch(() => {
+                    syncing = false;
+                    saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
+                    retry.hidden = false;
+                });
+                return;
+            }
             saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
             retry.hidden = false;
         } else if (pendingSave) {
             queueMicrotask(flushProfile);
         } else {
             saveStatus.textContent = 'Saved in this browser.';
+            saveGeneration++;
+            queueServerSync(true);
         }
     };
     try { Module.FS.syncfs(false, finish); }
@@ -236,6 +494,7 @@ function say(message) { status.textContent = message; }
 
 function showFailure(message) {
     aborted = true;
+    if (fromServer) stageLabel.textContent = 'Could not start the game.';
     choose.disabled = true;
     updateControls();
     canvas.hidden = true;
@@ -313,16 +572,22 @@ window.Module = {
             showFailure('The engine build is missing its externalized resources. Use the local preview build.');
             return;
         }
-        if (!('webkitdirectory' in choose)) {
+        if (!localSupported && !allowServer) {
             showFailure('This browser does not support selecting a directory. Try Chromium on a desktop.');
             return;
         }
         await restoreProfile();
+        if (allowServer && persistent) {
+            loadSyncMetadata();
+            syncPanel.hidden = false;
+            await runServerSync();
+        }
         ready = true;
         if (aborted) return;
-        choose.disabled = false;
         updateControls();
-        say('Choose the installed game directory or its Data folder.');
+        say(allowServer
+            ? (localSupported ? 'Use server game data or choose the local Data folder.' : 'Use server game data.')
+            : 'Choose the installed game directory or its Data folder.');
     },
     webAutosaveMinutes: 0,
     onSaveWritten() {
@@ -341,10 +606,12 @@ window.Module = {
 };
 
 choose.addEventListener('change', async () => {
-    if (!ready || started || aborted || !choose.files.length) return;
-    choose.disabled = true;
-    play.disabled = true;
+    if (!ready || started || aborted || backupBusy || dataBusy || !choose.files.length) return;
+    dataBusy = true;
     selected = false;
+    fromServer = false;
+    panel.hidden = true;
+    updateControls();
     try {
         const plan = planFolder(choose.files);
         say('Reading local files…');
@@ -359,12 +626,13 @@ choose.addEventListener('change', async () => {
         say(error instanceof Error ? error.message : 'Could not read the selected game folder.');
     } finally {
         choose.value = '';
-        choose.disabled = false;
+        dataBusy = false;
+        updateControls();
     }
 });
 
 play.addEventListener('click', () => {
-    if (!selected || started || aborted || backupBusy) return;
+    if (!selected || started || aborted || backupBusy || dataBusy || syncPull) return;
     started = true;
     choose.disabled = true;
     updateControls();
@@ -375,6 +643,7 @@ play.addEventListener('click', () => {
     frameActiveGame();
     reload.hidden = false;
     say('Starting the engine…');
+    if (fromServer) stageLabel.textContent = 'Starting the game…';
     try {
         // One explicit gesture after file selection so the browser can unlock audio.
         const result = Module.callMain(['-gamedir', gameRoot]);
@@ -383,6 +652,7 @@ play.addEventListener('click', () => {
             showFailure(lastError || 'The engine could not start. Reload and verify the original game data.');
         } else {
             sessionStarted = true;
+            if (fromServer) stageLabel.textContent = 'Game started.';
             window.addEventListener('beforeunload', confirmLeaving);
             say(persistent ? 'Engine started. Progress since the last browser save can be lost when leaving.'
                 : 'Engine started. Closing or reloading this tab discards this session and its saves.');

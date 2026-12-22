@@ -17,3 +17,17 @@ canvas { display: block; max-width: 100%; height: auto; background: #000; touch-
     margin-inline: auto;
   }
 }
+
+#server-progress { display: grid; gap: .5rem; border: 1px solid #87977a; border-radius: .5rem; padding: 1rem; margin-block: 1rem; }
+#server-progress[hidden] { display: none; }
+#server-progress p { margin: 0; overflow-wrap: anywhere; }
+#server-progress progress { width: 100%; }
+#server-progress button { justify-self: start; }
+
+#android-devices { box-sizing: border-box; max-width: min(94vw, 36rem); max-height: 90dvh; }
+#android-devices input { box-sizing: border-box; width: min(100%, 30rem); }
+#android-devices form { display: grid; gap: .3rem; margin-block: .7rem; }
+#android-devices form button { justify-self: start; }
+#android-device-list { padding-inline-start: 1.2rem; }
+#android-device-list li { margin-block: .3rem; overflow-wrap: anywhere; }
+#android-device-list button { margin-inline-start: .5rem; }

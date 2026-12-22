@@ -10,8 +10,8 @@
 <body>
   <main>
     <h1>Sour Cream</h1>
-    <p>Local browser preview. Saves are stored on this browser and site, not uploaded.</p>
-    <p>Only files inside the selected game’s <code>Data</code> folder are read. They are never uploaded.</p>
+    <p id="deployment-mode">Local browser preview. Saves are stored on this browser and site, not uploaded.</p>
+    <p id="data-explanation">Only files inside the selected game’s <code>Data</code> folder are read. They are never uploaded.</p>
     <section aria-label="Game controls">
       <label for="game-directory">Choose game data</label>
       <input id="game-directory" type="file" webkitdirectory disabled>
@@ -22,14 +22,54 @@
         <option value="5" selected>Every 5 minutes</option>
         <option value="10">Every 10 minutes</option>
       </select>
+      <button id="server-data" type="button" disabled hidden>Use server game data</button>
       <button id="play" type="button" disabled>Play</button>
       <button id="reload" type="button" hidden>Start over</button>
+    </section>
+    <section id="server-cache-controls" aria-label="Game data cache" hidden>
+      <label><input id="server-cache" type="checkbox" checked> Keep game data on this browser</label>
+      <button id="server-cache-clear" type="button" disabled>Clear game cache (keep saves)</button>
+      <p id="server-cache-status" role="status">Use only on a trusted device. Uncheck to load without using or writing the cache.</p>
+    </section>
+    <section id="server-progress" aria-label="Game download progress" hidden>
+      <p id="server-stage" role="status"></p>
+      <progress id="server-bar" aria-label="Game data loaded" max="1" value="0"></progress>
+      <p id="server-detail"></p>
+      <button id="server-cancel" type="button" hidden>Cancel download</button>
+      <button id="server-retry" type="button" hidden>Try again</button>
     </section>
     <p><label>Optional local WebM cutscenes <input id="movie-files" type="file" accept=".webm,video/webm" multiple></label></p>
     <dialog id="movie-dialog" aria-label="Game cutscene"><video id="movie-player" controls playsinline></video>
       <p id="movie-state" role="status"></p><button id="movie-skip" type="button">Skip cutscene</button></dialog>
     <p id="status" role="status">Loading engine…</p>
     <p id="save-status" role="status"></p>
+    <section id="server-sync" aria-label="Server save synchronization" hidden>
+      <p id="server-sync-status" role="status"></p>
+      <button id="server-sync-retry" type="button" hidden>Retry save synchronization</button>
+    </section>
+    <button id="android-devices-open" type="button" hidden>Manage Android devices</button>
+    <dialog id="android-devices" aria-labelledby="android-devices-title">
+      <h2 id="android-devices-title">Android devices</h2>
+      <p>In the Android app, enter your private HTTPS server origin and a device token.
+        Only generate tokens for devices you own. You can revoke access here.</p>
+      <label for="android-device-origin">Server origin</label>
+      <input id="android-device-origin" readonly>
+      <form id="android-device-create" autocomplete="off">
+        <label for="android-device-name">Device name</label>
+        <input id="android-device-name" required maxlength="64" autocomplete="off">
+        <button id="android-device-add" type="submit">Generate device token</button>
+      </form>
+      <div id="android-device-secret" hidden>
+        <p>This token is only shown now. Paste it into the Android app. Closing or leaving this page clears the display.</p>
+        <label for="android-device-token">One-time display of device token</label>
+        <input id="android-device-token" type="text" readonly autocomplete="off" spellcheck="false">
+        <button id="android-device-copy" type="button">Copy token</button>
+      </div>
+      <p id="android-device-status" role="status"></p>
+      <ul id="android-device-list" aria-label="Registered Android devices"></ul>
+      <button id="android-devices-refresh" type="button">Refresh list</button>
+      <button id="android-devices-close" type="button">Close</button>
+    </dialog>
     <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
     <section aria-label="Portable save backups">
       <button id="backup-export" type="button" disabled>Export saves (.scsaves)</button>
