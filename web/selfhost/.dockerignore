@@ -1,3 +1,4 @@
 **
 !SourCream.SelfHost.csproj
-!Program.cs
+!*.cs
+!packages.lock.json

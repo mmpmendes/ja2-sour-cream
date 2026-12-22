@@ -1,16 +1,17 @@
-# Private Sour Cream self-host — Phases 1–2
+# Private Sour Cream self-host — Phases 1–3
 
 This Docker Compose prototype serves the compiled Web engine and a protected
 read-only data API. The browser can keep verified assets in an origin-private
-cache. It does NOT include the original game files or a cloud save service.
+cache and synchronize saves through a private SQLite database. It does NOT
+include the original game files or contact a third-party cloud save service.
 No store credentials are needed.
 
 ## Prepare
 
 1. Build/stage the matching Web engine using the repository's WebAssembly build
-   workflow. The staged directory must include the eight engine/launcher files
-   (index.html, style.css, launcher.mjs, import.mjs, backup.mjs, ja2.js,
-   ja2.wasm, ja2.data), plus any additional launcher modules from this revision.
+   workflow. The staged directory must include the nine engine/launcher files
+   (index.html, style.css, launcher.mjs, import.mjs, backup.mjs, sync.mjs,
+   ja2.js, ja2.wasm, ja2.data).
    The compiled motor is mounted read-only in this phase rather than rebuilt by
    the backend Dockerfile. Do not copy the original game or videos into it.
 2. Keep the original `Data` directory separate, using your own acquired game.
@@ -40,14 +41,17 @@ docker compose ps
 Open http://127.0.0.1:8085/ on the host only; use the configured local owner
 username and password. Select the server game data mode. The progress screen
 shows transfer and verification. Use Play to start; local-folder mode remains
-available. Saves remain in the browser in this version; export .sav or .scsaves
-before moving to a different browser or site address.
+available. Saves are first committed in the browser and then synchronized
+with the private server; export .sav or .scsaves remains supported.
 
 For access from another machine, put the service behind your private HTTPS
 reverse proxy (or VPN plus HTTPS). Keep the published port bound to loopback,
 with the proxy on the same host; for a containerized proxy use a private
 shared network instead of publishing to all interfaces. Forward the original
-Host and Authorization header; the app, not an arbitrary identity header,
+Host and Authorization header. Set `SOURCREAM_PUBLIC_ORIGIN` to the exact
+external HTTPS origin (scheme, host and optional port, no path), so write
+requests can be checked against the trusted configured origin. The app, not
+an arbitrary identity header,
 enforces owner credentials. Do not expose a raw unencrypted HTTP port to the
 network. Avoid CDN/shared caches, and do not publicly distribute game data.
 HTTPS also enables browser storage and integrity APIs.
@@ -78,8 +82,63 @@ HTTPS also enables browser storage and integrity APIs.
   saved campaigns have been exported.
 - Cache use does not grant offline access: each load must obtain the current
   manifest from the authenticated private server. Do not expose assets through
-  a shared CDN or distribute the original data. Server saves and Android sync
-  come later.
+  a shared CDN or distribute the original data. Native Android server sync comes later.
+
+## Server saves (Phase 3)
+
+The private single-owner API stores save bytes and metadata transactionally in
+SQLite at `/state/saves.sqlite3`, in the named volume `sourcream-state`.
+The original game directory, static engine, password mount and root filesystem
+are still read-only. No saves are sent to any external service.
+
+- The server keeps up to five revisions per named slot, up to 128 slots and
+  a 256 MiB logical save-data quota. A save is 432 bytes to 8 MiB; hash
+  verification and conditional revisions protect against stale writes.
+- Browser saves persist first. Synchronization retries when possible without
+  requiring the tab to remain online during a campaign. A new browser restores
+  the server's saves before Play; if storage or network fails, local saves are
+  still usable. The game must already have been started to continue playing
+  without network; the next launch needs the authenticated manifest.
+- Conflicts preserve both versions rather than silently discarding progress.
+  Choose the desired named save in the in-game load menu. Native raw .sav and
+  .scsaves export/import remain available. No deletion is propagated between
+  devices. Use the same engine, original game version, language and mods on
+  all devices.
+- This is single-owner, not a multi-user account management service. With
+  shared computers use a separate browser profile; closing a tab does not
+  revoke stored Basic credentials or local saves. Do not rely on browser cache
+  as a backup.
+
+### Back up and recover the state volume
+
+Stop the service to make a consistent archive of the entire SQLite volume,
+including any WAL/SHM files. Keep backups private (they contain campaigns).
+From deploy/selfhost, confirm the actual volume name first, especially if
+Compose project names are customized:
+
+```sh
+docker compose ps -a
+docker volume ls --filter label=com.docker.compose.volume=sourcream-state
+# Set to the exact volume that belongs to this project:
+```
+
+Use the exact volume name in the following commands:
+```sh
+volume=selfhost_sourcream-state
+mkdir -p -m 700 backups
+docker compose stop sourcream
+docker run --rm -v "$volume:/state:ro" -v "$PWD/backups:/backup" \
+  --entrypoint sh sour-cream-selfhost:local -c 'umask 077; tar -czf /backup/state-$(date -u +%Y%m%dT%H%M%SZ).tgz -C /state .'
+docker compose start sourcream
+```
+
+Use a new empty volume for recovery verification rather than overwriting the
+live volume. Stop the destination service before restoring; preserve numeric
+UID/GID metadata (archive from the trusted owner only). A clean test project
+can then mount the restored volume at /state. Check API save names and hashes
+before switching production. Never use `docker compose down -v` for updates:
+it removes the save database. Do not copy only `saves.sqlite3` while the service
+is active. The original game data and credentials are separate backups.
 
 ## Verify
 
@@ -94,6 +153,7 @@ and persistence of an independent test save.
 
 For actual game testing on a private loopback deployment, run
 `web/tests/selfhost-real-smoke.cjs` as documented in its environment checks.
-It creates a temporary separate browser profile, starts a campaign, creates
-a test save, reopens the browser, and asserts zero game asset downloads
-on the second load. Original data is never written.
+Use a fresh disposable server save volume. It starts a campaign in a temporary
+profile, syncs a real save, reopens with zero game asset downloads, simulates
+an offline save and reconnection, and loads the campaign in another clean
+Chrome profile. Original data is never written.
