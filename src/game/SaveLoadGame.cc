@@ -94,6 +94,7 @@
 #include "Strategic_AI.h"
 #include "Strategic_Event_Handler.h"
 #include "Strategic_Mines.h"
+#include "Strategic.h"
 #include "Strategic_Movement.h"
 #include "Strategic_Status.h"
 #include "Strategic_Town_Loyalty.h"
@@ -635,6 +636,7 @@ static void LoadOppListInfoFromSavedGame(HWFILE);
 static void LoadPreRandomNumbersFromSaveGameFile(HWFILE);
 static void LoadSavedMercProfiles(HWFILE, UINT32 savegame_version, bool stracLinuxFormat);
 static void LoadSoldierStructure(HWFILE, UINT32 savegame_version, bool stracLinuxFormat);
+static void RepairPlayerMercsInInvalidSector();
 static void LoadTacticalStatusFromSavedGame(HWFILE, bool stracLinuxFormat);
 static void LoadWatchedLocsFromSavedGame(HWFILE);
 static void TruncateStrategicGroupSizes(void);
@@ -1032,6 +1034,8 @@ void LoadSavedGame(const ST::string &saveName)
 
 	InitAI();
 
+	RepairPlayerMercsInInvalidSector();
+
 	// Update the mercs in the sector with the new soldier info
 	UpdateMercsInSector();
 
@@ -1225,6 +1229,34 @@ static void SaveMercProfiles(HWFILE const f)
 	f->write(impSlotStates, sizeof(impSlotStates));
 }
 
+/* TEMPORARY: remove around 2027-05, together with its two calls and its test.
+ *
+ * Exists only for issue #2576. Builds from #2460 (2026-09-02) on made an I.M.P.
+ * in a slot past 164 with no approach factors, and from #2472 (2026-09-24) on
+ * in every slot, so the character's leadership counted for nothing when
+ * talking an NPC round. Their reputation tolerance was 0 instead of 101 too,
+ * which sinks morale every day it is below 50, and their opinions of the other
+ * mercs were all 0. New characters get the first two from the defaults of
+ * MERCPROFILESTRUCT and the opinions from GiveIMPCharacterOpinions; this mends
+ * the few that were made in between, in saves and in exported
+ * mercprofile.*.json files. Nothing in play changes an approach factor, so all
+ * four at 0 is the mark of such a character. Opinions it has learned since are
+ * kept. */
+static void RepairIMPWithoutApproachFactors(MERCPROFILESTRUCT& p)
+{
+	if (std::any_of(std::begin(p.usApproachFactor), std::end(p.usApproachFactor),
+		[](UINT16 const factor) { return factor != 0; })) return;
+
+	MERCPROFILESTRUCT defaults{};
+	GiveIMPCharacterOpinions(defaults);
+	std::copy(std::begin(defaults.usApproachFactor), std::end(defaults.usApproachFactor), std::begin(p.usApproachFactor));
+	p.bReputationTolerance = defaults.bReputationTolerance;
+	for (size_t i = 0; i != lengthof(p.bMercOpinion); ++i)
+	{
+		if (p.bMercOpinion[i] == 0) p.bMercOpinion[i] = defaults.bMercOpinion[i];
+	}
+}
+
 ST::string IMPSavedProfileCreateFilename(const ST::string& nickname)
 {
 	return ST::format("mercprofile.{}.json", nickname);
@@ -1259,6 +1291,7 @@ ProfileID IMPSavedProfileLoadMercProfile(const ST::string& nickname)
 	MERCPROFILESTRUCT& profile_new = gMercProfiles[profile];
 	profile_new = profile_saved;
 	profile_new.bMercStatus = MERC_OK;
+	RepairIMPWithoutApproachFactors(profile_new); // TEMPORARY, see there
 	// The slot is not held until the player confirms the character.
 	profile_new.impSlotState = IMPSlotState::FREE;
 	return profile;
@@ -1361,6 +1394,12 @@ static void LoadSavedMercProfiles(HWFILE const f, UINT32 const savegame_version,
 	BYTE impSlotStates[NUM_PROFILES];
 	f->read(impSlotStates, profiles_in_save);
 	for (UINT32 i = 0; i != profiles_in_save; ++i) gMercProfiles[i].impSlotState = static_cast<IMPSlotState>(impSlotStates[i]);
+
+	// TEMPORARY, see RepairIMPWithoutApproachFactors
+	for (MERCPROFILESTRUCT& p : gMercProfiles)
+	{
+		if (p.impSlotState == IMPSlotState::TAKEN) RepairIMPWithoutApproachFactors(p);
+	}
 }
 
 
@@ -1389,6 +1428,55 @@ static void SaveSoldierStructure(HWFILE const f)
 		f->write(&has_keyring, sizeof(has_keyring));
 		if (!has_keyring) continue;
 		f->write(s.pKeyRing, NUM_KEYS * sizeof(KEY_ON_RING));
+	}
+}
+
+
+/* A crash while changing sectors could leave player mercs and their group in
+ * an invalid sector (e.g. sector 0/0 after the exit grid crash of #2487). The
+ * emergency savegame written at that moment could be loaded, but the squad
+ * was stuck nowhere and could not be moved. Put them back into the sector
+ * that was loaded when saving or, if there is none, into the previous sector
+ * of their group. */
+static void RepairPlayerMercsInInvalidSector()
+{
+	FOR_EACH_PLAYER_GROUP(g)
+	{
+		if (g->ubSector.IsValid()) continue;
+		SGPSector const target = gWorldSector.IsValid() ? gWorldSector : g->ubPrev;
+		if (!target.IsValid()) continue;
+		SLOGW("Repairing player group {} in invalid sector {},{},{}: moving it to {}",
+			g->ubGroupID, g->ubSector.x, g->ubSector.y, g->ubSector.z, target.AsLongString());
+		g->ubSector        = target;
+		g->ubNext          = target;
+		g->ubPrev          = target;
+		g->fBetweenSectors = FALSE;
+	}
+
+	FOR_EACH_IN_TEAM(s, OUR_TEAM)
+	{
+		if (s->sSector.IsValid()) continue;
+		if (s->bAssignment == IN_TRANSIT || s->bAssignment == ASSIGNMENT_DEAD) continue;
+		GROUP const* const g = s->ubGroupID ? GetGroup(s->ubGroupID) : NULL;
+		SGPSector const target =
+			gWorldSector.IsValid()           ? gWorldSector :
+			g && g->ubSector.IsValid()       ? g->ubSector  :
+			SGPSector();
+		if (!target.IsValid()) continue;
+		SLOGW("Repairing {} in invalid sector {},{},{}: moving to {}",
+			s->name, s->sSector.x, s->sSector.y, s->sSector.z, target.AsLongString());
+		s->sSector         = target;
+		s->fBetweenSectors = FALSE;
+		// Place them where they were standing, if known
+		if (target == gWorldSector && s->sGridNo != NOWHERE)
+		{
+			s->ubStrategicInsertionCode = INSERTION_CODE_GRIDNO;
+			s->usStrategicInsertionData = s->sGridNo;
+		}
+		else
+		{
+			s->ubStrategicInsertionCode = INSERTION_CODE_CENTER;
+		}
 	}
 }
 
@@ -2682,6 +2770,30 @@ TEST(SaveLoadGameTest, mercProfilesFromOlderSave)
 	}
 
 	GCM = oldGCM;
+}
+
+// TEMPORARY, goes with RepairIMPWithoutApproachFactors
+TEST(SaveLoadGame, anIMPWithoutApproachFactorsIsRepaired)
+{
+	MERCPROFILESTRUCT p{};
+	for (auto& factor : p.usApproachFactor) factor = 0;
+	p.bReputationTolerance = 0;
+	p.bMercOpinion[66] = 4; // learned since, kept
+	RepairIMPWithoutApproachFactors(p);
+	for (UINT16 const factor : p.usApproachFactor) EXPECT_EQ(factor, 100);
+	EXPECT_EQ(p.bReputationTolerance, 101);
+	EXPECT_EQ(p.bMercOpinion[16], 8);
+	EXPECT_EQ(p.bMercOpinion[66], 4);
+
+	MERCPROFILESTRUCT q{};
+	for (auto& factor : q.usApproachFactor) factor = 0;
+	q.bReputationTolerance = 0;
+	q.usApproachFactor[1] = 75; // has its own, left alone
+	RepairIMPWithoutApproachFactors(q);
+	EXPECT_EQ(q.usApproachFactor[0], 0);
+	EXPECT_EQ(q.usApproachFactor[1], 75);
+	EXPECT_EQ(q.bReputationTolerance, 0);
+	EXPECT_EQ(q.bMercOpinion[16], 0);
 }
 
 #endif
