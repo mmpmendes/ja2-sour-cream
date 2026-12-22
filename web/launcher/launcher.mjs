@@ -1,4 +1,4 @@
-import {makeBackup, readBackup, saveKey} from './backup.mjs';
+import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
 import {clearFolder, gameRoot, importFolder, planFolder} from './import.mjs';
 
 const choose = document.querySelector('#game-directory');
@@ -23,11 +23,16 @@ const profileDir = '/ja2-profile';
 const saveDir = profileDir + '/SavedGames';
 const exportSaves = document.querySelector('#backup-export');
 const importSaves = document.querySelector('#backup-import');
+const rawExport = document.querySelector('#save-export');
+const rawName = document.querySelector('#save-export-name');
 const backupStatus = document.querySelector('#backup-status');
 let backupBusy = false;
 
 function updateControls() {
     exportSaves.disabled = !ready || backupBusy;
+    refreshSaveChoices();
+    rawName.disabled = !ready || backupBusy || !rawName.options.length;
+    rawExport.disabled = rawName.disabled || !rawName.value;
     importSaves.disabled = !ready || !persistent || started || aborted || backupBusy;
     play.disabled = !selected || started || aborted || backupBusy;
 }
@@ -36,6 +41,52 @@ function savedFiles(fs) {
     return fs.analyzePath(saveDir).exists
         ? fs.readdir(saveDir).filter(name => /\.sav$/i.test(name)) : [];
 }
+
+function refreshSaveChoices() {
+    if (!ready) return;
+    const selectedName = rawName.value;
+    let names = [];
+    try { names = savedFiles(Module.FS).sort(); }
+    catch { /* No accessible saves yet. */ }
+    if (names.length === rawName.options.length &&
+        names.every((name, index) => rawName.options[index].value === name)) return;
+    rawName.replaceChildren(...names.map(name => new Option(name, name)));
+    if (names.includes(selectedName)) rawName.value = selectedName;
+}
+
+function download(blob, name) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+rawName.addEventListener('change', updateControls);
+rawExport.addEventListener('click', () => {
+    if (!ready || backupBusy || !rawName.value) return;
+    backupBusy = true;
+    const name = rawName.value;
+    updateControls();
+    try {
+        const fs = Module.FS;
+        if (!savedFiles(fs).includes(name)) throw new Error('This save no longer exists.');
+        const path = saveDir + '/' + name;
+        const stat = fs.lstat(path);
+        if (!fs.isFile(stat.mode) || stat.size > 8 * 1024 * 1024) {
+            throw new Error('This save is unsupported or exceeds the size limit.');
+        }
+        download(makeRawSave(name, fs.readFile(path)), name);
+        backupStatus.textContent = 'Save download started. Import the .sav on Android or desktop.';
+    } catch (error) {
+        backupStatus.textContent = 'Could not export save: ' + error.message;
+    } finally {
+        backupBusy = false;
+        updateControls();
+    }
+});
 
 exportSaves.addEventListener('click', async () => {
     if (!ready || backupBusy) return;
@@ -54,13 +105,7 @@ exportSaves.addEventListener('click', async () => {
             return {name, bytes: fs.readFile(path)};
         });
         const backup = await makeBackup(saves);
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(backup);
-        link.download = 'sour-cream-' + new Date().toISOString().slice(0, 10) + '.scsaves';
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        download(backup, 'sour-cream-' + new Date().toISOString().slice(0, 10) + '.scsaves');
         backupStatus.textContent = 'Backup download started: ' + saves.length + ' save(s). Keep the file somewhere safe.';
     } catch (error) {
         backupStatus.textContent = 'Could not export saves: ' + error.message;
@@ -79,12 +124,12 @@ importSaves.addEventListener('change', async () => {
     const fs = Module.FS;
     const written = [];
     try {
-        backupStatus.textContent = 'Checking the backup…';
-        const saves = await readBackup(file);
+        backupStatus.textContent = 'Checking the selected file…';
+        const saves = /\.sav$/i.test(file.name) ? [await readRawSave(file)] : await readBackup(file);
         const existing = fs.analyzePath(saveDir).exists ? fs.readdir(saveDir) : [];
         const names = new Set(existing.map(saveKey));
         if (saves.some(save => names.has(saveKey(save.name)))) {
-            throw new Error('Existing saves have the same names. Nothing was replaced. Use a clean browser profile to restore this backup.');
+            throw new Error('Existing saves have the same names. Nothing was replaced. Rename the file or import into a clean browser profile.');
         }
         fs.mkdirTree(saveDir);
         for (const {name, bytes} of saves) {
@@ -281,6 +326,7 @@ window.Module = {
     },
     webAutosaveMinutes: 0,
     onSaveWritten() {
+        queueMicrotask(updateControls);
         if (!persistent) {
             saveStatus.textContent = 'Saved for this tab only. Closing or reloading it will lose this save.';
             return;

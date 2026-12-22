@@ -2,7 +2,8 @@
 body { margin: 0; }
 main { margin: auto; max-width: 62rem; padding: 1rem; }
 section { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-button, input { font: inherit; max-width: 100%; }
+button, input, select { font: inherit; max-width: 100%; }
+#save-export-name { min-width: 0; }
 button { min-height: 2.75rem; }
 canvas { display: block; max-width: 100%; height: auto; background: #000; touch-action: none; }
 [hidden] { display: none; }
