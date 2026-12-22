@@ -29,6 +29,15 @@ const backupStatus = document.querySelector('#backup-status');
 let backupBusy = false;
 const useServer = document.querySelector('#server-data');
 const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhost"][content="enabled"]'));
+const localSupported = 'webkitdirectory' in choose;
+if (allowServer) {
+    document.title = 'Sour Cream | Private game server';
+    document.querySelector('#deployment-mode').textContent =
+        'Private game server. Saves stay in this browser in this version.';
+    document.querySelector('#data-explanation').textContent =
+        'Load game data from the private server, or select a local Data folder. Local files are never uploaded.';
+}
+
 const panel = document.querySelector('#server-progress');
 const stageLabel = document.querySelector('#server-stage');
 const detail = document.querySelector('#server-detail');
@@ -99,9 +108,10 @@ cancel.addEventListener('click', () => remote?.controller.abort());
 
 
 function updateControls() {
-    choose.disabled = !ready || started || aborted || backupBusy || dataBusy;
-    useServer.disabled = choose.disabled;
-    retryDownload.disabled = choose.disabled;
+    const loadingUnavailable = !ready || started || aborted || backupBusy || dataBusy;
+    choose.disabled = !localSupported || loadingUnavailable;
+    useServer.disabled = !allowServer || loadingUnavailable;
+    retryDownload.disabled = useServer.disabled;
     exportSaves.disabled = !ready || backupBusy || dataBusy;
     refreshSaveChoices();
     rawName.disabled = !ready || backupBusy || dataBusy || !rawName.options.length;
@@ -387,16 +397,17 @@ window.Module = {
             showFailure('The engine build is missing its externalized resources. Use the local preview build.');
             return;
         }
-        if (!('webkitdirectory' in choose)) {
+        if (!localSupported && !allowServer) {
             showFailure('This browser does not support selecting a directory. Try Chromium on a desktop.');
             return;
         }
         await restoreProfile();
         ready = true;
         if (aborted) return;
-        choose.disabled = false;
         updateControls();
-        say('Choose the installed game directory or its Data folder.');
+        say(allowServer
+            ? (localSupported ? 'Use server game data or choose the local Data folder.' : 'Use server game data.')
+            : 'Choose the installed game directory or its Data folder.');
     },
     webAutosaveMinutes: 0,
     onSaveWritten() {
