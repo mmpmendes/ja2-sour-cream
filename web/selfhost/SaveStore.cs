@@ -21,7 +21,7 @@ sealed class SaveStore
 
     public SaveStore(string path, string? externalOrigin)
     {
-        if (externalOrigin != null)
+        if (!string.IsNullOrEmpty(externalOrigin))
         {
             if (!Uri.TryCreate(externalOrigin, UriKind.Absolute, out var u) ||
                 u.Scheme != "https" || u.UserInfo.Length != 0 ||
@@ -101,7 +101,10 @@ sealed class SaveStore
         if (names.Count != 1 || !ValidName(names[0])) return Results.BadRequest();
         var name = names[0]!.Normalize();
         if (!ValidName(name)) return Results.BadRequest();
-        var key = name.ToLowerInvariant();
+        // Match browser folding for dotted I and conservatively treat both
+        // lowercase sigma forms as one slot (JS chooses final sigma contextually).
+        var key = name.Replace("\u0130", "i\u0307", StringComparison.Ordinal)
+            .ToLowerInvariant().Replace('\u03c2', '\u03c3');
         var hash = request.Headers["X-SourCream-Save-Sha256"].ToString().ToLowerInvariant();
         if (hash.Length != 64 || !LowerHex(hash)) return Results.BadRequest();
         if (!string.Equals(request.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))

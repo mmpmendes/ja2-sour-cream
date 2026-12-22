@@ -15,7 +15,7 @@ export ASPNETCORE_URLS="http://127.0.0.1:$port"
 export SOURCREAM_GAME_PATH="$tmp/data" SOURCREAM_WEB_ROOT="$tmp/site"
 export SOURCREAM_USERNAME=qa SOURCREAM_PASSWORD_FILE="$tmp/password"
 mkdir "$tmp/state"
-export SOURCREAM_STATE_PATH="$tmp/state"
+export SOURCREAM_STATE_PATH="$tmp/state" SOURCREAM_PUBLIC_ORIGIN=
 if env -u SOURCREAM_PASSWORD_FILE dotnet "$dll"; then echo 'Missing credential did not fail'; exit 1; fi
 ln -s "$tmp/password" "$tmp/data/link.slf"
 if dotnet "$dll"; then echo 'Symlink did not fail'; exit 1; fi
@@ -85,6 +85,10 @@ assert save["size"]==432 and save["revision"]==1 and save["name"]=="Café.sav"
 path="/api/saves/"+save["id"]
 assert put("CAFE\u0301.SAV",b,new)[0]==412
 assert req(path)[1]==a
+assert put("ΟΣ.sav",a,new)[0]==201
+assert put("ος.sav",b,new)[0]==412
+assert put("İ.sav",a,new)[0]==201
+assert put("i\u0307.sav",b,new)[0]==412
 with concurrent.futures.ThreadPoolExecutor(2) as pool:
     codes=sorted(pool.map(lambda data: put("Café.sav",data,{"If-Match":'"1"'})[0],(b,c)))
 assert codes==[200,412],codes
