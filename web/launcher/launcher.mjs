@@ -1,3 +1,4 @@
+import {syncSaves, saveDigest, validName, validSize} from './sync.mjs';
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
 import {clearFolder, gameRoot, importFolder, planFolder, importRemote, clearGameCache} from './import.mjs';
 
@@ -136,6 +137,119 @@ cacheClear.addEventListener('click', async () => {
 
 
 
+const syncPanel = document.querySelector('#server-sync');
+const syncStatus = document.querySelector('#server-sync-status');
+const syncRetry = document.querySelector('#server-sync-retry');
+const syncKey = 'sour-cream-save-revisions-v1';
+let syncMetadata = new Map();
+let syncBusy = false;
+let syncQueued = false;
+let syncPull = false;
+let syncTimer;
+let syncDelay = 1000;
+let saveGeneration = 0;
+let conflictSeen = false;
+
+function loadSyncMetadata() {
+    try {
+        const records = JSON.parse(localStorage.getItem(syncKey) || '[]');
+        if (Array.isArray(records) && records.length <= 512) syncMetadata = new Map(records);
+    } catch { /* Missing metadata is treated as unknown, never overwritten. */ }
+}
+
+function persistRevision(key, previous) {
+    syncMetadata.set(key, previous);
+    try { localStorage.setItem(syncKey, JSON.stringify([...syncMetadata].slice(-512))); }
+    catch { /* Preserve local/server copies even when preferences cannot be stored. */ }
+}
+
+function syncDisk(fs) {
+    return new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
+}
+
+async function storeServerSave(name, bytes, expectedHash) {
+    if (started || !syncPull || !validName(name) || !validSize(bytes.length)) throw new Error('Save transfer is not available during play.');
+    const fs = Module.FS;
+    fs.mkdirTree(saveDir);
+    const path = saveDir + '/' + name;
+    const previous = fs.analyzePath(path).exists ? fs.readFile(path) : null;
+    if (expectedHash === null ? previous !== null : !previous || await saveDigest(previous) !== expectedHash)
+        throw new Error('A local save changed during synchronization. Nothing was replaced.');
+    fs.writeFile(path,bytes);
+    try { await syncDisk(fs); }
+    catch (error) {
+        if (previous) fs.writeFile(path,previous);
+        else fs.unlink(path);
+        throw error;
+    }
+}
+
+function queueServerSync(immediate = false) {
+    if (!allowServer || !persistent) return;
+    syncQueued = true;
+    if (syncBusy) return;
+    if (immediate) clearTimeout(syncTimer);
+    else if (syncTimer) return;
+    syncTimer = setTimeout(() => {
+        syncTimer = undefined;
+        void runServerSync();
+    }, immediate ? 0 : syncDelay);
+}
+
+async function runServerSync() {
+    if (!allowServer || !persistent || syncBusy || pendingSave || syncing || backupBusy) {
+        if (syncQueued && !syncBusy) queueServerSync();
+        return;
+    }
+    syncQueued = false;
+    syncBusy = true;
+    syncPull = !started;
+    updateControls();
+    syncStatus.textContent = 'Synchronizing saves…';
+    syncRetry.hidden = true;
+    const fs = Module.FS;
+    const generation = saveGeneration;
+    try {
+        const snapshot = savedFiles(fs).filter(validName).flatMap(name => {
+            const stat = fs.lstat(saveDir + '/' + name);
+            return fs.isFile(stat.mode) && validSize(stat.size) ? [{name,size:stat.size}] : [];
+        });
+        const result = await syncSaves({
+            snapshot,
+            pull:syncPull,
+            read: async file => {
+                if (file.bytes) return file.bytes;
+                if (generation !== saveGeneration || pendingSave || syncing) return null;
+                const path = saveDir + '/' + file.name;
+                return fs.analyzePath(path).exists ? fs.readFile(path) : null;
+            },
+            store:storeServerSave,
+            known:key => syncMetadata.get(key),
+            acknowledge:persistRevision,
+        });
+        conflictSeen ||= result.conflicts;
+        syncStatus.textContent = conflictSeen
+            ? 'Save conflict: both versions were kept. Reopen the launcher if playing, then choose the version in Load Game.'
+            : 'Saves are synchronized with the server.';
+        syncDelay = 1000;
+    } catch (error) {
+        syncStatus.textContent = navigator.onLine
+            ? 'Saves kept locally. ' + (error.message || 'Synchronization failed.')
+            : 'Offline. Saves kept locally and will synchronize when online.';
+        syncRetry.hidden = false;
+        syncDelay = Math.min(60000, syncDelay * 2);
+        syncQueued = true;
+    } finally {
+        syncBusy = false;
+        syncPull = false;
+        updateControls();
+        if (syncQueued) queueServerSync();
+    }
+}
+
+syncRetry.addEventListener('click', () => queueServerSync(true));
+window.addEventListener('online', () => queueServerSync(true));
+
 function updateControls() {
     const loadingUnavailable = !ready || started || aborted || backupBusy || dataBusy;
     choose.disabled = !localSupported || loadingUnavailable;
@@ -147,8 +261,8 @@ function updateControls() {
     refreshSaveChoices();
     rawName.disabled = !ready || backupBusy || dataBusy || !rawName.options.length;
     rawExport.disabled = rawName.disabled || !rawName.value;
-    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy || dataBusy;
-    play.disabled = !selected || started || aborted || backupBusy || dataBusy;
+    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy || dataBusy || syncPull;
+    play.disabled = !selected || started || aborted || backupBusy || dataBusy || syncPull;
 }
 
 function savedFiles(fs) {
@@ -232,7 +346,7 @@ exportSaves.addEventListener('click', async () => {
 importSaves.addEventListener('change', async () => {
     const file = importSaves.files[0];
     importSaves.value = '';
-    if (!file || !ready || !persistent || started || aborted || backupBusy || dataBusy) return;
+    if (!file || !ready || !persistent || started || aborted || backupBusy || dataBusy || syncPull) return;
     backupBusy = true;
     updateControls();
     const fs = Module.FS;
@@ -255,6 +369,8 @@ importSaves.addEventListener('change', async () => {
         }
         // Only possible before Play, so no game save or retry can race this write.
         await new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
+        saveGeneration++;
+        queueServerSync(true);
         backupStatus.textContent = 'Imported ' + saves.length + ' save(s) into this browser. Use Load Game after Play.';
     } catch (error) {
         for (const path of written) if (fs.analyzePath(path).exists) fs.unlink(path);
@@ -312,6 +428,8 @@ function flushProfile() {
             queueMicrotask(flushProfile);
         } else {
             saveStatus.textContent = 'Saved in this browser.';
+            saveGeneration++;
+            queueServerSync(true);
         }
     };
     try { Module.FS.syncfs(false, finish); }
@@ -433,6 +551,11 @@ window.Module = {
             return;
         }
         await restoreProfile();
+        if (allowServer && persistent) {
+            loadSyncMetadata();
+            syncPanel.hidden = false;
+            await runServerSync();
+        }
         ready = true;
         if (aborted) return;
         updateControls();
@@ -483,7 +606,7 @@ choose.addEventListener('change', async () => {
 });
 
 play.addEventListener('click', () => {
-    if (!selected || started || aborted || backupBusy || dataBusy) return;
+    if (!selected || started || aborted || backupBusy || dataBusy || syncPull) return;
     started = true;
     choose.disabled = true;
     updateControls();

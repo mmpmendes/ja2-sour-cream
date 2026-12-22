@@ -10,13 +10,14 @@ const bytes = Buffer.alloc(1048576, 42);
 let api = 0;
 const staticTypes = new Map([
     ['/style.css','text/css'], ['/launcher.mjs','text/javascript'],
-    ['/backup.mjs','text/javascript'], ['/import.mjs','text/javascript'],
+    ['/backup.mjs','text/javascript'], ['/sync.mjs','text/javascript'], ['/import.mjs','text/javascript'],
     ['/ja2.js','text/javascript'], ['/ja2.wasm','application/wasm'],
     ['/ja2.data','application/octet-stream'],
 ]);
 const server = createServer(async (req, res) => {
     try {
         if (req.method !== 'GET') {res.writeHead(405);res.end();return;}
+        if (req.url === '/api/saves') {res.end(JSON.stringify({saves:[]}));return;}
         if (req.url === '/api/game/manifest') {
             ++api;
             res.setHeader('content-type','application/json');
