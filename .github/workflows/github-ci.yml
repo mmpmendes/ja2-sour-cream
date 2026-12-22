@@ -8,14 +8,15 @@ on:
     types: [ opened, synchronize, reopened ]
 
 jobs:
-  # macOS CI is temporarily paused; restore the matrix entries to re-enable it.
+  # Sour Cream keeps macOS build and lint runners paused.
   ci-build:
     strategy:
       fail-fast: false
       matrix:
         cfg:
+        # the coverity scan reads its runner image from this entry
         - name: Linux
-          os: ubuntu-22.04
+          os: ubuntu-24.04
           target: linux
 
         - name: Linux mingw64

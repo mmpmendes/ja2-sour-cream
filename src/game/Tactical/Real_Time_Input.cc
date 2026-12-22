@@ -1343,9 +1343,14 @@ void GetRTMousePositionInput(UIEventKind* const puiNewEvent)
 void TacticalViewPortTouchCallbackRT(MOUSE_REGION* region, UINT32 reason) {
 	static GridNo gLastUpGridNo = NOWHERE;
 	static SOLDIERTYPE* gLastDownUIFullTarget = NULL;
+	static bool fIgnoreNextFingerUp = false;
 
 	if (reason & MSYS_CALLBACK_REASON_TFINGER_DOUBLETAP) {
-		if (gLastUpGridNo != NOWHERE && gLastUpGridNo == guiCurrentCursorGridNo) {
+		if (HandleTouchQuickExchange()) {
+			// Double tap on a civilian next to the selected merc: exchange places
+			fIgnoreNextFingerUp = true;
+			guiPendingOverrideEvent = A_CHANGE_TO_MOVE;
+		} else if (gLastUpGridNo != NOWHERE && gLastUpGridNo == guiCurrentCursorGridNo) {
 			switch( gCurrentUIMode )
 			{
 				case CONFIRM_MOVE_MODE:
@@ -1409,6 +1414,9 @@ void TacticalViewPortTouchCallbackRT(MOUSE_REGION* region, UINT32 reason) {
 		gUIFingersDown = 0;
 		gLastDownUIFullTarget = nullptr;
 
+		const bool consumedTap = fIgnoreNextFingerUp;
+		fIgnoreNextFingerUp = false;
+
 		if (gCurrentUIMode == PAN_MODE || guiPendingOverrideEvent == P_PANMODE) {
 			gLastUpGridNo = NOWHERE;
 			if (gCurrentUIMode == PAN_MODE) {
@@ -1417,6 +1425,12 @@ void TacticalViewPortTouchCallbackRT(MOUSE_REGION* region, UINT32 reason) {
 				// The press and release can be processed before the next UI frame.
 				guiPendingOverrideEvent = A_CHANGE_TO_MOVE;
 			}
+			return;
+		}
+
+		// Quick exchange already handled this tap on press.
+		if (consumedTap) {
+			gLastUpGridNo = NOWHERE;
 			return;
 		}
 
