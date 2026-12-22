@@ -1,4 +1,4 @@
-# Private Sour Cream self-host — Phases 1–3
+# Private Sour Cream self-host — Phases 1–4
 
 This Docker Compose prototype serves the compiled Web engine and a protected
 read-only data API. The browser can keep verified assets in an origin-private
@@ -9,9 +9,9 @@ No store credentials are needed.
 ## Prepare
 
 1. Build/stage the matching Web engine using the repository's WebAssembly build
-   workflow. The staged directory must include the nine engine/launcher files
+   workflow. The staged directory must include the ten engine/launcher files
    (index.html, style.css, launcher.mjs, import.mjs, backup.mjs, sync.mjs,
-   ja2.js, ja2.wasm, ja2.data).
+   devices.mjs, ja2.js, ja2.wasm, ja2.data).
    The compiled motor is mounted read-only in this phase rather than rebuilt by
    the backend Dockerfile. Do not copy the original game or videos into it.
 2. Keep the original `Data` directory separate, using your own acquired game.
@@ -82,7 +82,7 @@ HTTPS also enables browser storage and integrity APIs.
   saved campaigns have been exported.
 - Cache use does not grant offline access: each load must obtain the current
   manifest from the authenticated private server. Do not expose assets through
-  a shared CDN or distribute the original data. Native Android server sync comes later.
+  a shared CDN or distribute the original data. Native Android uses its own original game files and only synchronizes saves.
 
 ## Server saves (Phase 3)
 
@@ -111,6 +111,29 @@ are still read-only. No saves are sent to any external service.
   shared computers use a separate browser profile; closing a tab does not
   revoke stored Basic credentials or local saves. Do not rely on browser cache
   as a backup.
+
+## Pair an Android device (Phase 4)
+
+1. Access the private site using HTTPS and sign in as the owner. Open
+   **Manage Android devices**, give the device a name (e.g. Pixel), and generate
+   a token. Copy it now; the server stores only its SHA-256 digest and cannot
+   show it again.
+2. On the Android launcher Data tab, configure the private HTTPS origin
+   (scheme and hostname, no path) and paste the token. The token grants access
+   only to the save API, not the game files, engine or owner controls. The app
+   must still have its own original game Data folder imported.
+3. Synchronize before starting a game and after returning from the game to
+   the launcher. Keep the local copy if the connection fails; retry in the
+   launcher. Revisions and conflict copies use the same protocol as Web.
+4. To disconnect, clear the device credentials in the app. In the Web owner
+   panel revoke the token to prevent future access. A backup restored from
+   an older date can also restore old token digests; review and revoke any
+   device again as needed. Backups must be treated as private.
+
+Production requires HTTPS with a normally trusted certificate. Do not
+disable certificate verification. Loopback HTTP is for a debug-only isolated
+emulator test, not remote installation. No store account credentials are
+needed and the owner password must not be used as an Android device token.
 
 ### Back up and recover the state volume
 

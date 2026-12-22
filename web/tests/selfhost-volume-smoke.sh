@@ -24,7 +24,7 @@ trap cleanup EXIT
 mkdir "$tmp/site" "$tmp/data"
 # No original assets or saves.
 printf '<!doctype html><head></head><body>test</body>\n' > "$tmp/site/index.html"
-touch "$tmp/site/"{style.css,launcher.mjs,backup.mjs,import.mjs,sync.mjs,ja2.js,ja2.wasm,ja2.data}
+touch "$tmp/site/"{style.css,launcher.mjs,backup.mjs,import.mjs,sync.mjs,devices.mjs,ja2.js,ja2.wasm,ja2.data}
 printf 'Synthetic game archive' > "$tmp/data/Binarydata.slf"
 python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$tmp/password"
 chmod 644 "$tmp/password"
