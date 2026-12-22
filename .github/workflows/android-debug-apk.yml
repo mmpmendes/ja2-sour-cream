@@ -77,9 +77,9 @@ jobs:
             armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
           echo "RUSTUP_TOOLCHAIN=$rust_version" >> "$GITHUB_ENV"
 
-      - name: Assemble debug APK
+      - name: Run Android unit tests and assemble debug APK
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify the signature and native libraries
         shell: bash
