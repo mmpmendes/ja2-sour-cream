@@ -161,7 +161,7 @@ const {createHash} = require('node:crypto');
         await context.close(); context=null; delivered.clear();
         await open(profileB);
         await page.goto(url.href);
-        await page.waitForFunction(name=>Module.FS?.analyzePath('/ja2-profile/SavedGames/'+name).exists,offlineName,{timeout:60000});
+        await page.waitForFunction(()=>document.querySelector('#server-sync-status').textContent==='Saves are synchronized with the server.',null,{timeout:60000});
         assert.deepEqual(await page.evaluate(name=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/'+name)),saves[0]),savedBytes);
         assert.deepEqual(await page.evaluate(name=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/'+name)),offlineName),offlineBytes);
         await page.locator('#server-data').click();

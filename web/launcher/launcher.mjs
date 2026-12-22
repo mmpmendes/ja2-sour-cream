@@ -34,9 +34,9 @@ const localSupported = 'webkitdirectory' in choose;
 if (allowServer) {
     document.title = 'Sour Cream | Private game server';
     document.querySelector('#deployment-mode').textContent =
-        'Private game server. Saves stay in this browser in this version.';
+        'Private game server. Saves are stored locally first and synchronized with your private server.';
     document.querySelector('#data-explanation').textContent =
-        'Load game data from the private server, or select a local Data folder. Local files are never uploaded.';
+        'Load game data from the private server, or select a local Data folder. Original game data selected locally is never uploaded.';
 }
 
 const panel = document.querySelector('#server-progress');
