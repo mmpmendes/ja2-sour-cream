@@ -1,3 +1,4 @@
+import {setupDeviceManager} from './devices.mjs';
 import {syncSaves, saveDigest, validName, validSize} from './sync.mjs';
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
 import {clearFolder, gameRoot, importFolder, planFolder, importRemote, clearGameCache} from './import.mjs';
@@ -30,6 +31,7 @@ const backupStatus = document.querySelector('#backup-status');
 let backupBusy = false;
 const useServer = document.querySelector('#server-data');
 const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhost"][content="enabled"]'));
+if (allowServer) setupDeviceManager();
 const localSupported = 'webkitdirectory' in choose;
 if (allowServer) {
     document.title = 'Sour Cream | Private game server';

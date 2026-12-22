@@ -10,7 +10,7 @@ const bytes = Buffer.alloc(1048576, 42);
 let api = 0;
 const staticTypes = new Map([
     ['/style.css','text/css'], ['/launcher.mjs','text/javascript'],
-    ['/backup.mjs','text/javascript'], ['/sync.mjs','text/javascript'], ['/import.mjs','text/javascript'],
+    ['/backup.mjs','text/javascript'], ['/sync.mjs','text/javascript'], ['/devices.mjs','text/javascript'], ['/import.mjs','text/javascript'],
     ['/ja2.js','text/javascript'], ['/ja2.wasm','application/wasm'],
     ['/ja2.data','application/octet-stream'],
 ]);

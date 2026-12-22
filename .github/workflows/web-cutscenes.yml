@@ -84,4 +84,5 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/web-test/node_modules"
           node web/tests/selfhost-progress-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-cache-smoke.cjs "$RUNNER_TEMP/web-preview"
+          node web/tests/selfhost-devices-smoke.cjs
           node web/tests/cutscenes-smoke.cjs "$url" "$RUNNER_TEMP/splashscreen.webm"

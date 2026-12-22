@@ -47,6 +47,29 @@
       <p id="server-sync-status" role="status"></p>
       <button id="server-sync-retry" type="button" hidden>Retry save synchronization</button>
     </section>
+    <button id="android-devices-open" type="button" hidden>Manage Android devices</button>
+    <dialog id="android-devices" aria-labelledby="android-devices-title">
+      <h2 id="android-devices-title">Android devices</h2>
+      <p>In the Android app, enter your private HTTPS server origin and a device token.
+        Only generate tokens for devices you own. You can revoke access here.</p>
+      <label for="android-device-origin">Server origin</label>
+      <input id="android-device-origin" readonly>
+      <form id="android-device-create" autocomplete="off">
+        <label for="android-device-name">Device name</label>
+        <input id="android-device-name" required maxlength="64" autocomplete="off">
+        <button id="android-device-add" type="submit">Generate device token</button>
+      </form>
+      <div id="android-device-secret" hidden>
+        <p>This token is only shown now. Paste it into the Android app. Closing or leaving this page clears the display.</p>
+        <label for="android-device-token">One-time display of device token</label>
+        <input id="android-device-token" type="text" readonly autocomplete="off" spellcheck="false">
+        <button id="android-device-copy" type="button">Copy token</button>
+      </div>
+      <p id="android-device-status" role="status"></p>
+      <ul id="android-device-list" aria-label="Registered Android devices"></ul>
+      <button id="android-devices-refresh" type="button">Refresh list</button>
+      <button id="android-devices-close" type="button">Close</button>
+    </dialog>
     <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
     <section aria-label="Portable save backups">
       <button id="backup-export" type="button" disabled>Export saves (.scsaves)</button>
