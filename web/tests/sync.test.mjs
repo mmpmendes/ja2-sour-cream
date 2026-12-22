@@ -48,7 +48,7 @@ test('profile B receives A exact bytes and updates only before Play',async()=>{
     a.files.set(name,data(1)); await a.run(false);
     await b.run(); assert.deepEqual(b.files.get(name),data(1));
     a.files.set(name,data(2)); await a.run(false);
-    await b.run(false); assert.deepEqual(b.files.get(name),data(1));
+    assert.equal((await b.run(false)).remotePending,true); assert.deepEqual(b.files.get(name),data(1));
     await b.run(); assert.deepEqual(b.files.get(name),data(2));
 });
 test('simultaneous divergent updates preserve both and deduplicate conflict retries',async()=>{

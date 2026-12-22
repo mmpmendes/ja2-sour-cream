@@ -89,15 +89,16 @@ function conflictName(name, hash, index) {
 // Play and must durably commit bytes, without overwriting an unexpected value.
 export async function syncSaves({fetcher = fetch, snapshot, read, store, known, acknowledge, pull}) {
     let remote = await list(fetcher);
-    let conflicts = false;
+    let conflicts = false, remotePending = false, skipped = 0;
     const local = new Map();
     const seen = new Set();
     for (const file of snapshot) {
-        if (!validName(file.name)) continue;
+        if (!validName(file.name)) { skipped++; continue; }
         const key = saveKey(file.name);
         if (seen.has(key)) throw new Error('Local save names collide. Rename one and retry; nothing was replaced.');
         seen.add(key);
         if (validSize(file.size)) local.set(key,file);
+        else skipped++;
     }
     for (const [key, file] of local) {
         const bytes = await read(file);
@@ -110,7 +111,7 @@ export async function syncSaves({fetcher = fetch, snapshot, read, store, known, 
             if (pull) {
                 await store(file.name, await download(fetcher, latest), hash);
                 acknowledge(key, latest);
-            }
+            } else remotePending = true;
             continue;
         }
         if (!latest || (previous?.id === latest.id && previous?.revision === latest.revision &&
@@ -157,5 +158,6 @@ export async function syncSaves({fetcher = fetch, snapshot, read, store, known, 
         await store(save.name, await download(fetcher, save), null);
         acknowledge(key, save);
     }
-    return {conflicts};
+    if (!pull && [...remote.keys()].some(key => !local.has(key))) remotePending = true;
+    return {conflicts, remotePending, skipped};
 }

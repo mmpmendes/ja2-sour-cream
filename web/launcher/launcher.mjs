@@ -210,9 +210,9 @@ async function runServerSync() {
     const fs = Module.FS;
     const generation = saveGeneration;
     try {
-        const snapshot = savedFiles(fs).filter(validName).flatMap(name => {
+        const snapshot = savedFiles(fs).flatMap(name => {
             const stat = fs.lstat(saveDir + '/' + name);
-            return fs.isFile(stat.mode) && validSize(stat.size) ? [{name,size:stat.size}] : [];
+            return fs.isFile(stat.mode) ? [{name,size:stat.size}] : [];
         });
         const result = await syncSaves({
             snapshot,
@@ -230,6 +230,8 @@ async function runServerSync() {
         conflictSeen ||= result.conflicts;
         syncStatus.textContent = conflictSeen
             ? 'Save conflict: both versions were kept. Reopen the launcher if playing, then choose the version in Load Game.'
+            : result.remotePending ? 'Newer or additional server saves are available. Reopen the launcher to load them.'
+            : result.skipped ? 'Some local saves are outside the server name or size limits.'
             : 'Saves are synchronized with the server.';
         syncDelay = 1000;
     } catch (error) {
