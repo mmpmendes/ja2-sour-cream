@@ -82,4 +82,5 @@ jobs:
           url=http://127.0.0.1:8765/
           curl -fsS --retry 5 --retry-connrefused --retry-max-time 15 -o /dev/null "${url}ja2.wasm"
           export NODE_PATH="$RUNNER_TEMP/web-test/node_modules"
+          node web/tests/selfhost-progress-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/cutscenes-smoke.cjs "$url" "$RUNNER_TEMP/splashscreen.webm"

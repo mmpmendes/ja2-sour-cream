@@ -1,0 +1,36 @@
+name: Private self-host backend
+
+on:
+  pull_request:
+    branches: [web-enhancement]
+    paths:
+      - 'web/selfhost/**'
+      - 'deploy/selfhost/**'
+      - '.github/workflows/selfhost-ci.yml'
+  push:
+    branches: [web-enhancement]
+    paths:
+      - 'web/selfhost/**'
+      - 'deploy/selfhost/**'
+      - '.github/workflows/selfhost-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  selfhost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and verify with synthetic game archives
+        run: |
+          dotnet build web/selfhost/SourCream.SelfHost.csproj -c Release
+          bash web/selfhost/smoke.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll"
+      - name: Check packaging
+        run: |
+          docker compose --env-file deploy/selfhost/.env.example -f deploy/selfhost/compose.yaml config --quiet
+          docker build -t sour-cream-selfhost:ci web/selfhost
