@@ -105,6 +105,10 @@ enum class ScalingQuality(val value: String) {
 }
 
 class ConfigurationModel : ViewModel() {
+    internal companion object {
+        private val fileGate = AtomicBoolean(false)
+        val fileWorkActive get() = fileGate.get()
+    }
 
     val importBusy = MutableLiveData(false)
     val importBytes = MutableLiveData(0L)
@@ -114,7 +118,8 @@ class ConfigurationModel : ViewModel() {
     private var cancel = AtomicBoolean()
 
     fun importGame(context: Context, tree: Uri) {
-        if (importBusy.value == true) return
+        if (importBusy.value == true || saveBusy.value == true || StracciatellaActivity.gameAlive ||
+            !fileGate.compareAndSet(false, true)) return
         val selection = GameDataSelection(context.applicationContext)
         importBusy.value = true
         importBytes.value = 0
@@ -124,7 +129,7 @@ class ConfigurationModel : ViewModel() {
         worker.execute {
             try {
                 val path = selection.importTree(tree, request::get) { importBytes.postValue(it) }
-                main.post { setVanillaGameDir(path.absolutePath); importBusy.value = false }
+                main.post { fileGate.set(false); setVanillaGameDir(path.absolutePath); importBusy.value = false }
             } catch (e: Exception) {
                 val error = when (e) {
                     is ScopedGameImport.InvalidData -> R.string.import_game_invalid
@@ -134,7 +139,7 @@ class ConfigurationModel : ViewModel() {
                     is IOException, is SecurityException -> R.string.import_game_failed
                     else -> R.string.import_game_failed
                 }
-                main.post { importError.value = error; importBusy.value = false }
+                main.post { fileGate.set(false); importError.value = error; importBusy.value = false }
             }
         }
     }
@@ -146,7 +151,8 @@ class ConfigurationModel : ViewModel() {
     var exportSaveName: String? = null
 
     fun transferSave(context: Context, uri: Uri, exportName: String? = null) {
-        if (saveBusy.value == true || importBusy.value == true) return
+        if (saveBusy.value == true || importBusy.value == true || StracciatellaActivity.gameAlive ||
+            !fileGate.compareAndSet(false, true)) return
         val files = ScopedSaveFiles(context.applicationContext)
         saveBusy.value = true
         saveMessage.value = null
@@ -164,7 +170,33 @@ class ConfigurationModel : ViewModel() {
             } catch (_: Exception) {
                 R.string.scoped_save_failed
             }
-            main.post { saveMessage.value = result; saveBusy.value = false }
+            main.post { fileGate.set(false); saveMessage.value = result; saveBusy.value = false }
+        }
+    }
+
+    val syncStatus = MutableLiveData<Int?>()
+    internal fun syncSaves(context: Context, change: SyncCredentials? = null, disconnect: Boolean = false, done: () -> Unit = {}) {
+        if (saveBusy.value == true || importBusy.value == true || StracciatellaActivity.gameAlive) return
+        val app = context.applicationContext
+        val secrets = SaveSyncSecrets(app)
+        if (!disconnect && change == null && !secrets.connected()) { done(); return }
+        if (!fileGate.compareAndSet(false, true)) return
+        saveBusy.value = true
+        syncStatus.value = R.string.sync_working
+        worker.execute {
+            val result = try {
+                if (disconnect) {
+                    secrets.disconnect()
+                    R.string.sync_off
+                } else {
+                    if (change != null) secrets.write(change)
+                    val credentials = secrets.read() ?: error("No configuration")
+                    val conflicts = PrivateSaveSync(java.io.File(app.filesDir, ".ja2/SavedGames"),
+                        secrets.state(credentials), HttpSaveSyncApi(credentials)).run()
+                    if (conflicts == 0) R.string.sync_ok else R.string.sync_conflict
+                }
+            } catch (_: Exception) { R.string.sync_failed }
+            main.post { fileGate.set(false); syncStatus.value = result; saveBusy.value = false; done() }
         }
     }
 

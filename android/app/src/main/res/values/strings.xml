@@ -66,4 +66,18 @@
     <string name="scoped_save_failed">Could not transfer the save. Select a readable .sav file or a writable destination.</string>
     <string name="scoped_save_already_exists">A save with this name already exists. Nothing was replaced.</string>
     <string name="scoped_save_legacy">Saves in the old external folder were left untouched. Import the .sav files you want to use.</string>
+    <string name="sync_title">Save sync</string>
+    <string name="sync_configure">Configure</string>
+    <string name="sync_connect">Connect</string>
+    <string name="sync_server">Server origin (https://…)</string>
+    <string name="sync_token">Android token from the Web launcher</string>
+    <string name="sync_invalid">Enter a valid server origin and Android token.</string>
+    <string name="sync_retry">Sync now / retry</string>
+    <string name="sync_disconnect">Disconnect (keep saves)</string>
+    <string name="sync_on">Connected</string>
+    <string name="sync_off">Local saves only</string>
+    <string name="sync_working">Synchronizing saves…</string>
+    <string name="sync_ok">Saves synchronized</string>
+    <string name="sync_conflict">Some saves differ or are not eligible. Local copies are kept.</string>
+    <string name="sync_failed">Sync unavailable. Local saves are still playable.</string>
 </resources>

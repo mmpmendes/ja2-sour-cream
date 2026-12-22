@@ -1,9 +1,28 @@
 package io.github.ja2stracciatella
 
 import android.view.View
+import android.os.Bundle
 import org.libsdl.app.SDLActivity
 
 open class StracciatellaActivity : SDLActivity() {
+    companion object {
+        @Volatile private var activityAlive = false
+        @Volatile private var retiringThread: Thread? = null
+        internal val gameAlive get() = activityAlive || retiringThread?.isAlive == true
+        internal fun setLaunching(launching: Boolean) { activityAlive = launching }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        activityAlive = true
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onDestroy() {
+        retiringThread = mSDLThread
+        super.onDestroy()
+        activityAlive = false
+    }
+
     override fun getLibraries(): Array<String?>? {
         return arrayOf(
             "SDL3",
