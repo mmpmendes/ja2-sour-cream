@@ -28,7 +28,7 @@ static async Task Start()
     RequirePlainPath(root);
 
     var assets = new[] { "index.html", "style.css", "launcher.mjs", "backup.mjs", "import.mjs",
-        "ja2.js", "ja2.wasm", "ja2.data" };
+        "ja2.js", "ja2.wasm", "ja2.data", "sync.mjs" };
     var filesByUrl = new Dictionary<string, string>(StringComparer.Ordinal);
     foreach (var asset in assets)
     {
@@ -117,6 +117,12 @@ static async Task Start()
         }
     });
 
+    var state = new DirectoryInfo(Absolute("SOURCREAM_STATE_PATH"));
+    RequirePlainPath(state);
+    if (new[] { root.FullName, staticRoot.FullName }.Any(tree =>
+        (state.FullName + "/").StartsWith(Path.TrimEndingDirectorySeparator(tree) + "/", StringComparison.OrdinalIgnoreCase)))
+        throw new InvalidDataException();
+    new SaveStore(state.FullName, Environment.GetEnvironmentVariable("SOURCREAM_PUBLIC_ORIGIN")).Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0
         ? Results.Json(new { version, totalBytes = total, files = publicFiles })
