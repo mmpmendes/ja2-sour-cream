@@ -1,0 +1,111 @@
+# SC-12 — Sour Cream Web self-hosted
+## Plano de implementação e critérios de aceitação
+
+**Estado:** proposta para aprovação; não implementada nem instalada num servidor.
+**Base:** web-enhancement sincronizada com upstream (#77); transferência de gravações individuais (.sav) proposta no PR #79. Confirmar a integração do #79 antes de iniciar código.
+**Escopo:** instalação pessoal, privada, para uma cópia do jogo adquirida pelo proprietário. Não publicar nem empacotar os ficheiros originais, vídeos ou gravações em GitHub/registry. Acesso privado não é uma confirmação de direitos de redistribuição.
+
+## 1. Objetivo
+
+Abrir uma URL própria, escolher Continuar e jogar no Chrome sem voltar a iniciar sessão na loja, sem selecionar o diretório do jogo em cada sessão e sem copiar o progresso manualmente entre browsers. O proprietário coloca a sua instalação original no servidor uma única vez. Continuar a suportar o modo local atual e o intercâmbio .sav com Android.
+
+A primeira visita de cada browser continua a necessitar de transferir os dados para executar WebAssembly; a cache evita transferências repetidas enquanto permanecer disponível. Não é streaming de vídeo: o motor corre no cliente. Firefox/Safari e Chrome Android são metas de compatibilidade posteriores à referência Chrome desktop.
+
+## 2. Estado medido e limitações
+
+- Pacote Web atual: oito ficheiros estáticos (HTML, CSS, JS, módulos, WASM e recursos do motor), aproximadamente 12 MB descomprimidos. Os dados originais não estão no pacote.
+- Dados originais da instalação local usada no teste: 178 ficheiros, 902 176 064 bytes (~860 MiB), maior ficheiro ~221 MiB. Medição na bancada, não uma especificação universal.
+- O importador Web atual copia Data para MEMFS (/ja2-local/data), com limite de 1 GiB. Uma cache OPFS ocupa disco, mas não elimina o uso de memória do motor. Evitar várias cópias completas dos dados em RAM; medir pico de memória sobretudo em dispositivos móveis.
+- Os saves atuais vivem por origem no IDBFS (/ja2-profile/SavedGames). PR #79 acrescenta importação/exportação de .sav sem conversão, preservando também .scsaves.
+- Android e Chrome já abriram uma campanha transferida nos dois sentidos. Atualização Android testada no emulador; não modificar a instalação real indiscriminadamente.
+
+## 3. Arquitetura proposta
+
+Um serviço Docker ASP.NET Core/.NET 10 Minimal API serve o launcher e o motor Web estático, API de dados e API de saves. Pode ficar atrás do reverse proxy HTTPS já existente (por exemplo Nginx/Caddy). Um único processo no servidor é suficiente; o motor não precisa de correr nele. O Dockerfile deve usar SDK/runtime da mesma versão suportada e fixar imagens para builds reproduzíveis. Não requer PostgreSQL ou Redis na primeira versão.
+
+```
+Browser autenticado
+    | HTTPS / mesma origem
+Reverse proxy / TLS / controlo de acesso
+    |
+sour-cream-web (static + API)
+    |-- /app/wwwroot    motor compilado, incluído na imagem
+    |-- /game/Data      ficheiros originais, bind mount só de leitura
+    |-- /game/movies    WebM opcionais do proprietário, só de leitura
+    |-- /state          manifestos, SQLite, saves e versões, volume RW
+```
+
+A primeira instalação será single-owner. Escolher previamente um mecanismo de acesso: VPN/rede privada e proxy autenticado com identidade fiável, ou sessão própria segura. Nunca aceitar identidade proveniente de headers arbitrários da Internet. A app deve arrancar em modo self-host apenas com autenticação configurada e recusar pedidos não autenticados, incluindo URL direta de assets e vídeos. Usar HTTPS fora de localhost para as APIs do browser; TLS do proxy; sem CORS aberto. O backend não precisa das credenciais GOG.
+
+### Exemplo de configuração pretendida (não utilizável antes da implementação)
+
+```yaml
+services:
+  sourcream:
+    image: sour-cream-web:selfhost
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      SOURCREAM_MODE: selfhost
+      SOURCREAM_GAME_PATH: /game/Data
+      SOURCREAM_STATE_PATH: /state
+    volumes:
+      - ./original/Data:/game/Data:ro
+      - ./movies:/game/movies:ro
+      - sourcream-state:/state
+volumes:
+  sourcream-state:
+```
+
+Se o proxy correr noutra rede Docker, preferir uma rede privada partilhada sem publicar a porta no host; configurar a autenticação de forma explícita. A imagem não deve conter Data. Configuração e README devem explicar criação da pasta, UID/permissões, TLS, saúde e atualização. O comando final é `docker compose up -d --build` depois de configurado; preservar o volume state durante updates.
+
+## 4. Fases e entregáveis
+
+### SC12-01 — Loader remoto e servidor privado mínimo
+- Introduzir opções independentes «Jogar a partir do servidor» e «Escolher dados locais». Não remover o modo atual.
+- API GET /api/game/manifest retorna versão/formato, tamanho total, IDs opacos, caminhos relativos permitidos, comprimento e SHA-256 por ficheiro. Gerar uma vez por versão do diretório, de forma consistente. Alterações exigem novo manifest; bloquear dataset inconsistente.
+- API GET /api/game/files/{id} entrega apenas entradas desse manifest. Sem paths fornecidos pelo browser, directory listing ou acesso a ficheiros fora de Data; validar symlinks, case/Unicode ambiguidades, duplicados, tamanho e hashes. Evitar zip integral e descompressão no cliente.
+- Reutilizar importação para /ja2-local/data: validação central de paths, progressos em bytes e cancelamento. Transferir sequencialmente ou com concorrência pequena, sem construir um blob com todos os dados. Antes de Play, verificar completude e integridade; falha limpa e recomeça.
+- Endpoint de health sem detalhes sensíveis; logs não registam caminhos do host, conteúdo ou saves. Teste com fixture sintética e com a cópia GOG local em ambiente privado.
+- **Aceitação:** após início de sessão no próprio servidor, Chrome numa sessão nova abre o menu, inicia campanha e grava sem escolher pasta nem entrar na GOG; acesso não autorizado e tentativas de fuga do diretório rejeitados; sem mudança nos ficheiros originais; modo local continua a passar.
+
+### SC12-02 — Cache de dados por versão (OPFS)
+- Cache dos ficheiros originais por hash/versão de manifest na Origin Private File System, em streaming quando suportado; não confundir com MEMFS do motor. Índice de conclusão e limpeza de staging quando houver falha/cancelamento.
+- Consultar quota disponível e pedir persistência de armazenamento quando apropriado; persistência não é garantida. Se OPFS/quota não disponível, oferecer modo remoto temporário ou pasta local. Só descarregar ficheiros ausentes/alterados.
+- Separar cache de assets da persistência de saves; botão «Limpar dados do jogo em cache» não toca nas gravações. Não manter cache de assets através de proxy/CDN partilhado. Em computador partilhado, modo sem cache e remoção explícita no logout; autenticação continua necessária para usar a aplicação online.
+- Usar cache como fonte do loader, sem carregar todas as cópias em memória ao mesmo tempo; medir RAM. Se necessário, estudar filesystem virtual/lazy-read com adaptação do motor, como trabalho separado; não prometer execução em qualquer telefone antes de medir.
+- **Aceitação:** primeira sessão transfere os bytes necessários; reabertura na mesma origem/browser não transfere novamente os assets inalterados (medir requests e bytes); manifest alterado só atualiza ficheiros necessários; interrupção não compromete cache boa; quota reduzida não destrói saves; cache limpa recupera normalmente.
+
+### SC12-03 — Sincronização fiável das gravações Web
+- Conservar IDBFS como cópia local de trabalho; ao concluir save, fazer sync local primeiro, depois enfileirar upload. UI indica «local», «a sincronizar», «no servidor», «conflito», «offline» ou erro. Retry com backoff; não depender exclusivamente de unload.
+- API: GET /api/saves (metadados e revisões), GET /api/saves/{id} (bytes), PUT/POST /api/saves (criar/nova versão mediante revisão). Usar If-Match/ETag ou revisão como controlo otimista; validar extensão, basename, tamanho, hash, quota e proprietário; armazenar nomes sem os interpretar como caminhos. Single-owner inicialmente, modelo já separa user/slots por identidade.
+- SQLite guarda identidade, save ID, nome, hash, timestamp do servidor, revisão e histórico. Bytes em ficheiros com publicação atómica após validação; reconciliar metadados/ficheiros no startup se operação interrompida. Definir retenção configurável (ex. últimas 5 revisões por slot) sem eliminar a última boa cópia. Backups coerentes do volume.
+- Autosaves do mesmo nome de dispositivos distintos não se sobrepõem: revisão/ID por campanha e dispositivo, conflito explícito. Nunca escolher só por relógio local. Em conflito guardar as duas versões, mostrar origem e horário; escolher manualmente, sem apagar automaticamente.
+- Restaurar antes de Play ou após fechar campanha, nunca substituir ficheiro que o motor está a usar. Preserve export/import .sav e .scsaves já existentes. Writes autenticados, proteção CSRF (token/Origin), limites por utilizador e rate limit; downloads de saves no-store.
+- **Aceitação:** Chrome A grava, fecha; Chrome B em perfil limpo retoma a mesma campanha sem importar ficheiro manualmente; sem rede é possível gravar localmente e sincronizar depois; alterações paralelas preservam ambas; logout/conta não pode aceder a saves de outra; backup e restauro verificados.
+
+### SC12-04 — Android e sessões entre dispositivos
+- Inicialmente manter solução .sav manual já validada, sem mexer na app Android atual. Depois acrescentar ligação opcional ao servidor em Settings/Data, usando autenticação adequada (token por dispositivo, armazenamento seguro, HTTPS). Revogação de dispositivo e sessão própria; não reutilizar passwords da loja.
+- Puxar saves antes de Play e empurrar gravações após fecho ou conclusão do save mediante integração explícita do motor. Sem substituir ficheiros em jogo. Mesmo protocolo de revisão/conflitos da Web.
+- Validar primeiro emulador, depois Pixel ARM64 numa única sessão; assinatura compatível para updates, sem desinstalar a app existente para contornar erros.
+- **Aceitação:** PC Chrome → Pixel → PC continua o mesmo progresso, sincronização offline/reconexão e conflito testados; a opção local continua funcional.
+
+### SC12-05 — Docker, compatibilidade e entrega
+- Dockerfile multi-stage para criar/empacotar motor e backend; Compose de exemplo e .env.example sem segredos; volumes originais RO e state RW. Executar como non-root, rede restrita; backup/restore e rollback de versão documentados. Atualizar o motor sem reenviar assets nem apagar saves.
+- Servir WASM com MIME application/wasm; HTTPS e headers adequados; se futura build usar threads, validar COOP/COEP e subsistemas antes de ativar. Sem deploy externo automático.
+- Matriz: Chrome PC referência (jogar real, áudio, teclado, saves, vídeo inicial); Chrome Pixel em seguida para Web opcional; Firefox e Safari recentes só após medição (WASM, OPFS, quota, áudio, vídeo, touch e orientação). Android nativo continua prioridade em móvel; tamanho dos dados pode limitar browsers.
+- E2E real em deployment Docker de teste isolado; inicialização com cache fria/quente, atualização do jogo, retorno após reinício do container, falha de rede, upload concorrente, segurança (sem credenciais/exposição, path traversal, CSRF, limites, ficheiro corrupto). Logs e testes não contêm os dados originais.
+- **Aceitação:** instalar a partir de Compose e pasta local; abrir URL HTTPS, autenticação privada e jogar. Atualização preserva estado, rollback e restauro recuperam a campanha. Publicação de instância real exige escolha explícita do proprietário e validação de acesso.
+
+## 5. Metas de desempenho e métricas
+
+- 1.ª visita: volume observado ~902 MB; ideal teórico a 100 Mbps ~72 s, a 30 Mbps ~4 min, sem protocolo/I/O. Mostrar progresso e tamanho previsto. A ligação do servidor e do cliente limitam a transferência.
+- Visita seguinte: zero bytes dos assets inalterados após validada a cache; ainda há manifest/launcher e leitura disk→MEMFS. Medir tempo para chegar ao menu, pico de memória e tempo de transferência; não prometer tempo fixo.
+- Saves: testar com tamanhos reais (~0,4 MB na campanha de teste); limites per-file e por conta, contagem do histórico, escrita atómica e recuperação após container reiniciado.
+
+## 6. Dependências, exclusões e sequência de PRs
+
+Começar com #79 integrado e verde. PRs pequenos: (1) loader remoto+servidor mínimo; (2) cache; (3) API de saves+sincronização Web; (4) Android; (5) deployment e compatibilidade. Cada PR traz testes e guia de uso, sem misturar game data, saves ou vídeos. Sem merge automático de código não validado. Não tocar na produção nem credenciais existentes. Não adicionar multiplayer, contas públicas, distribuição do jogo, DRM, streaming remoto ou PWA offline na primeira versão.
+
+**Recomendação:** executar SC12-01 antes de qualquer API de saves. Se o único objetivo for jogar remotamente sem transferir os assets para o cliente, uma sessão de desktop remoto no browser seria alternativa, mas necessita processamento e streaming de vídeo no servidor; não é a arquitetura escolhida.
