@@ -449,6 +449,7 @@ endif()
 
 add_custom_target(package-appimage
     COMMAND rm -rf *.AppImage
+    COMMAND ${CMAKE_COMMAND} -E make_directory AppDir
     # appimagetool needs a raster icon in the AppDir root to create .DirIcon.
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/logo-256.png"

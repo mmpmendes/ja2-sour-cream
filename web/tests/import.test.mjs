@@ -75,3 +75,38 @@ test('replace an import, preserve exact bytes and remove partial files on failur
     clearFolder(fs);
     assert.equal(fs.files.size, 0);
 });
+
+
+const androidFile = (folder, document, name = document.split('/').at(-1)) => ({
+    ...file('tree/' + encodeURIComponent(folder) + '/document/' + encodeURIComponent(document)),
+    name,
+});
+
+test('accept Chrome Android local document IDs for install root or Data folder', () => {
+    const root = 'primary:Download/JA2-Test';
+    const p = planFolder([
+        androidFile(root, root + '/data/Binarydata.slf'),
+        androidFile(root, root + '/data/Speech/Olá %2F.wav'),
+        androidFile(root, root + '/test.sav'),
+    ]);
+    assert.deepEqual(p.entries.map(entry => entry.path), ['data/Binarydata.slf', 'data/Speech/Olá %2F.wav']);
+    const data = '128F-7CA2:Games/JA2/Data';
+    assert.equal(planFolder([androidFile(data, data + '/Maps.slf')]).entries[0].path, 'data/Maps.slf');
+});
+
+test('reject Android siblings, escape segments, mismatched name, volume, and mixed roots', () => {
+    const root = 'primary:Download/JA2-Test';
+    for (const invalid of [
+        androidFile(root, root + '-other/data/Maps.slf'),
+        androidFile(root, root + '/data/../Maps.slf'),
+        androidFile(root, root + '/data/Maps.slf', 'other.slf'),
+        androidFile(root, '1234-ABCD:Download/JA2-Test/data/Maps.slf'),
+        androidFile(root, root + '/data/Bad\\path.slf'),
+        {...androidFile(root, root + '/data/Maps.slf'), webkitRelativePath: 'tree/primary%3A%ZZ/document/primary%3Athing'},
+    ]) assert.throws(() => planFolder([invalid]), /Android folder/);
+    const good = androidFile(root, root + '/data/Maps.slf');
+    const other = 'primary:Documents/JA2-Test';
+    assert.throws(() => planFolder([good, androidFile(other, other + '/data/foo.slf')]), /only one/);
+    assert.throws(() => planFolder([good, file('JA2-Test/Data/Foo.slf')]), /only one/);
+    assert.equal(planFolder([file('Data/percent%2Fname.slf')]).entries[0].path, 'data/percent%2Fname.slf');
+});

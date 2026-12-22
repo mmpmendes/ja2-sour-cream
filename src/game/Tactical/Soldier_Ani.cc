@@ -18,7 +18,6 @@
 #include "Handle_UI.h"
 #include "Event_Pump.h"
 #include "OppList.h"
-#include "LightEffects.h"
 #include "Lighting.h"
 #include "AI.h"
 #include "RenderWorld.h"
@@ -1610,8 +1609,6 @@ BOOLEAN AdjustToNextAnimationFrame( SOLDIERTYPE *pSoldier )
 							MakeNoise(pSoldier, pSoldier->sGridNo, pSoldier->bLevel, pSoldier->ubDoorOpeningNoise, NOISE_CREAKING);
 							//gfDelayResolvingBestSighting = FALSE;
 
-							UpdateLightCoverageOnStructureChange(pSoldier->sPendingActionData2);
-
 							gInterruptProvoker = pSoldier;
 							AllTeamsLookForAll( TRUE );
 
@@ -2977,6 +2974,13 @@ BOOLEAN HandleSoldierDeath( SOLDIERTYPE *pSoldier , BOOLEAN *pfMadeCorpse )
 			{
 				// Release attacker
 				SLOGD("Releasesoldierattacker, code 497 = handle soldier death");
+				ReleaseSoldiersAttacker( pSoldier );
+			}
+			else if ( pSoldier->bBeingAttackedCount > 1 )
+			{
+				// Release hits the corpse won't finish
+				pSoldier->bBeingAttackedCount--;
+				SLOGD("Releasesoldierattacker, pending hits on external death");
 				ReleaseSoldiersAttacker( pSoldier );
 			}
 		}
