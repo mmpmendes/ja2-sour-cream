@@ -54,6 +54,7 @@ const cacheStatus = document.querySelector('#server-cache-status');
 cacheControls.hidden = !allowServer;
 const cacheMessages = {
     enabled: 'Game cache enabled on this browser. The browser may reclaim storage.',
+    'response-cache': 'Compatible game cache enabled. The browser may reclaim storage.',
     disabled: 'Cache not used or written for this load. Existing cache stays until cleared.',
     unavailable: 'Game cache unavailable or busy. Loading directly from the server.',
     'read-only': 'Could not write game cache (storage may be full). Loading directly when needed.',

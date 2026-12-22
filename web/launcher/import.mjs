@@ -159,6 +159,8 @@ async function remoteRequest(url, signal, request) {
 // or remove other origin data. Entries are immutable, addressed by SHA-256.
 export const gameCacheName = 'sourcream-game-cache-v1';
 const cacheLock = 'sourcream-game-cache-v1';
+export const responseCacheName = 'sourcream-game-responses-v1';
+const responsePrefix = '/.__sourcream_game_cache__/';
 // Do not consume the entire origin quota: IDBFS needs room for saves.
 const saveHeadroom = 128 * 1024 * 1024;
 
@@ -169,7 +171,7 @@ async function digest(bytes) {
 
 async function withCacheLock(work, fallback) {
     const nav = globalThis.navigator;
-    if (!nav?.storage?.getDirectory || !nav?.locks?.request) return fallback();
+    if (!nav?.locks?.request) return fallback();
     let entered = false;
     try {
         return await nav.locks.request(cacheLock, {ifAvailable:true}, async lock => {
@@ -187,10 +189,92 @@ async function withCacheLock(work, fallback) {
 
 export async function clearGameCache() {
     return withCacheLock(async storage => {
-        const root = await storage.getDirectory();
-        try { await root.removeEntry(gameCacheName, {recursive:true}); }
-        catch (error) { if (error.name !== 'NotFoundError') throw error; }
+        let supported = false, failure = null;
+        if (storage?.getDirectory) {
+            supported = true;
+            try {
+                const root = await storage.getDirectory();
+                await root.removeEntry(gameCacheName, {recursive:true});
+            } catch (error) { if (error.name !== 'NotFoundError') failure = error; }
+        }
+        try {
+            if (globalThis.caches?.delete) {
+                supported = true;
+                await globalThis.caches.delete(responseCacheName);
+            }
+        } catch (error) { failure = error; }
+        if (!supported || failure) throw failure || new Error('Game cache unavailable.');
     }, () => { throw new Error('Game cache unavailable or in use in another tab.'); });
+}
+
+async function verifyQuota(storage, size) {
+    if (!storage?.estimate) return;
+    const {quota, usage} = await storage.estimate();
+    if (Number.isFinite(quota) && Number.isFinite(usage) && quota - usage < size + saveHeadroom)
+        throw new Error('Insufficient game cache space with save headroom.');
+}
+
+function requestPersistence(storage) {
+    // Don't block loading on a permission prompt.
+    if (storage?.persist) Promise.resolve().then(() => storage.persist()).catch(() => {});
+}
+
+// WebKit and other browsers may expose Cache Storage but not OPFS. This is a
+// separate named local store, not HTTP caching or a service worker: no fetch is
+// performed for these synthetic keys. Always obtain the authenticated manifest.
+async function openResponseCache(storage, plan, onCache) {
+    const cache = await globalThis.caches.open(responseCacheName);
+    const key = hash => new URL(responsePrefix + hash, location.origin).href;
+    const wanted = new Set(plan.entries.map(({file}) => key(file.sha256)));
+    let writable = true;
+    try {
+        for (const request of await cache.keys()) {
+            if (!wanted.has(request.url)) await cache.delete(request);
+        }
+    } catch { writable = false; onCache('read-only'); }
+    requestPersistence(storage);
+    return {
+        async read(file) {
+            try {
+                const url = key(file.sha256);
+                const response = await cache.match(url);
+                if (!response) return null;
+                const bytes = new Uint8Array(file.size);
+                let offset = 0;
+                const reader = response.body.getReader();
+                try {
+                    for (;;) {
+                        const {done, value} = await reader.read();
+                        if (done) break;
+                        if (offset + value.byteLength > file.size) throw new Error('Invalid cached file size.');
+                        bytes.set(value, offset);
+                        offset += value.byteLength;
+                    }
+                } finally {
+                    await reader.cancel().catch(() => {});
+                    reader.releaseLock();
+                }
+                if (offset === file.size && await digest(bytes) === file.sha256) return bytes;
+            } catch { /* Treat corrupt/inaccessible entries as misses. */ }
+            await cache.delete(key(file.sha256)).catch(() => {});
+            return null;
+        },
+        async write(file, bytes, signal) {
+            if (!writable) return;
+            try {
+                signal.throwIfAborted();
+                await verifyQuota(storage, bytes.length);
+                signal.throwIfAborted();
+                // Only complete verified bytes are put into the named store.
+                await cache.put(key(file.sha256), new Response(bytes));
+            } catch {
+                await cache.delete(key(file.sha256)).catch(() => {});
+                signal.throwIfAborted();
+                writable = false;
+                onCache('read-only');
+            }
+        },
+    };
 }
 
 async function openGameCache(storage, plan, onCache) {
@@ -210,7 +294,7 @@ async function openGameCache(storage, plan, onCache) {
     }
     // A denied persistence request is fine: browser eviction remains possible.
     // Do not block starting a game on a permission prompt.
-    if (storage.persist) Promise.resolve().then(() => storage.persist()).catch(() => {});
+    requestPersistence(storage);
     return {
         async read(file) {
             try {
@@ -230,12 +314,7 @@ async function openGameCache(storage, plan, onCache) {
             let stream;
             try {
                 signal.throwIfAborted();
-                if (storage.estimate) {
-                    const {quota, usage} = await storage.estimate();
-                    if (Number.isFinite(quota) && Number.isFinite(usage) &&
-                        quota - usage < bytes.length + saveHeadroom)
-                        throw new Error('Insufficient game cache space with save headroom.');
-                }
+                await verifyQuota(storage, bytes.length);
                 const handle = await dir.getFileHandle(file.sha256, {create:true});
                 stream = await handle.createWritable();
                 await stream.write(bytes);
@@ -325,9 +404,22 @@ export async function importRemote(fs, {signal, report, request = fetch, useCach
         return await withCacheLock(async storage => {
             let cache;
             try {
+                // Keep using an existing fallback cache after browser upgrades
+                // rather than duplicating the entire dataset in another store.
+                if (globalThis.caches?.has && await globalThis.caches.has(responseCacheName)) {
+                    onCache('response-cache');
+                    cache = await openResponseCache(storage, plan, onCache);
+                }
+            } catch { /* Try OPFS instead. */ }
+            if (!cache) try {
                 onCache('enabled');
                 cache = await openGameCache(storage, plan, onCache);
-            } catch { return withoutCache(); }
+            } catch {
+                try {
+                    onCache('response-cache');
+                    cache = await openResponseCache(storage, plan, onCache);
+                } catch { return withoutCache(); }
+            }
             return load(cache);
         }, withoutCache);
     } catch (error) {

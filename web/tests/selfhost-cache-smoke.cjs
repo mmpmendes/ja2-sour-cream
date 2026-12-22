@@ -185,12 +185,28 @@ const server = createServer(async (req,res)=>{
         await load(['a','b']);assert.deepEqual(await cacheKeys(),[]);
         assert.match(await page.locator('#server-cache-status').textContent(),/Could not write/);
         await checkSave();
+        // Cache Storage is a compatibility fallback when OPFS is absent.
         await close();await open(()=>{Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});});
+        await load(['a','b']);
+        assert.match(await page.locator('#server-cache-status').textContent(),/Compatible game cache/);
+        await close();await open(()=>{Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});});
+        await load([]);
+        await page.evaluate(async()=>{await caches.open('unrelated-cache');});
+        await page.locator('#server-cache-clear').click();
+        await page.waitForFunction(()=>document.querySelector('#server-cache-status').textContent.startsWith('Game cache cleared'));
+        assert.equal(await page.evaluate(()=>caches.has('unrelated-cache')),true);
+        assert.equal(await page.evaluate(()=>caches.has('sourcream-game-responses-v1')),false);
+        await checkSave();
+        // Both storage APIs unavailable: still play from the server.
+        await close();await open(()=>{
+            Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});
+            Object.defineProperty(window,'caches',{value:undefined});
+        });
         await load(['a','b']);
         assert.match(await page.locator('#server-cache-status').textContent(),/unavailable/);
         await checkSave();
         assert.deepEqual(errors,[]);
-        console.log('BROWSER_GAME_CACHE_OK: restart, delta, corrupt repair, auth, lock, opt-out, clear, cancel/retry, quota and write error, unavailable, save isolation');
+        console.log('BROWSER_GAME_CACHE_OK: restart, delta, corrupt repair, auth, lock, opt-out, clear, cancel/retry, quota and write error, compatible cache fallback, unavailable, save isolation');
     }finally{
         if(context)await close();
         await fs.rm(profile,{recursive:true,force:true});
