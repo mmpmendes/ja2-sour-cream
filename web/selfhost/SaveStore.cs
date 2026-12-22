@@ -4,7 +4,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.Data.Sqlite;
 
-sealed class SaveStore
+sealed partial class SaveStore
 {
     const int MaxSave = 8 * 1024 * 1024;
     const int Quota = 256 * 1024 * 1024;
@@ -36,6 +36,10 @@ sealed class SaveStore
         using var c = Open();
         Cmd(c, null, """
             PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS device (
+                id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+                created TEXT NOT NULL, digest BLOB NOT NULL UNIQUE
+            );
             CREATE TABLE IF NOT EXISTS slot (
                 id TEXT PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
                 revision INTEGER NOT NULL
@@ -85,17 +89,13 @@ sealed class SaveStore
         });
 
         app.MapPut("/api/saves", (Delegate)Put);
+        MapDevices(app);
     }
 
     async Task<IResult> Put(HttpContext http)
     {
         var request = http.Request;
-        var expectedOrigin = origin ?? request.Scheme + "://" + request.Host.Value;
-        if (request.Headers["X-SourCream-Sync"] != "1" ||
-            request.Headers["Sec-Fetch-Site"].Any(v => v != "same-origin" && v != "none") ||
-            (request.Headers.TryGetValue("Origin", out var suppliedOrigin) &&
-                (suppliedOrigin.Count != 1 || !string.Equals(suppliedOrigin[0], expectedOrigin, StringComparison.OrdinalIgnoreCase))))
-            return Results.StatusCode(403);
+        if (!AllowWrite(request)) return Results.StatusCode(403);
 
         var names = request.Query["name"];
         if (names.Count != 1 || !ValidName(names[0])) return Results.BadRequest();
@@ -136,6 +136,9 @@ sealed class SaveStore
 
         using var c = Open();
         using var tx = c.BeginTransaction(deferred: false);
+        // An upload may have started before its device was revoked.
+        if (http.Items.TryGetValue(DeviceDigestKey, out var deviceDigest) &&
+            !RegisteredDevice(c, tx, (byte[])deviceDigest!)) return Results.Unauthorized();
         Save? current;
         using (var q = Cmd(c, tx, """
             SELECT s.id,s.name,length(h.data),h.sha256,h.revision,h.updated
@@ -170,6 +173,15 @@ sealed class SaveStore
         http.Response.Headers.ETag = ETag(next);
         return Results.Json(new { save = new Save(id, current?.Name ?? name, bytes.Length, hash, next, now) },
             statusCode: create ? 201 : 200);
+    }
+
+    bool AllowWrite(HttpRequest request)
+    {
+        var expectedOrigin = origin ?? request.Scheme + "://" + request.Host.Value;
+        return !(request.Headers["X-SourCream-Sync"] != "1" ||
+            request.Headers["Sec-Fetch-Site"].Any(v => v != "same-origin" && v != "none") ||
+            (request.Headers.TryGetValue("Origin", out var suppliedOrigin) &&
+                (suppliedOrigin.Count != 1 || !string.Equals(suppliedOrigin[0], expectedOrigin, StringComparison.OrdinalIgnoreCase))));
     }
 
     SqliteConnection Open()

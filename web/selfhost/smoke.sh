@@ -7,7 +7,7 @@ pid=
 trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
 mkdir "$tmp/data" "$tmp/site"
 printf '<!doctype html><head></head><body>test</body>\n' > "$tmp/site/index.html"
-touch "$tmp/site/"{style.css,launcher.mjs,backup.mjs,import.mjs,ja2.js,ja2.wasm,ja2.data,sync.mjs}
+touch "$tmp/site/"{style.css,launcher.mjs,backup.mjs,import.mjs,ja2.js,ja2.wasm,ja2.data,sync.mjs,devices.mjs}
 printf 'Synthetic archive example\n' > "$tmp/data/Binarydata.slf"
 printf 'only-for-test-123\n' > "$tmp/password"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
@@ -109,6 +109,67 @@ pid=$!
 for i in {1..100}; do if curl -sf "$ASPNETCORE_URLS/healthz" >/dev/null 2>&1; then break; fi; sleep .1; done
 curl -fsS "${qa[@]}" "$ASPNETCORE_URLS/api/saves/$(cat "$tmp/save-id")" > "$tmp/persisted"
 python3 -c 'from pathlib import Path; import sys; assert Path(sys.argv[1]).read_bytes()==bytes([7])*432' "$tmp/persisted"
+python3 - "$ASPNETCORE_URLS" "$tmp" <<'PYTEST'
+import base64, hashlib, json, pathlib, re, sqlite3, sys, urllib.error, urllib.request
+host,tmp=sys.argv[1:]
+auth="Basic "+base64.b64encode(b"qa:only-for-test-123").decode()
+def req(path, method="GET", data=None, headers=None, credential=auth):
+    h={"Authorization":credential} if credential else {}
+    h.update(headers or {})
+    r=urllib.request.Request(host+path,data=data,headers=h,method=method)
+    try:
+        with urllib.request.urlopen(r,timeout=10) as f: return f.status,f.read(),f.headers
+    except urllib.error.HTTPError as e: return e.code,e.read(),e.headers
+def pair(name,h=None):
+    return req("/api/devices","POST",json.dumps({"name":name}).encode(),
+        {"Content-Type":"application/json","X-SourCream-Sync":"1",**(h or {})})
+assert req("/api/devices",credential="")[0]==401
+assert pair("Android",{"Origin":"https://other.invalid"})[0]==403
+assert pair("Android",{"Sec-Fetch-Site":"cross-site"})[0]==403
+assert pair("Android",{"X-SourCream-Sync":"0"})[0]==403
+for invalid in ("", " ", "\tPhone", "x"*81, 123, None):
+    assert pair(invalid)[0]==400
+assert pair("x"*1024)[0]==413
+status,body,headers=pair("Android",{"Origin":host,"Sec-Fetch-Site":"same-origin"})
+assert status==201 and headers["Cache-Control"]=="private, no-store"
+result=json.loads(body); device=result["device"]; token=result["token"]
+assert re.fullmatch(r"[a-zA-Z0-9_-]{43}",token)
+assert re.fullmatch(r"[a-f0-9]{32}",device["id"])
+assert device["name"]=="Android" and device["createdUtc"]
+raw=base64.urlsafe_b64decode(token+"=")
+with sqlite3.connect(pathlib.Path(tmp,"state","saves.sqlite3")) as db:
+    assert db.execute("SELECT digest FROM device").fetchone()==(hashlib.sha256(raw).digest(),)
+assert json.loads(req("/api/devices")[1])=={"devices":[device]}
+assert pair("ANDROID")[0]==409
+bearer="Bearer "+token
+for path in ("/api/devices","/api/game/manifest","/ja2.wasm","/"):
+    assert req(path,credential=bearer)[0]==401
+assert req("/api/saves",credential="Bearer "+token[:-1]+"!")[0]==401
+assert req("/api/saves",credential="Bearer "+token+"=")[0]==401
+assert req("/api/saves",credential=bearer)[0]==200
+data=b"z"*432
+h={"Content-Type":"application/octet-stream","If-None-Match":"*",
+   "X-SourCream-Save-Sha256":hashlib.sha256(data).hexdigest()}
+assert req("/api/saves?name=android.sav","PUT",data,h,bearer)[0]==403
+h["X-SourCream-Sync"]="1"
+created=req("/api/saves?name=android.sav","PUT",data,h,bearer)
+assert created[0]==201, created
+assert req("/api/saves/"+json.loads(created[1])["save"]["id"],credential=bearer)[1]==data
+for i in range(15): assert pair(f"Device {i}")[0]==201
+assert pair("Overflow")[0]==507
+path="/api/devices/"+device["id"]
+assert req(path,"DELETE",headers={"X-SourCream-Sync":"1"},credential=bearer)[0]==401
+assert req(path,"DELETE",headers={"X-SourCream-Sync":"1","Origin":"https://other.invalid"})[0]==403
+assert req(path,"DELETE",headers={"X-SourCream-Sync":"1","Origin":host})[0]==204
+assert req("/api/saves",credential=bearer)[0]==401
+assert pair("Replacement")[0]==201
+pathlib.Path(tmp,"revoked-token").write_text(token)
+PYTEST
+kill "$pid"; wait "$pid" || true; pid=
+dotnet "$dll" &
+pid=$!
+for i in {1..100}; do if curl -sf "$ASPNETCORE_URLS/healthz" >/dev/null 2>&1; then break; fi; sleep .1; done
+[[ $(status -H "Authorization: Bearer $(cat "$tmp/revoked-token")" "$ASPNETCORE_URLS/api/saves") == 401 ]]
 printf 'changed' >> "$tmp/data/Binarydata.slf"
 [[ $(status "${qa[@]}" "$ASPNETCORE_URLS/api/game/files/$id") == 503 ]]
 [[ $(status "${qa[@]}" "$ASPNETCORE_URLS/api/game/manifest") == 503 ]]

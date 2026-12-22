@@ -28,7 +28,7 @@ static async Task Start()
     RequirePlainPath(root);
 
     var assets = new[] { "index.html", "style.css", "launcher.mjs", "backup.mjs", "import.mjs",
-        "ja2.js", "ja2.wasm", "ja2.data", "sync.mjs" };
+        "ja2.js", "ja2.wasm", "ja2.data", "sync.mjs", "devices.mjs" };
     var filesByUrl = new Dictionary<string, string>(StringComparer.Ordinal);
     foreach (var asset in assets)
     {
@@ -94,6 +94,12 @@ static async Task Start()
     var publicFiles = items.Values.Select(x => x.File).ToArray();
     var byId = items.Values.ToDictionary(x => x.File.Id, StringComparer.Ordinal);
     var version = Hex(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(publicFiles)));
+    var state = new DirectoryInfo(Absolute("SOURCREAM_STATE_PATH"));
+    RequirePlainPath(state);
+    if (new[] { root.FullName, staticRoot.FullName }.Any(tree =>
+        (state.FullName + "/").StartsWith(Path.TrimEndingDirectorySeparator(tree) + "/", StringComparison.OrdinalIgnoreCase)))
+        throw new InvalidDataException();
+    var saves = new SaveStore(state.FullName, Environment.GetEnvironmentVariable("SOURCREAM_PUBLIC_ORIGIN"));
     var builder = WebApplication.CreateBuilder();
     builder.Logging.ClearProviders();
     builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
@@ -103,13 +109,16 @@ static async Task Start()
         http.Response.Headers.CacheControl = "private, no-store";
         http.Response.Headers["X-Content-Type-Options"] = "nosniff";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
-        if (http.Request.Path != "/healthz" && !Authenticated(http.Request.Headers.Authorization, credential))
+        try
         {
-            http.Response.Headers.WWWAuthenticate = "Basic realm=\"Sour Cream\", charset=\"UTF-8\"";
-            http.Response.StatusCode = 401;
-            return;
+            if (http.Request.Path != "/healthz" && !Authenticated(http.Request.Headers.Authorization, credential) && !saves.AuthenticateDevice(http))
+            {
+                http.Response.Headers.WWWAuthenticate = "Basic realm=\"Sour Cream\", charset=\"UTF-8\"";
+                http.Response.StatusCode = 401;
+                return;
+            }
+            await next(http);
         }
-        try { await next(http); }
         catch (Exception)
         {
             if (http.Response.HasStarted) http.Abort();
@@ -117,12 +126,7 @@ static async Task Start()
         }
     });
 
-    var state = new DirectoryInfo(Absolute("SOURCREAM_STATE_PATH"));
-    RequirePlainPath(state);
-    if (new[] { root.FullName, staticRoot.FullName }.Any(tree =>
-        (state.FullName + "/").StartsWith(Path.TrimEndingDirectorySeparator(tree) + "/", StringComparison.OrdinalIgnoreCase)))
-        throw new InvalidDataException();
-    new SaveStore(state.FullName, Environment.GetEnvironmentVariable("SOURCREAM_PUBLIC_ORIGIN")).Map(app);
+    saves.Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0
         ? Results.Json(new { version, totalBytes = total, files = publicFiles })
