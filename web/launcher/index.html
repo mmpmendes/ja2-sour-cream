@@ -22,8 +22,16 @@
         <option value="5" selected>Every 5 minutes</option>
         <option value="10">Every 10 minutes</option>
       </select>
+      <button id="server-data" type="button" disabled hidden>Use server game data</button>
       <button id="play" type="button" disabled>Play</button>
       <button id="reload" type="button" hidden>Start over</button>
+    </section>
+    <section id="server-progress" aria-label="Game download progress" hidden>
+      <p id="server-stage" role="status"></p>
+      <progress id="server-bar" aria-label="Game data transferred" max="1" value="0"></progress>
+      <p id="server-detail"></p>
+      <button id="server-cancel" type="button" hidden>Cancel download</button>
+      <button id="server-retry" type="button" hidden>Try again</button>
     </section>
     <p><label>Optional local WebM cutscenes <input id="movie-files" type="file" accept=".webm,video/webm" multiple></label></p>
     <dialog id="movie-dialog" aria-label="Game cutscene"><video id="movie-player" controls playsinline></video>

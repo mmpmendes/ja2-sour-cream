@@ -1,6 +1,7 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {clearFolder, gameRoot, importFolder, planFolder} from '../launcher/import.mjs';
+import {clearFolder, gameRoot, importFolder, planFolder, planRemote, importRemote} from '../launcher/import.mjs';
 
 const file = (path, contents = 'p', size = contents.length) => ({
     webkitRelativePath: path, size,
@@ -109,4 +110,53 @@ test('reject Android siblings, escape segments, mismatched name, volume, and mix
     assert.throws(() => planFolder([good, androidFile(other, other + '/data/foo.slf')]), /only one/);
     assert.throws(() => planFolder([good, file('JA2-Test/Data/Foo.slf')]), /only one/);
     assert.equal(planFolder([file('Data/percent%2Fname.slf')]).entries[0].path, 'data/percent%2Fname.slf');
+});
+
+const archive = {id: 'aa', path: 'Binarydata.slf', size: 4,
+    sha256: createHash('sha256').update('test').digest('hex')};
+const manifest = {version: 'v1', totalBytes: 4, files: [archive]};
+
+test('remote manifest rejects invalid paths, IDs, checksums and totals', () => {
+    for (const patch of [{path:'../other.slf'}, {path:'/other.slf'}, {path:'sub//file'}, {id:'https://example.com'}, {sha256:'bad'}]) {
+        assert.throws(() => planRemote({...manifest, files:[{...archive, ...patch}]}));
+    }
+    assert.throws(() => planRemote({...manifest, totalBytes:3}));
+    assert.throws(() => planRemote({...manifest, totalBytes:8, files:[archive,{...archive,path:'Maps.slf'}]}));
+    assert.throws(() => planRemote({...manifest, totalBytes:8, files:[archive,{...archive,id:'bb',path:'BINARYDATA.slf'}]}));
+});
+
+test('remote file streams chunks and reports actual bytes before completion', async () => {
+    const fs = newFs();
+    const seen = [];
+    await importRemote(fs, {
+        signal: new AbortController().signal,
+        report: event => seen.push(event),
+        request: async (url, opts) => {
+            assert.equal(opts.redirect,'error');
+            assert.equal(opts.mode,'same-origin');
+            if (url.endsWith('manifest')) return Response.json(manifest);
+            assert.equal(url,'/api/game/files/aa');
+            return new Response(new ReadableStream({start(c) {
+                c.enqueue(new Uint8Array([116,101]));
+                c.enqueue(new Uint8Array([115,116]));
+                c.close();
+            }}));
+        },
+    });
+    assert.ok(seen.some(e => e.stage === 'Downloading' && e.received === 2 && e.completed === 0));
+    assert.deepEqual(seen.at(-1), {stage:'Ready to play',received:4,total:4,completed:1,count:1});
+    assert.equal(Buffer.from(fs.files.get(gameRoot+'/data/Binarydata.slf')).toString(),'test');
+});
+
+test('bad checksum, truncated/oversized transfer and cancellation clean up', async () => {
+    for (const [body, abort] of [['bad!',false],['tes',false],['test!',false],['test',true]]) {
+        const fs = newFs();
+        const controller = new AbortController();
+        await assert.rejects(importRemote(fs,{
+            signal:controller.signal,
+            report:e => { if (abort && e.received) controller.abort(); },
+            request:async url => url.endsWith('manifest') ? Response.json(manifest) : new Response(body),
+        }));
+        assert.equal(fs.analyzePath(gameRoot).exists,false);
+    }
 });

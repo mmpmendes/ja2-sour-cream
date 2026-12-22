@@ -127,3 +127,81 @@ export async function importFolder(fs, {entries}, report = () => {}) {
         throw error;
     }
 }
+
+export function planRemote(manifest) {
+    if (!manifest || typeof manifest.version !== 'string' || !manifest.version ||
+        !Array.isArray(manifest.files) || manifest.files.length > maxFiles)
+        throw new Error('Invalid server game manifest.');
+    const ids = new Set();
+    const files = manifest.files.map(({id, path, size, sha256}) => {
+        if (typeof id !== 'string' || !/^[0-9a-f]{1,128}$/.test(id) || ids.has(id) ||
+            typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ||
+            typeof path !== 'string' || path.length > 4096 ||
+            !path.split('/').every(part => portable(part) && part.length <= 255))
+            throw new Error('Invalid server game file entry.');
+        ids.add(id);
+        return {id, webkitRelativePath: 'data/' + path, size, sha256};
+    });
+    const plan = planFolder(files);
+    if (manifest.totalBytes !== plan.bytes) throw new Error('Incorrect server game manifest size.');
+    return plan;
+}
+
+async function remoteRequest(url, signal, request) {
+    const response = await request(url, {signal, credentials: 'same-origin', mode: 'same-origin',
+        redirect: 'error', cache: 'no-store'});
+    if (response.status === 401 || response.status === 403) throw new Error('Sign in to the private game server and retry.');
+    if (!response.ok) throw new Error('The game server could not deliver the requested data.');
+    return response;
+}
+
+export async function importRemote(fs, {signal, report, request = fetch}) {
+    const emit = (stage, received = 0, total = 0, completed = 0, count = 0) =>
+        report({stage, received, total, completed, count});
+    try {
+        clearFolder(fs);
+        emit('Preparing');
+        const response = await remoteRequest('/api/game/manifest', signal, request);
+        const plan = planRemote(await response.json());
+        fs.mkdirTree(gameRoot + '/data');
+        let received = 0;
+        for (const [index, {path, file}] of plan.entries.entries()) {
+            signal.throwIfAborted();
+            emit('Downloading', received, plan.bytes, index, plan.entries.length);
+            const response = await remoteRequest('/api/game/files/' + file.id, signal, request);
+            const bytes = new Uint8Array(file.size);
+            let offset = 0;
+            const reader = response.body.getReader();
+            try {
+                for (;;) {
+                    const {value, done} = await reader.read();
+                    signal.throwIfAborted();
+                    if (done) break;
+                    if (offset + value.byteLength > file.size) throw new Error('Server sent more data than expected.');
+                    bytes.set(value, offset);
+                    offset += value.byteLength;
+                    received += value.byteLength;
+                    emit('Downloading', received, plan.bytes, index, plan.entries.length);
+                }
+            } finally {
+                await reader.cancel().catch(() => {});
+                reader.releaseLock();
+            }
+            if (offset !== file.size) throw new Error('Server download was incomplete.');
+            emit('Verifying', received, plan.bytes, index, plan.entries.length);
+            const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+            if (Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('') !== file.sha256)
+                throw new Error('Server download failed its integrity check.');
+            signal.throwIfAborted();
+            emit('Loading game data', received, plan.bytes, index, plan.entries.length);
+            const out = gameRoot + '/' + path;
+            fs.mkdirTree(out.slice(0, out.lastIndexOf('/')));
+            fs.writeFile(out, bytes, {canOwn: true});
+        }
+        emit('Ready to play', received, plan.bytes, plan.entries.length, plan.entries.length);
+        return plan;
+    } catch (error) {
+        clearFolder(fs);
+        throw error;
+    }
+}

@@ -17,3 +17,9 @@ canvas { display: block; max-width: 100%; height: auto; background: #000; touch-
     margin-inline: auto;
   }
 }
+
+#server-progress { display: grid; gap: .5rem; border: 1px solid #87977a; border-radius: .5rem; padding: 1rem; margin-block: 1rem; }
+#server-progress[hidden] { display: none; }
+#server-progress p { margin: 0; overflow-wrap: anywhere; }
+#server-progress progress { width: 100%; }
+#server-progress button { justify-self: start; }

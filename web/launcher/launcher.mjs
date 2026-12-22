@@ -1,5 +1,5 @@
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
-import {clearFolder, gameRoot, importFolder, planFolder} from './import.mjs';
+import {clearFolder, gameRoot, importFolder, planFolder, importRemote} from './import.mjs';
 
 const choose = document.querySelector('#game-directory');
 const play = document.querySelector('#play');
@@ -27,14 +27,87 @@ const rawExport = document.querySelector('#save-export');
 const rawName = document.querySelector('#save-export-name');
 const backupStatus = document.querySelector('#backup-status');
 let backupBusy = false;
+const useServer = document.querySelector('#server-data');
+const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhost"][content="enabled"]'));
+const panel = document.querySelector('#server-progress');
+const stageLabel = document.querySelector('#server-stage');
+const detail = document.querySelector('#server-detail');
+const bar = document.querySelector('#server-bar');
+const cancel = document.querySelector('#server-cancel');
+const retryDownload = document.querySelector('#server-retry');
+let dataBusy = false;
+let remote = null;
+let fromServer = false;
+let lastReport = -Infinity;
+let lastStage = '';
+
+function reportDownload({stage, received, total, completed, count}) {
+    const now = performance.now();
+    const elapsed = (now - remote.startedAt) / 1000;
+    if (lastStage !== stage) {
+        stageLabel.textContent = stage;
+        lastStage = stage;
+    } else if (now - lastReport < 120) return;
+    lastReport = now;
+    if (!total) {
+        bar.removeAttribute('value');
+        detail.textContent = '';
+        return;
+    }
+    bar.max = total;
+    bar.value = received;
+    const mb = n => (n / 1e6).toFixed(1);
+    const speed = elapsed >= 2 && received > 0 ? received / elapsed : 0;
+    const eta = speed && stage === 'Downloading' ? Math.ceil((total - received) / speed) : 0;
+    detail.textContent = `${Math.floor(100 * received / total)}% · ${mb(received)} of ${mb(total)} MB · ${completed}/${count} files`
+        + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s remaining` : '');
+}
+
+async function loadFromServer() {
+    if (!allowServer || !ready || started || aborted || backupBusy || dataBusy) return;
+    dataBusy = true;
+    selected = false;
+    fromServer = true;
+    const controller = new AbortController();
+    remote = {controller, startedAt: performance.now()};
+    lastStage = '';
+    panel.hidden = false;
+    retryDownload.hidden = true;
+    cancel.hidden = false;
+    updateControls();
+    try {
+        await importRemote(Module.FS, {signal: controller.signal, report: reportDownload});
+        selected = true;
+        say('Server game data verified. Select Play to start.');
+    } catch (error) {
+        stageLabel.textContent = controller.signal.aborted ? 'Download canceled.' : 'Download failed.';
+        detail.textContent = controller.signal.aborted ? '' : (error.message || 'Could not load game data.');
+        retryDownload.hidden = false;
+        say(stageLabel.textContent);
+    } finally {
+        remote = null;
+        dataBusy = false;
+        cancel.hidden = true;
+        updateControls();
+    }
+}
+
+useServer.hidden = !allowServer;
+useServer.addEventListener('click', loadFromServer);
+retryDownload.addEventListener('click', loadFromServer);
+cancel.addEventListener('click', () => remote?.controller.abort());
+
 
 function updateControls() {
-    exportSaves.disabled = !ready || backupBusy;
+    choose.disabled = !ready || started || aborted || backupBusy || dataBusy;
+    useServer.disabled = choose.disabled;
+    retryDownload.disabled = choose.disabled;
+    exportSaves.disabled = !ready || backupBusy || dataBusy;
     refreshSaveChoices();
-    rawName.disabled = !ready || backupBusy || !rawName.options.length;
+    rawName.disabled = !ready || backupBusy || dataBusy || !rawName.options.length;
     rawExport.disabled = rawName.disabled || !rawName.value;
-    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy;
-    play.disabled = !selected || started || aborted || backupBusy;
+    importSaves.disabled = !ready || !persistent || started || aborted || backupBusy || dataBusy;
+    play.disabled = !selected || started || aborted || backupBusy || dataBusy;
 }
 
 function savedFiles(fs) {
@@ -66,7 +139,7 @@ function download(blob, name) {
 
 rawName.addEventListener('change', updateControls);
 rawExport.addEventListener('click', () => {
-    if (!ready || backupBusy || !rawName.value) return;
+    if (!ready || backupBusy || dataBusy || !rawName.value) return;
     backupBusy = true;
     const name = rawName.value;
     updateControls();
@@ -89,7 +162,7 @@ rawExport.addEventListener('click', () => {
 });
 
 exportSaves.addEventListener('click', async () => {
-    if (!ready || backupBusy) return;
+    if (!ready || backupBusy || dataBusy) return;
     backupBusy = true;
     updateControls();
     try {
@@ -118,7 +191,7 @@ exportSaves.addEventListener('click', async () => {
 importSaves.addEventListener('change', async () => {
     const file = importSaves.files[0];
     importSaves.value = '';
-    if (!file || !ready || !persistent || started || aborted || backupBusy) return;
+    if (!file || !ready || !persistent || started || aborted || backupBusy || dataBusy) return;
     backupBusy = true;
     updateControls();
     const fs = Module.FS;
@@ -236,6 +309,7 @@ function say(message) { status.textContent = message; }
 
 function showFailure(message) {
     aborted = true;
+    if (fromServer) stageLabel.textContent = 'Could not start the game.';
     choose.disabled = true;
     updateControls();
     canvas.hidden = true;
@@ -341,10 +415,12 @@ window.Module = {
 };
 
 choose.addEventListener('change', async () => {
-    if (!ready || started || aborted || !choose.files.length) return;
-    choose.disabled = true;
-    play.disabled = true;
+    if (!ready || started || aborted || backupBusy || dataBusy || !choose.files.length) return;
+    dataBusy = true;
     selected = false;
+    fromServer = false;
+    panel.hidden = true;
+    updateControls();
     try {
         const plan = planFolder(choose.files);
         say('Reading local files…');
@@ -359,12 +435,13 @@ choose.addEventListener('change', async () => {
         say(error instanceof Error ? error.message : 'Could not read the selected game folder.');
     } finally {
         choose.value = '';
-        choose.disabled = false;
+        dataBusy = false;
+        updateControls();
     }
 });
 
 play.addEventListener('click', () => {
-    if (!selected || started || aborted || backupBusy) return;
+    if (!selected || started || aborted || backupBusy || dataBusy) return;
     started = true;
     choose.disabled = true;
     updateControls();
@@ -375,6 +452,7 @@ play.addEventListener('click', () => {
     frameActiveGame();
     reload.hidden = false;
     say('Starting the engine…');
+    if (fromServer) stageLabel.textContent = 'Starting the game…';
     try {
         // One explicit gesture after file selection so the browser can unlock audio.
         const result = Module.callMain(['-gamedir', gameRoot]);
@@ -383,6 +461,7 @@ play.addEventListener('click', () => {
             showFailure(lastError || 'The engine could not start. Reload and verify the original game data.');
         } else {
             sessionStarted = true;
+            if (fromServer) stageLabel.textContent = 'Game started.';
             window.addEventListener('beforeunload', confirmLeaving);
             say(persistent ? 'Engine started. Progress since the last browser save can be lost when leaving.'
                 : 'Engine started. Closing or reloading this tab discards this session and its saves.');
