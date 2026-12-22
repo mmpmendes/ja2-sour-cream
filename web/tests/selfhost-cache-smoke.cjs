@@ -185,22 +185,33 @@ const server = createServer(async (req,res)=>{
         await load(['a','b']);assert.deepEqual(await cacheKeys(),[]);
         assert.match(await page.locator('#server-cache-status').textContent(),/Could not write/);
         await checkSave();
-        // Cache Storage is a compatibility fallback when OPFS is absent.
+        // A separate IndexedDB blob cache is the fallback when OPFS is absent.
         await close();await open(()=>{Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});});
         await load(['a','b']);
         assert.match(await page.locator('#server-cache-status').textContent(),/Compatible game cache/);
         await close();await open(()=>{Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});});
         await load([]);
-        await page.evaluate(async()=>{await caches.open('unrelated-cache');});
+        // Replace a same-size blob with corrupt bytes: exactly one network repair.
+        await page.evaluate(async({hash,size})=>{
+            const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('sourcream-game-blobs-v1',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+            await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(new Blob([new Uint8Array(size)]),hash);t.oncomplete=resolve;t.onabort=reject;});
+            db.close();
+            await new Promise((resolve,reject)=>{const r=indexedDB.open('unrelated-db',1);r.onupgradeneeded=()=>r.result.createObjectStore('unrelated');r.onsuccess=()=>{r.result.close();resolve();};r.onerror=reject;});
+        },{hash:digest(assets.get('a').bytes),size:assets.get('a').bytes.length});
+        await reload();await load(['a']);
         await page.locator('#server-cache-clear').click();
         await page.waitForFunction(()=>document.querySelector('#server-cache-status').textContent.startsWith('Game cache cleared'));
-        assert.equal(await page.evaluate(()=>caches.has('unrelated-cache')),true);
-        assert.equal(await page.evaluate(()=>caches.has('sourcream-game-responses-v1')),false);
+        const databases=await page.evaluate(()=>indexedDB.databases().then(dbs=>dbs.map(db=>db.name)));
+        assert.ok(databases.includes('unrelated-db'));assert.ok(!databases.includes('sourcream-game-blobs-v1'));
         await checkSave();
-        // Both storage APIs unavailable: still play from the server.
+        // Both game cache APIs unavailable: still play from the server.
         await close();await open(()=>{
             Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});
-            Object.defineProperty(window,'caches',{value:undefined});
+            const open=IDBFactory.prototype.open;
+            IDBFactory.prototype.open=function(name,...args){
+                if(name==='sourcream-game-blobs-v1')throw new Error('Simulated unavailable game cache');
+                return open.call(this,name,...args);
+            };
         });
         await load(['a','b']);
         assert.match(await page.locator('#server-cache-status').textContent(),/unavailable/);

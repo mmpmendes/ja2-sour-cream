@@ -159,8 +159,7 @@ async function remoteRequest(url, signal, request) {
 // or remove other origin data. Entries are immutable, addressed by SHA-256.
 export const gameCacheName = 'sourcream-game-cache-v1';
 const cacheLock = 'sourcream-game-cache-v1';
-export const responseCacheName = 'sourcream-game-responses-v1';
-const responsePrefix = '/.__sourcream_game_cache__/';
+export const blobCacheName = 'sourcream-game-blobs-v1';
 // Do not consume the entire origin quota: IDBFS needs room for saves.
 const saveHeadroom = 128 * 1024 * 1024;
 
@@ -198,9 +197,14 @@ export async function clearGameCache() {
             } catch (error) { if (error.name !== 'NotFoundError') failure = error; }
         }
         try {
-            if (globalThis.caches?.delete) {
+            if (globalThis.indexedDB) {
                 supported = true;
-                await globalThis.caches.delete(responseCacheName);
+                await new Promise((resolve,reject) => {
+                    const request = indexedDB.deleteDatabase(blobCacheName);
+                    request.onsuccess = () => resolve();
+                    request.onerror = () => reject(request.error);
+                    request.onblocked = () => reject(new Error('Game cache is in use.'));
+                });
             }
         } catch (error) { failure = error; }
         if (!supported || failure) throw failure || new Error('Game cache unavailable.');
@@ -219,44 +223,45 @@ function requestPersistence(storage) {
     if (storage?.persist) Promise.resolve().then(() => storage.persist()).catch(() => {});
 }
 
-// WebKit and other browsers may expose Cache Storage but not OPFS. This is a
-// separate named local store, not HTTP caching or a service worker: no fetch is
-// performed for these synthetic keys. Always obtain the authenticated manifest.
-async function openResponseCache(storage, plan, onCache) {
-    const cache = await globalThis.caches.open(responseCacheName);
-    const key = hash => new URL(responsePrefix + hash, location.origin).href;
-    const wanted = new Set(plan.entries.map(({file}) => key(file.sha256)));
-    let writable = true;
+// Some browsers do not expose OPFS or a working Cache Storage API. Use a
+// separate IndexedDB database of verified content-addressed blobs, not the
+// engine's IDBFS save database. No service worker or public HTTP cache.
+async function openBlobCache(storage, plan, onCache) {
+    const db = await new Promise((resolve,reject) => {
+        let blocked = false;
+        const request = indexedDB.open(blobCacheName, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('files');
+        request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => { blocked = true; reject(new Error('Game cache is in use.')); };
+    });
+    const operation = (mode, run) => new Promise((resolve,reject) => {
+        const tx = db.transaction('files', mode);
+        const request = run(tx.objectStore('files'));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error || new Error('Game cache transaction failed.'));
+    });
+    const wanted = new Map(plan.entries.map(({file}) => [file.sha256,file.size]));
+    let writable = Boolean(storage?.estimate) ||
+        [...wanted.values()].reduce((sum,size) => sum + size,0) <= maxBytes - saveHeadroom;
     try {
-        for (const request of await cache.keys()) {
-            if (!wanted.has(request.url)) await cache.delete(request);
+        for (const hash of await operation('readonly', store => store.getAllKeys())) {
+            if (!wanted.has(hash)) await operation('readwrite', store => store.delete(hash));
         }
-    } catch { writable = false; onCache('read-only'); }
+    } catch { writable = false; }
+    if (!writable) onCache('read-only');
     requestPersistence(storage);
     return {
         async read(file) {
             try {
-                const url = key(file.sha256);
-                const response = await cache.match(url);
-                if (!response) return null;
-                const bytes = new Uint8Array(file.size);
-                let offset = 0;
-                const reader = response.body.getReader();
-                try {
-                    for (;;) {
-                        const {done, value} = await reader.read();
-                        if (done) break;
-                        if (offset + value.byteLength > file.size) throw new Error('Invalid cached file size.');
-                        bytes.set(value, offset);
-                        offset += value.byteLength;
-                    }
-                } finally {
-                    await reader.cancel().catch(() => {});
-                    reader.releaseLock();
+                const blob = await operation('readonly', store => store.get(file.sha256));
+                if (!blob) return null;
+                if (blob instanceof Blob && blob.size === file.size) {
+                    const bytes = new Uint8Array(await blob.arrayBuffer());
+                    if (bytes.length === file.size && await digest(bytes) === file.sha256) return bytes;
                 }
-                if (offset === file.size && await digest(bytes) === file.sha256) return bytes;
             } catch { /* Treat corrupt/inaccessible entries as misses. */ }
-            await cache.delete(key(file.sha256)).catch(() => {});
+            await operation('readwrite', store => store.delete(file.sha256)).catch(() => {});
             return null;
         },
         async write(file, bytes, signal) {
@@ -265,15 +270,19 @@ async function openResponseCache(storage, plan, onCache) {
                 signal.throwIfAborted();
                 await verifyQuota(storage, bytes.length);
                 signal.throwIfAborted();
-                // Only complete verified bytes are put into the named store.
-                await cache.put(key(file.sha256), new Response(bytes));
-            } catch {
-                await cache.delete(key(file.sha256)).catch(() => {});
+                // The transaction commits the complete verified Blob atomically.
+                await operation('readwrite', store => store.put(new Blob([bytes]), file.sha256));
+            } catch (error) {
                 signal.throwIfAborted();
                 writable = false;
+                // With no quota estimate a quota failure could leave too little
+                // space for saves. Reclaim only reconstructable cache data.
+                if (!storage?.estimate && (error?.name === 'QuotaExceededError' || error?.name === 'AbortError'))
+                    await operation('readwrite', store => store.clear()).catch(() => {});
                 onCache('read-only');
             }
         },
+        close() { db.close(); },
     };
 }
 
@@ -406,9 +415,10 @@ export async function importRemote(fs, {signal, report, request = fetch, useCach
             try {
                 // Keep using an existing fallback cache after browser upgrades
                 // rather than duplicating the entire dataset in another store.
-                if (globalThis.caches?.has && await globalThis.caches.has(responseCacheName)) {
-                    onCache('response-cache');
-                    cache = await openResponseCache(storage, plan, onCache);
+                if (globalThis.indexedDB?.databases &&
+                    (await indexedDB.databases()).some(db => db.name === blobCacheName)) {
+                    onCache('blob-cache');
+                    cache = await openBlobCache(storage, plan, onCache);
                 }
             } catch { /* Try OPFS instead. */ }
             if (!cache) try {
@@ -416,11 +426,12 @@ export async function importRemote(fs, {signal, report, request = fetch, useCach
                 cache = await openGameCache(storage, plan, onCache);
             } catch {
                 try {
-                    onCache('response-cache');
-                    cache = await openResponseCache(storage, plan, onCache);
+                    onCache('blob-cache');
+                    cache = await openBlobCache(storage, plan, onCache);
                 } catch { return withoutCache(); }
             }
-            return load(cache);
+            try { return await load(cache); }
+            finally { cache.close?.(); }
         }, withoutCache);
     } catch (error) {
         clearFolder(fs);

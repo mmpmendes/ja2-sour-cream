@@ -18,6 +18,7 @@ let sessionStarted = false;
 let persistent = false;
 let pendingSave = false;
 let syncing = false;
+let cacheRecoveryAttempted = false;
 const saveStatus = document.querySelector('#save-status');
 const retry = document.querySelector('#save-retry');
 const autosave = document.querySelector('#autosave-minutes');
@@ -54,7 +55,7 @@ const cacheStatus = document.querySelector('#server-cache-status');
 cacheControls.hidden = !allowServer;
 const cacheMessages = {
     enabled: 'Game cache enabled on this browser. The browser may reclaim storage.',
-    'response-cache': 'Compatible game cache enabled. The browser may reclaim storage.',
+    'blob-cache': 'Compatible game cache enabled. The browser may reclaim storage.',
     disabled: 'Cache not used or written for this load. Existing cache stays until cleared.',
     unavailable: 'Game cache unavailable or busy. Loading directly from the server.',
     'read-only': 'Could not write game cache (storage may be full). Loading directly when needed.',
@@ -432,6 +433,21 @@ function flushProfile() {
         syncing = false;
         if (error) {
             pendingSave = true;
+            if (allowServer && fromServer && cacheEnabled.checked && !cacheRecoveryAttempted) {
+                cacheRecoveryAttempted = true;
+                syncing = true;
+                saveStatus.textContent = 'Local save failed. Freeing game cache and retrying…';
+                clearGameCache().then(() => {
+                    cacheStatus.textContent = 'Game cache cleared to recover space for your saves.';
+                    syncing = false;
+                    flushProfile();
+                }).catch(() => {
+                    syncing = false;
+                    saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
+                    retry.hidden = false;
+                });
+                return;
+            }
             saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
             retry.hidden = false;
         } else if (pendingSave) {
