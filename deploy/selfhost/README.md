@@ -126,16 +126,30 @@ Use the exact volume name in the following commands:
 ```sh
 volume=selfhost_sourcream-state
 mkdir -p -m 700 backups
+backup="$PWD/backups/state-$(date -u +%Y%m%dT%H%M%SZ).tgz"
 docker compose stop sourcream
-docker run --rm -v "$volume:/state:ro" -v "$PWD/backups:/backup" \
-  --entrypoint sh sour-cream-selfhost:local -c 'umask 077; tar -czf /backup/state-$(date -u +%Y%m%dT%H%M%SZ).tgz -C /state .'
+(umask 077; docker run --rm --read-only --network none --user 0:0 \
+  -v "$volume:/state:ro" --entrypoint tar sour-cream-selfhost:local \
+  -czf - -C /state . > "$backup")
 docker compose start sourcream
+tar -tzf "$backup" >/dev/null
 ```
 
 Use a new empty volume for recovery verification rather than overwriting the
 live volume. Stop the destination service before restoring; preserve numeric
-UID/GID metadata (archive from the trusted owner only). A clean test project
-can then mount the restored volume at /state. Check API save names and hashes
+UID/GID metadata (archive from the trusted owner only). To create a separate
+recovery volume from that archive:
+
+```sh
+restored=sourcream-state-recovery-$(date -u +%Y%m%dT%H%M%SZ)
+docker volume create "$restored"
+docker run --rm -i --read-only --network none --user 0:0 \
+  -v "$restored:/state:rw" --entrypoint tar sour-cream-selfhost:local \
+  -xzpf - --numeric-owner -C /state < "$backup"
+```
+
+A clean test project can then mount the restored volume at /state.
+Check API save names and hashes
 before switching production. Never use `docker compose down -v` for updates:
 it removes the save database. Do not copy only `saves.sqlite3` while the service
 is active. The original game data and credentials are separate backups.
