@@ -6,12 +6,14 @@ on:
     paths:
       - 'web/selfhost/**'
       - 'deploy/selfhost/**'
+      - 'web/tests/selfhost-volume-smoke.sh'
       - '.github/workflows/selfhost-ci.yml'
   push:
     branches: [web-enhancement]
     paths:
       - 'web/selfhost/**'
       - 'deploy/selfhost/**'
+      - 'web/tests/selfhost-volume-smoke.sh'
       - '.github/workflows/selfhost-ci.yml'
 
 permissions:
@@ -33,4 +35,5 @@ jobs:
       - name: Check packaging
         run: |
           docker compose --env-file deploy/selfhost/.env.example -f deploy/selfhost/compose.yaml config --quiet
-          docker build -t sour-cream-selfhost:ci web/selfhost
+          docker build -t sour-cream-selfhost:local web/selfhost
+          bash web/tests/selfhost-volume-smoke.sh

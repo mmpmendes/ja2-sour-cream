@@ -100,7 +100,10 @@ are still read-only. No saves are sent to any external service.
   still usable. The game must already have been started to continue playing
   without network; the next launch needs the authenticated manifest.
 - Conflicts preserve both versions rather than silently discarding progress.
-  Choose the desired named save in the in-game load menu. Native raw .sav and
+  Choose the desired campaign by its day/sector/description in Load Game; the
+  launcher export selector shows the exact original and conflict filenames. If
+  the in-game descriptions match, export both distinct files for safekeeping.
+  Native raw .sav and
   .scsaves export/import remain available. No deletion is propagated between
   devices. Use the same engine, original game version, language and mods on
   all devices.
@@ -156,7 +159,7 @@ is active. The original game data and credentials are separate backups.
 
 ## Verify
 
-`node --test web/tests/backup.test.mjs web/tests/import.test.mjs`
+`node --test web/tests/backup.test.mjs web/tests/import.test.mjs web/tests/sync.test.mjs`
 
 With a staged Web build and Playwright installed, run
 `node web/tests/selfhost-progress-smoke.cjs /path/to/site` and
@@ -171,3 +174,13 @@ Use a fresh disposable server save volume. It starts a campaign in a temporary
 profile, syncs a real save, reopens with zero game asset downloads, simulates
 an offline save and reconnection, and loads the campaign in another clean
 Chrome profile. Original data is never written.
+
+`web/tests/selfhost-conflict-real.cjs` tests concurrent divergent updates
+through two actual Chrome profiles and the real server API using synthetic
+saves. A third clean profile must get both exact saves, without extra copies
+on retry. It requires the same test credential environment and a fresh
+disposable loopback state volume.
+
+After building the image, `bash web/tests/selfhost-volume-smoke.sh` exercises
+two save revisions, container recreation and a stopped-volume backup/restore
+into a new isolated volume (synthetic data only; also runs in backend CI).

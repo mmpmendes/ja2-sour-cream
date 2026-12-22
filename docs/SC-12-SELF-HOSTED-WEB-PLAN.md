@@ -93,10 +93,22 @@ continua para SC12-05. O servidor foi desligado após os ensaios.
 ### SC12-03 — Sincronização fiável das gravações Web
 - Conservar IDBFS como cópia local de trabalho; ao concluir save, fazer sync local primeiro, depois enfileirar upload. UI indica «local», «a sincronizar», «no servidor», «conflito», «offline» ou erro. Retry com backoff; não depender exclusivamente de unload.
 - API: GET /api/saves (metadados e revisões), GET /api/saves/{id} (bytes), PUT/POST /api/saves (criar/nova versão mediante revisão). Usar If-Match/ETag ou revisão como controlo otimista; validar extensão, basename, tamanho, hash, quota e proprietário; armazenar nomes sem os interpretar como caminhos. Single-owner inicialmente, modelo já separa user/slots por identidade.
-- SQLite guarda identidade, save ID, nome, hash, timestamp do servidor, revisão e histórico. Bytes em ficheiros com publicação atómica após validação; reconciliar metadados/ficheiros no startup se operação interrompida. Definir retenção configurável (ex. últimas 5 revisões por slot) sem eliminar a última boa cópia. Backups coerentes do volume.
+- SQLite guarda save ID, nome, hash, timestamp do servidor, revisão e histórico. Na implementação inicial single-owner, os bytes são também BLOBs SQLite (até 8 MiB por save), para publicar metadados e conteúdo atomicamente na mesma transação e evitar inconsistência entre ficheiros e catálogo. Cinco revisões por slot, 128 slots e quota lógica 256 MiB; cópia consistente do volume com serviço parado.
 - Autosaves do mesmo nome de dispositivos distintos não se sobrepõem: revisão/ID por campanha e dispositivo, conflito explícito. Nunca escolher só por relógio local. Em conflito guardar as duas versões, mostrar origem e horário; escolher manualmente, sem apagar automaticamente.
 - Restaurar antes de Play ou após fechar campanha, nunca substituir ficheiro que o motor está a usar. Preserve export/import .sav e .scsaves já existentes. Writes autenticados, proteção CSRF (token/Origin), limites por utilizador e rate limit; downloads de saves no-store.
 - **Aceitação:** Chrome A grava, fecha; Chrome B em perfil limpo retoma a mesma campanha sem importar ficheiro manualmente; sem rede é possível gravar localmente e sincronizar depois; alterações paralelas preservam ambas; logout/conta não pode aceder a saves de outra; backup e restauro verificados.
+
+**Validação SC12-03 (Chrome Linux, Docker .NET 10, 22-12-2026):** execução
+de campanha real, save enviado e confirmado byte a byte; reabertura com
+zero downloads de assets; segunda gravação feita com a API de saves
+inacessível, commit local e sincronização após reconexão; outro perfil Chrome
+sem importação manual recebeu os dois saves e regressou ao mapa de Omerta.
+Teste separado com dois perfis e dados sintéticos divergentes confirmou
+ambas as versões no servidor, estado de conflito explícito, terceiro perfil
+restaurou ambas sem duplicação após retry. A API passou testes de autenticação,
+CSRF, SHA-256, precondições, concorrência, histórico e reinício. Teste Docker
+recriou contentor e restaurou duas revisões num volume independente a partir
+de backup tar com serviço parado. A versão Android não foi alterada nesta fase.
 
 ### SC12-04 — Android e sessões entre dispositivos
 - Inicialmente manter solução .sav manual já validada, sem mexer na app Android atual. Depois acrescentar ligação opcional ao servidor em Settings/Data, usando autenticação adequada (token por dispositivo, armazenamento seguro, HTTPS). Revogação de dispositivo e sessão própria; não reutilizar passwords da loja.
