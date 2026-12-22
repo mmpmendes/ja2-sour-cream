@@ -1,11 +1,13 @@
-import {saveKey} from './backup.mjs';
+import {saveKey as backupSaveKey} from './backup.mjs';
+
+const saveKey = name => backupSaveKey(name).replaceAll('ς', 'σ');
 
 const maxSize = 8 * 1024 * 1024;
 const hashPattern = /^[0-9a-f]{64}$/;
 export const validSize = size => Number.isSafeInteger(size) && size >= 432 && size <= maxSize;
 export const validName = name => typeof name === 'string' && !name.startsWith('.') &&
     !/[<>:"/\\|?*\x00-\x1f\x7f]/u.test(name) && /\.sav$/i.test(name) &&
-    new TextEncoder().encode(name).length <= 180;
+    new TextEncoder().encode(name).length <= 255;
 export async function saveDigest(bytes) {
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
         byte => byte.toString(16).padStart(2, '0')).join('');
@@ -88,7 +90,15 @@ function conflictName(name, hash, index) {
 export async function syncSaves({fetcher = fetch, snapshot, read, store, known, acknowledge, pull}) {
     let remote = await list(fetcher);
     let conflicts = false;
-    const local = new Map(snapshot.filter(x => validName(x.name) && validSize(x.size)).map(x => [saveKey(x.name), x]));
+    const local = new Map();
+    const seen = new Set();
+    for (const file of snapshot) {
+        if (!validName(file.name)) continue;
+        const key = saveKey(file.name);
+        if (seen.has(key)) throw new Error('Local save names collide. Rename one and retry; nothing was replaced.');
+        seen.add(key);
+        if (validSize(file.size)) local.set(key,file);
+    }
     for (const [key, file] of local) {
         const bytes = await read(file);
         if (!bytes) continue; // changed after the durable snapshot; next flush will queue it
@@ -96,7 +106,7 @@ export async function syncSaves({fetcher = fetch, snapshot, read, store, known, 
         let latest = remote.get(key);
         if (hash === latest?.sha256) { acknowledge(key, latest); continue; }
         const previous = known(key);
-        if (latest && hash === previous?.sha256) {
+        if (latest && hash === previous?.sha256 && latest.id === previous.id && latest.revision > previous.revision) {
             if (pull) {
                 await store(file.name, await download(fetcher, latest), hash);
                 acknowledge(key, latest);
@@ -143,7 +153,7 @@ export async function syncSaves({fetcher = fetch, snapshot, read, store, known, 
         }
     }
     if (pull) for (const [key, save] of remote) {
-        if (local.has(key)) continue;
+        if (seen.has(key) || local.has(key)) continue;
         await store(save.name, await download(fetcher, save), null);
         acknowledge(key, save);
     }

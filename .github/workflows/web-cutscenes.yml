@@ -68,7 +68,7 @@ jobs:
       - name: Test converter and launcher with synthetic inputs
         run: |
           python3 web/tests/test-local-cutscenes.py
-          node --test web/tests/backup.test.mjs web/tests/import.test.mjs
+          node --test web/tests/backup.test.mjs web/tests/sync.test.mjs web/tests/import.test.mjs
           python3 web/tests/check-autosave-timer.py
           npm install --prefix "$RUNNER_TEMP/web-test" --save-exact playwright@1.58.2 pngjs@7.0.0
           "$RUNNER_TEMP/web-test/node_modules/.bin/playwright" install --with-deps chromium --only-shell

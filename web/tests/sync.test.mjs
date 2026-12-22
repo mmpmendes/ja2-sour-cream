@@ -78,3 +78,25 @@ test('bad checksum is refused before writing',async()=>{
         ? new Response(data(8),{headers:{etag:'"1"'}}):s.fetcher(url,opts)),/integrity/);
     assert.equal(b.files.size,0);
 });
+test('server rollback and replacement preserve the previously acknowledged local version', async () => {
+    for (const replace of [false,true]) {
+        const s=server(), a=browser(s.fetcher);
+        a.files.set(name,data(1)); await a.run();
+        a.files.set(name,data(2)); await a.run();
+        const previous = s.files.get(name);
+        const remote = data(9);
+        s.files.set(name,{bytes:remote,meta:{...previous.meta,id:replace?'fe':previous.meta.id,
+            revision:replace?3:1,sha256:await saveDigest(remote)}});
+        assert.equal((await a.run()).conflicts,true);
+        assert.deepEqual(a.files.get(name),remote);
+        assert.ok([...a.files.entries()].some(([key,value])=>key!==name&&value[0]===2));
+        assert.equal(s.files.size,2);
+    }
+});
+test('folded duplicate local names abort before any writes',async()=>{
+    const s=server(),a=browser(s.fetcher);
+    a.files.set('ΟΣ.sav',data(1)); a.files.set('οσ.sav',data(2));
+    await assert.rejects(a.run(),/collide/);
+    assert.equal(s.files.size,0);
+    assert.equal(a.files.size,2);
+});
