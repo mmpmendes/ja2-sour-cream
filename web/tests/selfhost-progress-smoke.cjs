@@ -78,6 +78,17 @@ const server = createServer(async (req, res) => {
         assert.equal(await page.evaluate(()=>Module.FS.readFile('/ja2-local/data/Binarydata.slf').length),bytes.length);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
         assert.deepEqual(unexpected,[]);
+        // The server mode must not depend on the directory picker API.
+        const noPicker=await b.newPage();
+        await noPicker.addInitScript(()=>{delete HTMLInputElement.prototype.webkitdirectory;});
+        await noPicker.goto(base+'/');
+        await noPicker.waitForFunction(()=>!document.querySelector('#server-data').disabled);
+        assert.equal(await noPicker.evaluate(()=>'webkitdirectory' in document.querySelector('#game-directory')),false);
+        assert(await noPicker.locator('#game-directory').isDisabled());
+        await noPicker.locator('#server-data').click();
+        await noPicker.waitForFunction(()=>document.querySelector('#server-stage').textContent==='Ready to play');
+        assert(!(await noPicker.locator('#play').isDisabled()));
+        await noPicker.close();
         console.log('BROWSER_SERVER_PROGRESS_OK');
     }finally{await b.close();server.close();}
 })().catch(err=>{console.error(err);server.close();process.exitCode=1;});
