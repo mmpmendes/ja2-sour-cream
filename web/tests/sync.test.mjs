@@ -20,7 +20,7 @@ function server() {
             if (prior ? opts.headers['If-Match'] !== '"' + rev + '"' : opts.headers['If-None-Match'] !== '*')
                 return new Response(null,{status:412});
             const meta = {id:prior?.meta.id || (++next).toString(16),name,size:opts.body.length,
-                revision:(rev||0)+1,sha256:await saveDigest(opts.body)};
+                revision:(rev||0)+1,sha256:await saveDigest(opts.body),updatedUtc:new Date().toISOString()};
             files.set(name.toLowerCase(),{meta,bytes:opts.body});
             return Response.json({save:meta},{status:prior?200:201});
         }

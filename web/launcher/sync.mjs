@@ -15,7 +15,8 @@ export async function saveDigest(bytes) {
 function entry(save) {
     if (!save || !validName(save.name) || !validSize(save.size) || !hashPattern.test(save.sha256) ||
         typeof save.id !== 'string' || !/^[a-f0-9][a-f0-9-]{0,127}$/.test(save.id) ||
-        !Number.isSafeInteger(save.revision) || save.revision < 1)
+        !Number.isSafeInteger(save.revision) || save.revision < 1 ||
+        typeof save.updatedUtc !== 'string' || !Number.isFinite(Date.parse(save.updatedUtc)))
         throw new Error('Invalid server save metadata.');
     return save;
 }
@@ -109,7 +110,7 @@ export async function syncSaves({fetcher = fetch, snapshot, read, store, known, 
         const previous = known(key);
         if (latest && hash === previous?.sha256 && latest.id === previous.id && latest.revision > previous.revision) {
             if (pull) {
-                await store(file.name, await download(fetcher, latest), hash);
+                await store(file.name, await download(fetcher, latest), hash, latest.updatedUtc);
                 acknowledge(key, latest);
             } else remotePending = true;
             continue;
@@ -143,19 +144,19 @@ export async function syncSaves({fetcher = fetch, snapshot, read, store, known, 
         if (pull) {
             const aliasKey = saveKey(copy.name);
             if (!local.has(aliasKey)) {
-                await store(copy.name, bytes, null);
+                await store(copy.name, bytes, null, copy.updatedUtc);
                 local.set(aliasKey,{name:copy.name,size:copy.size,bytes});
             }
             acknowledge(aliasKey,copy);
             if (latest) {
-                await store(file.name, await download(fetcher, latest), hash);
+                await store(file.name, await download(fetcher, latest), hash, latest.updatedUtc);
                 acknowledge(key,latest);
             }
         }
     }
     if (pull) for (const [key, save] of remote) {
         if (seen.has(key) || local.has(key)) continue;
-        await store(save.name, await download(fetcher, save), null);
+        await store(save.name, await download(fetcher, save), null, save.updatedUtc);
         acknowledge(key, save);
     }
     if (!pull && [...remote.keys()].some(key => !local.has(key))) remotePending = true;

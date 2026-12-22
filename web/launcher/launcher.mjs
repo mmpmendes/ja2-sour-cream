@@ -169,7 +169,7 @@ function syncDisk(fs) {
     return new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
 }
 
-async function storeServerSave(name, bytes, expectedHash) {
+async function storeServerSave(name, bytes, expectedHash, updatedUtc) {
     if (started || !syncPull || !validName(name) || !validSize(bytes.length)) throw new Error('Save transfer is not available during play.');
     const fs = Module.FS;
     fs.mkdirTree(saveDir);
@@ -178,6 +178,11 @@ async function storeServerSave(name, bytes, expectedHash) {
     if (expectedHash === null ? previous !== null : !previous || await saveDigest(previous) !== expectedHash)
         throw new Error('A local save changed during synchronization. Nothing was replaced.');
     fs.writeFile(path,bytes);
+    // Preserve the server's modification ordering for the engine load menu.
+    const mtime = Date.parse(updatedUtc);
+    if (Number.isFinite(mtime) && fs.utime) {
+        try {fs.utime(path,mtime,mtime);} catch { /* Ordering is not a safety condition. */ }
+    }
     try { await syncDisk(fs); }
     catch (error) {
         if (previous) fs.writeFile(path,previous);
