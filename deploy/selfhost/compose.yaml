@@ -1,8 +1,8 @@
 services:
   sourcream:
     build:
-      context: ../..
-      dockerfile: deploy/selfhost/Dockerfile
+      context: ../../web/selfhost
+      dockerfile: Dockerfile
     image: sour-cream-selfhost:local
     restart: unless-stopped
     ports:

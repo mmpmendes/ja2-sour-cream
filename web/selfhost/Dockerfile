@@ -1,7 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
-COPY web/selfhost/ web/selfhost/
-RUN dotnet publish web/selfhost/*.csproj -c Release -o /published -p:AssemblyName=SourCream.SelfHost
+COPY . ./
+RUN dotnet publish SourCream.SelfHost.csproj -c Release -o /published
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
