@@ -21,20 +21,21 @@ uma campanha noutro navegador ou na aplicação Android compatível.
 
 ## 2. Preparar diretórios e extrair a aplicação
 
-No servidor, usando a conta com acesso ao Docker:
+Copia o pacote privado para o servidor (por exemplo, via `scp`). No servidor, usando a conta com acesso ao Docker:
 
 ```bash
 base="$HOME/sourcream"
 mkdir -p "$base/releases" "$base/private" "$base/original/Data" "$base/backups"
 chmod 700 "$base/private" "$base/backups"
-tar -xzf /caminho/sour-cream-selfhost-<commit>.tar.gz -C "$base/releases"
-cd "$base/releases/sour-cream-selfhost-<commit>"
+package=/caminho/para/sour-cream-selfhost-VERSAO.tar.gz
+tar -xzf "$package" -C "$base/releases"
+cd "$base/releases/$(basename "$package" .tar.gz)"
 sha256sum -c SHA256SUMS
 cat VERSION.txt
 release="$PWD"
 ```
 
-Substitui `<commit>` pelo nome real do pacote/diretório. Todos os hashes devem
+Altera `package` para o caminho real do ficheiro fornecido; mantém o nome original. Todos os hashes devem
 apresentar OK. Guarda o pacote para eventual rollback, e mantém `base` e
 `release` definidos nesta sessão de terminal.
 
@@ -253,8 +254,26 @@ docker run --rm -i --read-only --network none --user 0:0 \
 ```
 
 Cria um projeto de teste independente que utilize esse volume externo em
-/state e uma porta loopback distinta (por exemplo 8086). Confirma nomes,
-revisões e saves antes de considerar qualquer troca em produção. Restaurar
+/state e a porta loopback 8086. A configuração abaixo não altera o projeto
+principal:
+
+```bash
+cat > "$base/private/recovery.override.yaml" <<ENV
+volumes:
+  sourcream-state:
+    external: true
+    name: $restored
+ENV
+SOURCREAM_PORT=8086 SOURCREAM_PUBLIC_ORIGIN= \
+  docker compose -p sourcream-recovery --env-file "$base/private/server.env" \
+    -f "$release/deploy/selfhost/compose.yaml" \
+    -f "$base/private/recovery.override.yaml" up -d
+curl -i http://127.0.0.1:8086/healthz
+```
+
+Confirma os nomes e saves em http://127.0.0.1:8086 antes de considerar qualquer
+troca em produção. Depois para o projeto de recuperação (sem eliminar volumes).
+ Restaurar
 um backup antigo pode regressar a uma lista antiga de tokens: revê/revoga
 dispositivos novamente se necessário.
 
