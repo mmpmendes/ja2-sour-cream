@@ -129,6 +129,17 @@ A gravação de Android apareceu em primeiro lugar no menu de Load Game e o
 Chrome retomou o mapa. A app QA do emulador foi desconectada e a ligação
 ADB de teste removida. A app regular não foi modificada.
 
+**Validação física Pixel 8 (ARM64):** atualização com a mesma chave da
+aplicação de QA isolada (`io.github.ja2stracciatella.upstreamqa`), sem
+desinstalar e sem alterar a aplicação principal. Os dois saves QA anteriores
+mantiveram SHA-256 idêntico, e Data continuou selecionada. O Pixel recebeu
+os três saves do servidor (dois Web e AndroidServerQA), enviou os seus saves
+QA existentes e abriu efetivamente SelfHostQA no mapa estratégico de Omerta
+A9, Dia 1 01:00, $45 000. Teste por USB/loopback com token descartável;
+o caminho offline e criação de um save novo seguido de carga no Chrome
+foram comprovados no emulador. HTTPS em produção não foi configurado no Pixel;
+o proxy HTTPS privado foi testado separadamente na bancada.
+
 ### SC12-05 — Docker, compatibilidade e entrega
 - Dockerfile multi-stage para criar/empacotar motor e backend; Compose de exemplo e .env.example sem segredos; volumes originais RO e state RW. Executar como non-root, rede restrita; backup/restore e rollback de versão documentados. Atualizar o motor sem reenviar assets nem apagar saves.
 - Servir WASM com MIME application/wasm; HTTPS e headers adequados; se futura build usar threads, validar COOP/COEP e subsistemas antes de ativar. Sem deploy externo automático.
