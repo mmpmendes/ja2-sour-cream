@@ -64,14 +64,18 @@ HTTPS also enables browser storage and integrity APIs.
   fetch missing or changed content. The panel separates cached and downloaded
   bytes; a corrupt blob is replaced using a verified download.
 - Data is stored in the Origin Private File System (OPFS), under
-  `sourcream-game-cache-v1`, separate from the IDBFS save profile. Unchanged
-  files are reused across manifest revisions, obsolete hashes are removed,
+  `sourcream-game-cache-v1`, or in a separate IndexedDB game-blob database
+  `sourcream-game-blobs-v1` when OPFS is unavailable. Neither is the IDBFS
+  save profile. Unchanged files are reused across manifest revisions, obsolete hashes are removed,
   and a canceled or failed load keeps earlier verified entries. The game still
   needs RAM for its in-memory data tree; caching reduces network use, not RAM.
 - The browser estimates storage usage before cache writes and reserves at
   least 128 MiB of estimated origin quota for saves. Persistent storage is
   requested without blocking the game, but browser eviction and quota changes
-  can still happen. If storage is unavailable, full or busy in another tab,
+  can still happen. If a browser cannot estimate quota, the fallback cache
+  has a conservative size cap. If committing a local save fails, the launcher
+  can reclaim the reconstructable game cache and retry the save once. If
+  storage is unavailable, full or busy in another tab,
   missing files download directly to memory. HTTPS or loopback is required.
 - On a shared computer, uncheck **Keep game data on this browser** before
   loading and use **Clear game cache (keep saves)** to remove existing blobs
@@ -118,13 +122,14 @@ are still read-only. No saves are sent to any external service.
    **Manage Android devices**, give the device a name (e.g. Pixel), and generate
    a token. Copy it now; the server stores only its SHA-256 digest and cannot
    show it again.
-2. On the Android launcher Data tab, configure the private HTTPS origin
-   (scheme and hostname, no path) and paste the token. The token grants access
+2. On the Android launcher, select **SAVE SYNC → CONFIGURE**, enter the
+   private HTTPS origin (scheme and hostname, no path) and paste the token,
+   then select **CONNECT**. The token grants access
    only to the save API, not the game files, engine or owner controls. The app
    must still have its own original game Data folder imported.
-3. Synchronize before starting a game and after returning from the game to
-   the launcher. Keep the local copy if the connection fails; retry in the
-   launcher. Revisions and conflict copies use the same protocol as Web.
+3. Synchronization runs before Play and after returning normally from the
+   game to the launcher. Keep the local copy if the connection fails;
+   use **SAVE SYNC → Sync now / retry** to reconnect. Revisions and conflict copies use the same protocol as Web.
 4. To disconnect, clear the device credentials in the app. In the Web owner
    panel revoke the token to prevent future access. A backup restored from
    an older date can also restore old token digests; review and revoke any
@@ -207,3 +212,23 @@ disposable loopback state volume.
 After building the image, `bash web/tests/selfhost-volume-smoke.sh` exercises
 two save revisions, container recreation and a stopped-volume backup/restore
 into a new isolated volume (synthetic data only; also runs in backend CI).
+
+### Private installation bundle
+
+See [INSTALL-PT.md](INSTALL-PT.md) for a step-by-step Portuguese installation,
+HTTPS, backup, update and rollback guide. From a matching local Web engine
+build, `python3 deploy/selfhost/package.py BUILD_DIR OUTPUT.tar.gz` packages
+the exact engine/launcher files and small .NET backend build context without
+original game data, saves, videos or credentials. This is a private local
+artifact, not a release or public download. For an existing verified build,
+specify its source commit with `--engine-commit`; the packager refuses
+engine-affecting source mismatches. To rebuild from source use
+`bash web/build-selfhost-web.sh BUILD_WORK_DIRECTORY EMPTY_SITE_DIRECTORY`.
+
+Validation on 2026-12-22: Chrome on PC and Playwright Firefox/WebKit (Linux),
+each loaded the real game and showed zero original asset transfers when the
+same profile reopened. WebKit used the dedicated IndexedDB fallback.
+The Linux WebKit test is not a physical Safari/iOS certification. Actual
+Android x86_64 emulator synchronized offline and resumed in a fresh Chrome
+profile. The extracted private package was built and run behind Nginx with a
+disposable trusted TLS certificate.

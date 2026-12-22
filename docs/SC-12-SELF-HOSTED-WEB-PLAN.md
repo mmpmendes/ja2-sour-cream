@@ -116,6 +116,19 @@ de backup tar com serviço parado. A versão Android não foi alterada nesta fas
 - Validar primeiro emulador, depois Pixel ARM64 numa única sessão; assinatura compatível para updates, sem desinstalar a app existente para contornar erros.
 - **Aceitação:** PC Chrome → Pixel → PC continua o mesmo progresso, sincronização offline/reconexão e conflito testados; a opção local continua funcional.
 
+**Validação SC12-04 (Android x86_64, 22-12-2026):** app em branch Android
+`feat/android-private-sync`, commit `8b6872178866109112cc7b4165caba6e5c06ab5f`.
+Oito testes Gradle passaram. A emissão do token pelo painel Web real foi
+confirmada na API .NET10: apenas acesso aos saves; revogação e reinício
+testados. O emulador recebeu dois saves reais do Chrome, carregou Omerta A9
+e criou `AndroidServerQA`. Com ligação cortada saiu normalmente para o
+launcher, que informou falha de sync sem perder o save. Restabelecida a rede,
+Retry enviou 409 391 bytes; Chrome num perfil limpo restaurou o mesmo SHA-256
+`597dd00785942d38bf2f8bee78dfb2ced5c39ea748ab5920f779f3410c67a04b`.
+A gravação de Android apareceu em primeiro lugar no menu de Load Game e o
+Chrome retomou o mapa. A app QA do emulador foi desconectada e a ligação
+ADB de teste removida. A app regular não foi modificada.
+
 ### SC12-05 — Docker, compatibilidade e entrega
 - Dockerfile multi-stage para criar/empacotar motor e backend; Compose de exemplo e .env.example sem segredos; volumes originais RO e state RW. Executar como non-root, rede restrita; backup/restore e rollback de versão documentados. Atualizar o motor sem reenviar assets nem apagar saves.
 - Servir WASM com MIME application/wasm; HTTPS e headers adequados; se futura build usar threads, validar COOP/COEP e subsistemas antes de ativar. Sem deploy externo automático.
@@ -134,3 +147,25 @@ de backup tar com serviço parado. A versão Android não foi alterada nesta fas
 Começar com #79 integrado e verde. PRs pequenos: (1) loader remoto+servidor mínimo; (2) cache; (3) API de saves+sincronização Web; (4) Android; (5) deployment e compatibilidade. Cada PR traz testes e guia de uso, sem misturar game data, saves ou vídeos. Sem merge automático de código não validado. Não tocar na produção nem credenciais existentes. Não adicionar multiplayer, contas públicas, distribuição do jogo, DRM, streaming remoto ou PWA offline na primeira versão.
 
 **Recomendação:** executar SC12-01 antes de qualquer API de saves. Se o único objetivo for jogar remotamente sem transferir os assets para o cliente, uma sessão de desktop remoto no browser seria alternativa, mas necessita processamento e streaming de vídeo no servidor; não é a arquitetura escolhida.
+
+**Validação de empacotamento e compatibilidade (22-12-2026):** a entrega
+privada usa um pacote local de motor Web compilado + fonte do pequeno servidor
+.NET e Compose, para que o servidor final só precise de Docker em vez de
+recompilar Emscripten/Rust. Todos os ficheiros são selecionados por lista
+fechada e verificados com SHA-256, sem originais, saves nem credenciais.
+O pacote extraído foi efetivamente compilado e iniciado com Nginx HTTPS
+loopback (certificado de teste confiado pelo cliente, autenticação,
+Origin, token limitado a saves e revogação validados).
+
+| Browser de QA Linux | Preparação primeira sessão | Reabertura | Bytes originais transferidos na segunda sessão |
+| --- | ---: | ---: | ---: |
+| Chrome no PC | 3,46 s | 1,39 s | 0 |
+| Firefox 146 Playwright | 4,41 s | 3,57 s | 0 |
+| WebKit 26 Playwright (Docker Ubuntu) | 8,41 s | 1,89 s | 0 |
+
+A alternativa IndexedDB usa uma base própria de blobs verificados por hash
+quando OPFS não está disponível. O WebKit em Linux abriu o menu e confirmou
+persistência e cache; não é certificação de Safari físico. O teste de
+regressão simula também falha de gravação local e confirma recuperação após
+limpar apenas a cache reconstruível. O guia está em
+`deploy/selfhost/INSTALL-PT.md`.

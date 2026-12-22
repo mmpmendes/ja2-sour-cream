@@ -189,11 +189,12 @@ Mantém os teus saves e exporta uma cópia antes de mudar de build ou assinatura
 1. Abre o launcher Web em HTTPS e entra como proprietário.
 2. Em **Manage Android devices**, introduz um nome (ex.: Pixel) e gera um
    token. Copia-o nessa altura: é apresentado uma única vez.
-3. No launcher Android, na área de dados, configura a origem HTTPS e esse
-   token. Mantém a cópia Data do jogo importada no Android: o token permite
+3. No launcher Android, abre **SAVE SYNC → CONFIGURE**, introduz a origem
+   HTTPS e o token, e escolhe **CONNECT**. Mantém a cópia Data do jogo importada no Android: o token permite
    apenas acesso à API de saves, não transfere o jogo original.
-4. Sincroniza antes de Play e volta ao launcher depois da campanha para
-   sincronizar as novas gravações. Abre a versão Web para continuar a seguir.
+4. A sincronização corre antes de Play e depois de voltares normalmente ao
+   launcher. Se a rede falhar, usa **SAVE SYNC → Sync now / retry**.
+   Abre a versão Web para continuar a seguir.
 5. Se o telemóvel for perdido ou já não for utilizado, revoga-o no painel
    Web. Desligar a ligação Android mantém os saves locais.
 
@@ -307,8 +308,11 @@ idêntico. O script recusa alterações de código do motor incompatíveis,
 ficheiros inesperados/ausentes e sobrescrever um pacote existente. O resultado
 é privado; não é publicado automaticamente.
 
-**Compatibilidade:** Chrome no PC é o alvo prioritário; outros browsers
-dependem de WebAssembly, áudio, armazenamento privado e performance. A
-compatibilidade de todos os browsers/telefones não é presumida. O motor
-precisa da RAM necessária para os dados do jogo, mesmo quando estes já estão
-em cache.
+**Compatibilidade validada na bancada:** Chrome no PC, Firefox e WebKit
+(Playwright em Linux) abriram o jogo real. Nas três reaberturas, os 902 MB
+de dados foram reutilizados sem novos downloads. WebKit utilizou a cache
+IndexedDB alternativa. O ensaio WebKit em Linux não equivale a certificar
+Safari real em macOS/iOS. Chrome PC continua a ser o alvo prioritário.
+A sincronização Android foi confirmada num emulador x86_64, incluindo gravação
+offline e retorno exato ao Chrome. O motor continua a precisar de RAM para
+os dados do jogo, mesmo quando estes já estão em cache.
