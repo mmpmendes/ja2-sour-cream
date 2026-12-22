@@ -199,6 +199,22 @@ const server = createServer(async (req,res)=>{
             await new Promise((resolve,reject)=>{const r=indexedDB.open('unrelated-db',1);r.onupgradeneeded=()=>r.result.createObjectStore('unrelated');r.onsuccess=()=>{r.result.close();resolve();};r.onerror=reject;});
         },{hash:digest(assets.get('a').bytes),size:assets.get('a').bytes.length});
         await reload();await load(['a']);
+        // If a browser cannot persist a save, free reconstructable cache and
+        // retry the local write once. The existing save profile remains intact.
+        await page.evaluate(()=>{
+            const oldSync=Module.FS.syncfs.bind(Module.FS);let first=true;
+            Module.FS.syncfs=(populate,cb)=>{
+                if(!populate&&first){first=false;queueMicrotask(()=>cb(new Error('Simulated quota')));}
+                else oldSync(populate,cb);
+            };
+            Module.FS.writeFile('/ja2-profile/SavedGames/EmergencyQA.sav',new Uint8Array(512).fill(37));
+            Module.onSaveWritten();
+        });
+        await page.waitForFunction(()=>document.querySelector('#server-cache-status').textContent.includes('cleared to recover'));
+        await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='Saved in this browser.');
+        assert.equal(await page.evaluate(()=>indexedDB.databases().then(dbs=>dbs.some(db=>db.name==='sourcream-game-blobs-v1'))),false);
+        await reload();await load(['a','b']);
+        assert.deepEqual(Buffer.from(await page.evaluate(()=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/EmergencyQA.sav')))),Buffer.alloc(512,37));
         await page.locator('#server-cache-clear').click();
         await page.waitForFunction(()=>document.querySelector('#server-cache-status').textContent.startsWith('Game cache cleared'));
         const databases=await page.evaluate(()=>indexedDB.databases().then(dbs=>dbs.map(db=>db.name)));
@@ -217,7 +233,7 @@ const server = createServer(async (req,res)=>{
         assert.match(await page.locator('#server-cache-status').textContent(),/unavailable/);
         await checkSave();
         assert.deepEqual(errors,[]);
-        console.log('BROWSER_GAME_CACHE_OK: restart, delta, corrupt repair, auth, lock, opt-out, clear, cancel/retry, quota and write error, compatible cache fallback, unavailable, save isolation');
+        console.log('BROWSER_GAME_CACHE_OK: restart, delta, corrupt repair, auth, lock, opt-out, clear, cancel/retry, quota and write error, compatible cache fallback, cache recovery of a failed local save, unavailable, save isolation');
     }finally{
         if(context)await close();
         await fs.rm(profile,{recursive:true,force:true});
