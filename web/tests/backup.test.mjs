@@ -1,7 +1,7 @@
 import {webcrypto} from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {makeBackup, readBackup, maxBackup} from '../launcher/backup.mjs';
+import {makeBackup, readBackup, maxBackup, makeRawSave, readRawSave} from '../launcher/backup.mjs';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const save = (name = 'campanha-Ómerta.sav') => ({
@@ -39,4 +39,21 @@ test('import validates the untrusted index independently', async () => {
     assert.ok(pos > 0);
     bytes.set(new TextEncoder().encode('../xx.sav'), pos);
     await assert.rejects(readBackup(new Blob([bytes])), /invalid save filename/);
+});
+
+test('native .sav transport preserves the exact name and contents', async () => {
+    const entry = save('Android-Omerta.sav');
+    const blob = makeRawSave(entry.name, entry.bytes);
+    const file = new File([blob], entry.name);
+    assert.deepEqual(await readRawSave(file), entry);
+});
+
+test('native save transport applies the same name and size limits', async () => {
+    const bytes = save().bytes;
+    for (const name of ['../test.sav', 'a\\b.sav', '.hidden.sav', 'Ja2.set']) {
+        await assert.rejects(readRawSave(new File([bytes], name)), /invalid save filename/);
+        assert.throws(() => makeRawSave(name, bytes), /invalid save filename/);
+    }
+    await assert.rejects(readRawSave(new File([new Uint8Array(431)], 'short.sav')), /incomplete/);
+    assert.throws(() => makeRawSave('big.sav', new Uint8Array(8 * 1024 * 1024 + 1)), /larger/);
 });

@@ -28,6 +28,19 @@ function checkEntry(name, size, seen) {
     }
 }
 
+// Raw saves are the format used by the native Android and desktop game.
+export async function readRawSave(file) {
+    checkEntry(file.name, file.size, new Set());
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length !== file.size) throw new Error('The save file changed while being read.');
+    return {name: file.name, bytes};
+}
+
+export function makeRawSave(name, bytes) {
+    checkEntry(name, bytes.length, new Set());
+    return new Blob([bytes], {type: 'application/octet-stream'});
+}
+
 async function digest(bytes) {
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
