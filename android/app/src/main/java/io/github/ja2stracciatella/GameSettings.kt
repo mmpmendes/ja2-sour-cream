@@ -52,6 +52,16 @@ class GameSetting(
         }
     }
 
+    fun parseLauncherInput(input: String, decimalSeparator: Char): JsonPrimitive? {
+        if (type != GameSettingType.DECIMAL || decimalSeparator == '.') return parse(input)
+        // The soft keyboard may supply a localized decimal separator. Do not accept grouping.
+        if (input.contains(decimalSeparator) && input.contains('.')) return null
+        return parse(input.replace(decimalSeparator, '.'))
+    }
+
+    fun displayLauncherValue(value: JsonPrimitive, decimalSeparator: Char): String =
+        if (type == GameSettingType.DECIMAL) value.content.replace('.', decimalSeparator) else value.content
+
     // A text describing the allowed values, or null if any value of the type is allowed.
     // Ranges that only reflect the storage type (e.g. int32) are not meaningful to players and are omitted.
     fun rangeText(): String? {
@@ -203,7 +213,7 @@ class GameSettings private constructor(
                 throw IOException("Could not read the schema of $gameJsonSchemaPath: ${e.message}", e)
             } ?: throw IOException("No schema for $gameJsonSchemaPath")
             val schema = Json.parseToJsonElement(schemaText).jsonObject
-            val sections = buildSections(gameJson, schema)
+            val sections = buildSections(gameJson, schema, GameSettingsTranslations.load(context))
             val settingsByPointer = sections.flatMap { it.settings }.associateBy { it.pointer }
 
             val patchFile = File(context.filesDir, patchFilename)
@@ -244,7 +254,7 @@ class GameSettings private constructor(
         }
 
         // The order of the properties is lost when the schema is compiled into the library, so follow game.json
-        private fun buildSections(gameJson: JsonObject, schema: JsonObject): List<GameSettingsSection> {
+        private fun buildSections(gameJson: JsonObject, schema: JsonObject, translations: GameSettingsTranslations): List<GameSettingsSection> {
             val sections = mutableListOf<GameSettingsSection>()
             var topLevelSettings = mutableListOf<GameSetting>()
             for ((key, value) in gameJson) {
@@ -255,12 +265,12 @@ class GameSettings private constructor(
                         topLevelSettings = mutableListOf()
                     }
                     val settings = mutableListOf<GameSetting>()
-                    collectSettings(listOf(key), null, value, propertySchema, settings)
+                    collectSettings(listOf(key), null, value, propertySchema, settings, translations)
                     if (settings.isNotEmpty()) {
-                        sections.add(GameSettingsSection(titleOf(key, propertySchema), settings))
+                        sections.add(GameSettingsSection(translations.title(listOf(key), titleOf(key, propertySchema)), settings))
                     }
                 } else {
-                    createSetting(listOf(key), null, value, propertySchema)?.let { topLevelSettings.add(it) }
+                    createSetting(listOf(key), null, value, propertySchema, translations)?.let { topLevelSettings.add(it) }
                 }
             }
             if (topLevelSettings.isNotEmpty()) {
@@ -275,21 +285,22 @@ class GameSettings private constructor(
             titlePrefix: String?,
             json: JsonObject,
             schema: JsonObject,
-            settings: MutableList<GameSetting>
+            settings: MutableList<GameSetting>,
+            translations: GameSettingsTranslations
         ) {
             for ((key, value) in json) {
                 val propertySchema = propertySchema(schema, key) ?: continue
                 if (value is JsonObject) {
-                    val title = titleOf(key, propertySchema)
+                    val title = translations.title(path + key, titleOf(key, propertySchema))
                     collectSettings(
                         path + key,
                         titlePrefix?.let { "$it / $title" } ?: title,
                         value,
                         propertySchema,
-                        settings
+                        settings, translations
                     )
                 } else {
-                    createSetting(path + key, titlePrefix, value, propertySchema)?.let { settings.add(it) }
+                    createSetting(path + key, titlePrefix, value, propertySchema, translations)?.let { settings.add(it) }
                 }
             }
         }
@@ -300,7 +311,8 @@ class GameSettings private constructor(
             path: List<String>,
             titlePrefix: String?,
             value: JsonElement,
-            schema: JsonObject
+            schema: JsonObject,
+            translations: GameSettingsTranslations
         ): GameSetting? {
             if (value !is JsonPrimitive || value.contentOrNull == null) {
                 return null
@@ -319,11 +331,11 @@ class GameSettings private constructor(
                 "string" -> GameSettingType.TEXT.takeIf { value.isString }
                 else -> null
             } ?: return null
-            val title = titleOf(path.last(), schema)
+            val title = translations.title(path, titleOf(path.last(), schema))
             return GameSetting(
                 path,
                 titlePrefix?.let { "$it / $title" } ?: title,
-                stringOf(schema, "description")?.let { descriptionWithoutType(it) },
+                translations.description(path, stringOf(schema, "description")?.let { descriptionWithoutType(it) }),
                 type,
                 value,
                 (schema["minimum"] as? JsonPrimitive)?.content?.toDoubleOrNull(),

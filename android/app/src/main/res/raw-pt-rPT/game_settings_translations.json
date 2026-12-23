@@ -1,0 +1,299 @@
+{
+  "/extra_hotkeys": {
+    "title": "Atalhos adicionais",
+    "description": "Ativa os novos atalhos introduzidos no JA2 Stracciatella.\n\n- `ctrl+i` para mostrar o inventário do setor selecionado na vista estratégica.\n- `j` para saltar cercas, subir a telhados, etc.\n- `ctrl+n` para alternar o equipamento de cabeça da equipa entre o modo noturno (óculos NV ou UV) e o modo diurno (óculos de sol).\n- `alt+r` para recarregar.\n- `ctrl+q` para trocar os objetos nas mãos.\n- `shift+j` para passar pelas janelas abertas.\n\nValor do jogo original: `false`"
+  },
+  "/can_enter_turnbased": {
+    "title": "Entrada manual no modo por turnos",
+    "description": "Prime d no modo em tempo real para iniciar manualmente o modo por turnos.\n\nValor do jogo original: `false`"
+  },
+  "/extra_mousewheel_actions": {
+    "title": "Ações adicionais da roda do rato",
+    "description": "Associa ações táticas adicionais à roda do rato. Clicar na roda faz olhar na direção do cursor; rodá-la aumenta ou diminui o nível de mira no modo por turnos, enquanto o cursor de ataque está confirmado num alvo. O clique direito para acrescentar níveis de mira continua a funcionar.\n\nValor do jogo original: `false`"
+  },
+  "/draw_item_shadow": {
+    "title": "Sombra dos objetos",
+    "description": "Desenha automaticamente uma sombra para todos os objetos no inventário do mercenário.\n\nValor do jogo original: `true`"
+  },
+  "/target_fps": {
+    "title": "FPS pretendidos",
+    "description": "Define quantas vezes o jogo tenta atualizar o ecrã por segundo. Valores mais baixos reduzem o consumo de energia; valores mais altos podem tornar o jogo mais fluido.\n\nValor predefinido do Stracciatella: `40`"
+  },
+  "/game_durations_multiplier": {
+    "title": "Multiplicador das durações do jogo",
+    "description": "Muitas das durações predefinidas do jogo, incluindo animações, são multiplicadas por este valor. Um valor superior a 1 abranda o jogo; um valor inferior a 1 acelera-o. Por exemplo, o ponto no radar pisca de 400 em 400 milissegundos por predefinição; com game_durations_multiplier definido como 1.15, passa a 460 milissegundos.\n\nValor predefinido do Stracciatella: `1`"
+  },
+  "/starting_cash_easy": {
+    "title": "Dinheiro inicial (fácil)",
+    "description": "Montante de dinheiro com que o jogador inicia o jogo na dificuldade fácil.\n\nValor do jogo original: `45000`"
+  },
+  "/starting_cash_medium": {
+    "title": "Dinheiro inicial (média)",
+    "description": "Montante de dinheiro com que o jogador inicia o jogo na dificuldade média.\n\nValor do jogo original: `35000`"
+  },
+  "/starting_cash_hard": {
+    "title": "Dinheiro inicial (difícil)",
+    "description": "Montante de dinheiro com que o jogador inicia o jogo na dificuldade difícil.\n\nValor do jogo original: `30000`"
+  },
+  "/drop_everything": {
+    "title": "Largar todo o equipamento ao morrer",
+    "description": "Os inimigos largam TODO o equipamento quando morrem?\n\nValor do jogo original: `false`"
+  },
+  "/all_drops_visible": {
+    "title": "Todos os objetos largados visíveis",
+    "description": "Os objetos largados ficam sempre visíveis ao jogador, independentemente da distância?\n\nValor do jogo original: `false`"
+  },
+  "/multiple_interrupts": {
+    "title": "Interrupções múltiplas",
+    "description": "Todos podem interromper várias vezes no mesmo turno. No jogo original, se optasses por não reagir à primeira interrupção (por exemplo, por os colegas tratarem da situação), também perdias as interrupções seguintes. Isto era incómodo em emboscadas ou durante a movimentação furtiva.\n\nValor do jogo original: `false`"
+  },
+  "/fixed_cost_to_shoot": {
+    "title": "Custo corrigido de disparo",
+    "description": "No jogo original, aumentar atributos como agilidade, destreza, nível de experiência e saúde aumenta de forma absurda o custo em pontos de ação de um disparo. Com esta opção, quanto melhores os atributos, menos PA são necessários. Também deixa de haver um desconto de PA quando se está ferido.\n\nValor do jogo original: `false`"
+  },
+  "/enemy_weapon_minimal_status": {
+    "title": "Estado mínimo das armas inimigas",
+    "description": "Estado mínimo em % de cada arma nas mãos dos soldados inimigos. Este valor não influencia o comportamento dos inimigos, como a probabilidade de acerto (CtH).\n\nValor do jogo original: `0`"
+  },
+  "/squad_size": {
+    "title": "Tamanho máximo da equipa",
+    "description": "Número máximo de soldados por equipa.\n\nNota: equipas maiores exigem um ecrã mais largo para apresentar todos os elementos. Para uma equipa de n elementos, a largura do ecrã deve ser, pelo menos, (640 + (n-6)*83) píxeis. Por exemplo, 8 elementos exigem pelo menos 806 píxeis de largura.\n\nValor do jogo original: `6`"
+  },
+  "/ai": {
+    "title": "Definições da inteligência artificial",
+    "description": "Definições específicas da IA."
+  },
+  "/ai/better_aiming_choice": {
+    "title": "Melhor escolha da mira",
+    "description": "No jogo original, em condições normais, os inimigos calculam a probabilidade de acerto (CtH) em relação ao tronco do alvo e escolhem aleatoriamente a zona atingida. As probabilidades são: cabeça 5%, tronco 80%, pernas 15%.\n\nCom esta opção ativa, sempre que possível, os inimigos escolhem a zona do alvo quando é atingido o limiar de acerto dessa parte do corpo, dando prioridade à cabeça.\n\nValor do jogo original: `false`"
+  },
+  "/ai/threshold_cth_head": {
+    "title": "Limiar de probabilidade de acerto na cabeça",
+    "description": "A IA escolhe a cabeça como alvo se a CtH superar este limiar. Só é utilizada se `better_aiming_choice` estiver ativa.\n\nValor do jogo original: Não aplicável"
+  },
+  "/ai/threshold_cth_legs": {
+    "title": "Limiar de probabilidade de acerto nas pernas",
+    "description": "A IA escolhe as pernas como alvo se a CtH superar este limiar. Só é utilizada se `better_aiming_choice` estiver ativa.\n\nValor do jogo original: Não aplicável"
+  },
+  "/ai/go_prone_more_often": {
+    "title": "Deitar-se mais frequentemente",
+    "description": "Quando já estiver voltado para o seu foco, o soldado deita-se se não tiver outra ação a realizar.\n\nValor do jogo original: `false`"
+  },
+  "/ai/corpse_warning_duration": {
+    "title": "Duração do aviso de emboscada",
+    "description": "Ao ver um cadáver, a IA suspeita de uma emboscada e recusa-se a entrar nas casas circundantes. Esta funcionalidade nunca foi ativada no jogo original devido a um erro.\n\nEste valor indica durante quantos turnos um cadáver mantém o aviso ativo. `0` desativa a funcionalidade. `5` é praticamente inútil: o aviso também decai uma vez por turno em tempo real, pelo que deixa de estar ativo segundos após o fim do combate por turnos. O valor recomendado é 60.\n\nValor do jogo original: `5`"
+  },
+  "/ai/corpse_warning_distance": {
+    "title": "Distância do aviso de emboscada",
+    "description": "Distância de um cadáver, em casas, a partir da qual a IA ainda considera o aviso de emboscada. Só é utilizada se `corpse_warning_duration` for diferente de `0`.\n\nValor do jogo original: `5`"
+  },
+  "/ai/stay_on_rooftop": {
+    "title": "Permanecer no telhado",
+    "description": "Os guardas inimigos nos telhados não podem descer.\n\nValor do jogo original: `false`"
+  },
+  "/ai/avoid_light_tiles_at_night": {
+    "title": "Evitar iluminação à noite",
+    "description": "À noite, os soldados da IA contornam as casas iluminadas que o jogador consegue ver.\n\nValor do jogo original: `false`"
+  },
+  "/interrupt_after_being_under_fire": {
+    "title": "Interromper depois de estar sob fogo",
+    "description": "Um soldado sob fogo não pode interromper. No jogo original, a marca só é removida no início do turno do próprio soldado, impedindo interrupções durante todo o turno seguinte, muito depois do ataque. Com esta opção ativa, apenas estar sob fogo durante o turno em curso bloqueia a reação. Tanto os mercenários como os inimigos podem voltar a reagir um turno mais cedo, tornando os combates ligeiramente mais difíceis.\n\nValor do jogo original: `false`"
+  },
+  "/enemy_elite_minimum_level": {
+    "title": "Nível mínimo dos inimigos de elite",
+    "description": "Qual deve ser o nível mínimo de experiência dos soldados de elite?\n\nValor do jogo original: `6`"
+  },
+  "/enemy_elite_maximum_level": {
+    "title": "Nível máximo dos inimigos de elite",
+    "description": "Qual deve ser o nível máximo de experiência dos soldados de elite?\n\nValor do jogo original: `10`"
+  },
+  "/gui_extras": {
+    "title": "Elementos adicionais da interface",
+    "description": "Ativa funcionalidades adicionais da interface. Atualmente inclui:\n\n- Barras de progresso dos atributos dos mercenários no modo tático.\n\nValor do jogo original: `false`"
+  },
+  "/informative_tooltips": {
+    "title": "Dicas informativas",
+    "description": "Mostra modificadores nas caixas de informação do cursor, revelando mecanismos ocultos.\n\nValor do jogo original: `false`"
+  },
+  "/skip_sleep_explanation": {
+    "title": "Omitir explicação de sono",
+    "description": "Omite a mensagem emergente `cannot sleep` (não é possível dormir) ao conduzir ou quando o mercenário já está descansado.\n\nValor do jogo original: `false`"
+  },
+  "/extra_attachments": {
+    "title": "Acessórios adicionais",
+    "description": "Ativa acessórios adicionais:\n\n- Estimulantes e bastões luminosos nas perneiras.\n- Óculos nos capacetes.\n\nValor do jogo original: `false`"
+  },
+  "/pablo_wont_steal": {
+    "title": "Pablo não rouba",
+    "description": "As encomendas no aeroporto de Drassen nunca são roubadas; não é necessário subornar Pablo.\n\nValor do jogo original: `false`"
+  },
+  "/chance_to_hit_minimum": {
+    "title": "Probabilidade mínima de acerto",
+    "description": "Valor abaixo do qual a probabilidade de acerto nunca pode descer.\n\nValor do jogo original: `1`"
+  },
+  "/chance_to_hit_maximum": {
+    "title": "Probabilidade máxima de acerto",
+    "description": "Valor acima do qual a probabilidade de acerto nunca pode subir.\n\nValor do jogo original: `99`"
+  },
+  "/tactical_head_damage_multiplier": {
+    "title": "Multiplicador de dano na cabeça",
+    "description": "Multiplicador de dano infligido na cabeça.\n\nValor do jogo original: `1.5`"
+  },
+  "/tactical_legs_damage_multiplier": {
+    "title": "Multiplicador de dano nas pernas",
+    "description": "Multiplicador de dano infligido nas pernas.\n\nValor do jogo original: `0.5`"
+  },
+  "/aim_bonus_per_std_ap": {
+    "title": "Bónus de mira por PA gasto",
+    "description": "Quanto aumenta a probabilidade de acerto (em percentagem) por cada PA gasto?\n\nValor do jogo original: `10`"
+  },
+  "/aim_bonus_sniperscope": {
+    "title": "Bónus de mira telescópica",
+    "description": "Quanto aumenta a probabilidade de acerto (em percentagem) ao usar uma mira telescópica de precisão?\n\nValor do jogo original: `20`"
+  },
+  "/aim_bonus_laserscope": {
+    "title": "Bónus de mira laser",
+    "description": "Quanto aumenta a probabilidade de acerto (em percentagem) ao usar uma mira laser?\n\nValor do jogo original: `20`"
+  },
+  "/range_penalty_silencer": {
+    "title": "Penalização de alcance do silenciador",
+    "description": "Penalização de alcance provocada pela instalação de um silenciador. 10 por cada casa.\n\nValor do jogo original: `0`"
+  },
+  "/range_bonus_barrel_extender": {
+    "title": "Bónus de alcance da extensão de cano",
+    "description": "Bónus de alcance provocado pela instalação de uma extensão de cano. 10 por cada casa.\n\nValor do jogo original: `100`"
+  },
+  "/always_show_cursor_in_tactical": {
+    "title": "Mostrar sempre o cursor na vista tática",
+    "description": "Mostra sempre o cursor do rato na vista tática. Se estiver desativado, o cursor não aparece ao movimentar-se em tempo real, ao selecionar um mercenário, etc.\n\nValor do jogo original: `false`"
+  },
+  "/show_hit_chance": {
+    "title": "Mostrar probabilidade de acerto",
+    "description": "Mostra a probabilidade de acerto junto ao cursor do rato ao preparar um ataque.\n\nValor do jogo original: `false`"
+  },
+  "/website_loading_time_scale": {
+    "title": "Multiplicador do tempo de carregamento dos sites",
+    "description": "Ajusta o tempo de carregamento dos sites no computador portátil. Um valor mais baixo significa um carregamento mais rápido. Definir 0.0 elimina por completo o tempo de carregamento.\n\nValor do jogo original: `1.0`"
+  },
+  "/diagonally_interactable_doors": {
+    "title": "Interação diagonal com portas",
+    "description": "Permite abrir ou fechar portas na diagonal (exceto quando controlado pela IA), reduzindo a exposição ao entrar em divisões. O mercenário tem de estar numa casa adjacente à porta. Também afeta os interruptores.\n\nValor do jogo original: `false`"
+  },
+  "/imp": {
+    "title": "Definições específicas do I.M.P."
+  },
+  "/imp/max_attribute_points": {
+    "title": "Máximo de pontos de atributo",
+    "description": "Valor máximo de pontos de atributo que pode ser definido no I.M.P.\n\nValor do jogo original: `85`"
+  },
+  "/imp/min_attribute_points": {
+    "title": "Mínimo de pontos de atributo",
+    "description": "Valor mínimo de pontos de atributo que pode ser definido no I.M.P.\n\nNota: um valor inferior a 15 permite criar uma personagem com menos de 15 pontos de saúde. Essa personagem está a morrer!\n\nValor do jogo original: `35`"
+  },
+  "/imp/zero_attribute_points_bonus": {
+    "title": "Bónus por atributo a zero",
+    "description": "Bónus que recebes por definir uma competência como 0.\n\nValor do jogo original: `15`"
+  },
+  "/imp/bonus_attribute_points": {
+    "title": "Pontos de atributo adicionais",
+    "description": "Reserva inicial de pontos a distribuir.\n\nValor do jogo original: `40`"
+  },
+  "/imp/max_characters": {
+    "title": "Número máximo de personagens I.M.P.",
+    "description": "Número de personagens I.M.P. que podem ser criadas ao longo de uma campanha. `0` desativa por completo o site I.M.P.\n\nNota: cada personagem ocupa, durante o resto da campanha, um dos perfis de mercenário que mercs-profile-info.json identifica como vaga I.M.P. Esse é o limite máximo: onze no jogo fornecido, ou mais se os dados declararem mais. As vozes e os retratos podem ser reutilizados sem restrições e não impõem um limite.\n\nValor do jogo original: `1`"
+  },
+  "/imp/pick_skills_directly": {
+    "title": "Escolher competências diretamente",
+    "description": "Substitui o questionário de personalidade I.M.P. por um formulário para selecionar diretamente as competências.\n\nNota: não define a personalidade.\n\nValor do jogo original: `false`"
+  },
+  "/imp/load_saved_merc_by_nickname": {
+    "title": "Permitir carregar mercenário guardado pela alcunha",
+    "description": "Carrega um mercenário I.M.P. de uma gravação anterior introduzindo a mesma alcunha no formulário I.M.P.\n\nNota: introduz apenas a alcunha e respeita as maiúsculas e minúsculas!\n\nValor do jogo original: `false`"
+  },
+  "/imp/load_keep_inventory": {
+    "title": "Manter inventário ao carregar mercenário",
+    "description": "Define se o inventário de um mercenário guardado é mantido quando é carregado pela alcunha."
+  },
+  "/merc_online_min_days": {
+    "title": "M.E.R.C.: mínimo de dias até ficar disponível",
+    "description": "Ao iniciar uma campanha, escolhe-se aleatoriamente um dia entre o mínimo e o máximo, ambos inclusive, em que a M.E.R.C. fica disponível e Speck envia um e-mail ao jogador. Se for escolhido 0, a M.E.R.C. está disponível desde o início.\n\nValor do jogo original: 1"
+  },
+  "/merc_online_max_days": {
+    "title": "M.E.R.C.: máximo de dias até ficar disponível",
+    "description": "Ao iniciar uma campanha, escolhe-se aleatoriamente um dia entre o mínimo e o máximo, ambos inclusive, em que a M.E.R.C. fica disponível e Speck envia um e-mail ao jogador. Se for escolhido 0, a M.E.R.C. está disponível desde o início.\n\nValor do jogo original: 2"
+  },
+  "/progress": {
+    "title": "Definições de progresso da campanha"
+  },
+  "/progress/weight_kills": {
+    "title": "Peso das baixas inimigas",
+    "description": "Peso das baixas inimigas no progresso da campanha.\n\nValor do jogo original: `25`"
+  },
+  "/progress/weight_control": {
+    "title": "Peso do controlo de setores",
+    "description": "Peso do controlo de setores no progresso da campanha.\n\nValor do jogo original: `25`"
+  },
+  "/progress/weight_income": {
+    "title": "Peso das receitas",
+    "description": "Peso das receitas no progresso da campanha.\n\nValor do jogo original: `50`"
+  },
+  "/progress/kills_per_point_easy": {
+    "title": "Baixas inimigas por ponto (fácil)",
+    "description": "Valor do jogo original: `7`"
+  },
+  "/progress/kills_per_point_medium": {
+    "title": "Baixas inimigas por ponto (média)",
+    "description": "Valor do jogo original: `10`"
+  },
+  "/progress/kills_per_point_hard": {
+    "title": "Baixas inimigas por ponto (difícil)",
+    "description": "Valor do jogo original: `15`"
+  },
+  "/progress/event_madlab_min": {
+    "title": "Progresso mínimo do evento «Madlab»",
+    "description": "Progresso inicial mínimo para desencadear o evento «Madlab».\n\nValor do jogo original: `35`"
+  },
+  "/progress/event_mike_min": {
+    "title": "Progresso mínimo do evento «Mike»",
+    "description": "Progresso inicial mínimo para desencadear o evento «Mike».\n\nValor do jogo original: `50`"
+  },
+  "/progress/event_iggy_min": {
+    "title": "Progresso mínimo do evento «Iggy»",
+    "description": "Progresso inicial mínimo para desencadear o evento «Iggy».\n\nValor do jogo original: `75`"
+  },
+  "/unhired_merc_deaths_easy": {
+    "title": "Mortes de mercenários não contratados (fácil)",
+    "description": "Número máximo de mortes de mercenários não contratados na dificuldade fácil.\n\nValor do jogo original: `1`"
+  },
+  "/unhired_merc_deaths_medium": {
+    "title": "Mortes de mercenários não contratados (média)",
+    "description": "Número máximo de mortes de mercenários não contratados na dificuldade média.\n\nValor do jogo original: `2`"
+  },
+  "/unhired_merc_deaths_hard": {
+    "title": "Mortes de mercenários não contratados (difícil)",
+    "description": "Número máximo de mortes de mercenários não contratados na dificuldade difícil.\n\nValor do jogo original: `3`"
+  },
+  "/enable_stat_healing": {
+    "title": "Permitir recuperação de atributos",
+    "description": "Permite recuperar, com tratamento médico, atributos perdidos por acertos críticos.\n\nValor do jogo original: `false`"
+  },
+  "/campaign": {
+    "title": "Campanha"
+  },
+  "/campaign/start_sector": {
+    "title": "Setor inicial",
+    "description": "Setor onde a tua equipa aterra no início.\n\nValor do jogo original: `A9`"
+  },
+  "/campaign/start_sector_revealed": {
+    "title": "Setor inicial revelado",
+    "description": "Define se o setor inicial está revelado.\n\nValor do jogo original: `true`"
+  },
+  "/suppression_fire_modifier": {
+    "title": "Modificador de fogo de supressão",
+    "description": "Ajusta a perda de PA provocada pelo fogo de supressão (numerador da fórmula de perda de PA); define 0 para desativar completamente a supressão.\n\nValor do jogo original: `6`"
+  },
+  "/suppression_fire_reaction_threshold": {
+    "title": "Limiar de reação ao fogo de supressão",
+    "description": "Limiar (numerador) acima do qual um soldado sob supressão adota uma posição mais baixa. Define 0 para que os soldados reajam sempre (comportamento 1.13); aumenta-o para os tornar ainda mais resistentes (não é o mesmo que a tolerância à supressão).\n\nValor do jogo original: `130`"
+  }
+}

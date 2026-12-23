@@ -62,7 +62,7 @@ class DataTabFragment : Fragment() {
     ): View {
         _binding = FragmentLauncherDataTabBinding.inflate(inflater, container, false)
 
-        val spinnerLabels = versions.map { v: VanillaVersion -> v.getLabel() }
+        val spinnerLabels = versions.map { v: VanillaVersion -> v.getLabel(requireContext()) }
         val adapter: ArrayAdapter<String> =
             ArrayAdapter(this.requireContext(), R.layout.launcher_spinner_item, spinnerLabels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)

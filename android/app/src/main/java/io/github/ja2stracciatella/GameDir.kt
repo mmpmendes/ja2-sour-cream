@@ -21,7 +21,7 @@ class GameDir {
                 AlertDialog.Builder(context)
                     .setTitle(R.string.common_mistakes_no_game_dir_selected_title)
                     .setMessage(R.string.common_mistakes_no_game_dir_selected_description)
-                    .setPositiveButton(android.R.string.cancel) { _, _ -> }
+                    .setPositiveButton(R.string.cancel_action) { _, _ -> }
                     .show()
             }
         }
@@ -34,7 +34,7 @@ class GameDir {
                 AlertDialog.Builder(context)
                     .setTitle(R.string.common_mistakes_no_data_dir_found_title)
                     .setMessage(R.string.common_mistakes_no_data_dir_found_description)
-                    .setPositiveButton(android.R.string.cancel) { _, _ -> }
+                    .setPositiveButton(R.string.cancel_action) { _, _ -> }
                     .setNegativeButton(R.string.continue_action) { _, _ -> callback(searchFor) }
                     .show()
             } else {
@@ -49,7 +49,7 @@ class GameDir {
                 AlertDialog.Builder(context)
                     .setTitle(R.string.common_mistakes_one_dot_thirteen_detected_title)
                     .setMessage(R.string.common_mistakes_one_dot_thirteen_detected_description)
-                    .setPositiveButton(android.R.string.cancel) { _, _ -> }
+                    .setPositiveButton(R.string.cancel_action) { _, _ -> }
                     .setNegativeButton(R.string.continue_action) { _, _ -> callback() }
                     .show()
             } else {

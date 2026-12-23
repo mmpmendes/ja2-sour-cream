@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">JA2 Stracciatella</string>
-    <string name="title_activity_launcher">Jagged Alliance 2 Stracciatella</string>
+    <string name="app_name">Jagged Alliance 2</string>
+    <string name="title_activity_launcher">Jagged Alliance 2</string>
     <string name="floating_action_button_start_text">Start the game</string>
     <string name="tab_text_data">Data</string>
     <string name="tab_text_settings">Settings</string>
@@ -18,7 +18,7 @@
     <string name="save_game_dir_empty_text">Private saves</string>
     <string name="game_version_title_text">Original Jagged Alliance 2 Game Version</string>
     <string name="game_version_info_text">
-        Select the game version of you original Jagged Alliance 2 game files.
+        Select the game version of your original Jagged Alliance 2 game files.
     </string>
     <string name="game_version_empty_text">No version chosen yet</string>
     <string name="scaling_quality_info_title_text">Scaling Mode</string>
@@ -80,4 +80,30 @@
     <string name="sync_ok">Saves synchronized</string>
     <string name="sync_conflict">Some saves differ or are not eligible. Local copies are kept.</string>
     <string name="sync_failed">Sync unavailable. Local saves are still playable.</string>
+    <string name="version_dutch">Dutch</string>
+    <string name="version_english">English</string>
+    <string name="version_french">French</string>
+    <string name="version_german">German</string>
+    <string name="version_italian">Italian</string>
+    <string name="version_polish">Polish</string>
+    <string name="version_russian">Russian</string>
+    <string name="version_russian_gold">Russian (Gold)</string>
+    <string name="version_simplified_chinese">Simplified Chinese</string>
+    <string name="scaling_linear">Linear Interpolation</string>
+    <string name="scaling_near_perfect">Near perfect with oversampling</string>
+    <string name="scaling_perfect">Pixel perfect centered</string>
+    <string name="game_run_error">An error occurred while running the game: %1$s</string>
+    <string name="game_settings_save_error">Could not save the game settings: %1$s</string>
+    <string name="interface_language">Interface language</string>
+    <string name="language_system">System default</string>
+    <string name="language_english">English</string>
+    <string name="language_portuguese">Português (Portugal)</string>
+    <string name="launcher_codename">Codename: Sour Cream</string>
+    <string name="interface_language_info">Choose the language of the Android launcher. This does not change the original game data or the language of the game itself.</string>
+    <string name="interface_language_change">Change language</string>
+    <string name="cancel_action">Cancel</string>
+    <string name="game_settings_disabled_label">Disabled</string>
+    <string name="sdl_start_error_title">SDL error</string>
+    <string name="sdl_start_error">An error occurred while starting the game. Please try again or reinstall the app. Error: %1$s</string>
+    <string name="exit_action">Exit</string>
 </resources>

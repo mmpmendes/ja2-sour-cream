@@ -403,12 +403,12 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (mBrokenLibraries) {
             mSingleton = this;
             AlertDialog.Builder dlgAlert  = new AlertDialog.Builder(this);
-            dlgAlert.setMessage("An error occurred while trying to start the application. Please try again and/or reinstall."
-                  + System.getProperty("line.separator")
-                  + System.getProperty("line.separator")
-                  + "Error: " + errorMsgBrokenLib);
-            dlgAlert.setTitle("SDL Error");
-            dlgAlert.setPositiveButton("Exit",
+            // Sour Cream: the SDL Activity is not an AppCompat Activity. Obtain only
+            // the launcher-localized startup error strings, without changing game data.
+            Context localized = androidx.core.content.ContextCompat.getContextForLanguage(this);
+            dlgAlert.setMessage(localized.getString(io.github.ja2stracciatella.R.string.sdl_start_error, errorMsgBrokenLib));
+            dlgAlert.setTitle(localized.getString(io.github.ja2stracciatella.R.string.sdl_start_error_title));
+            dlgAlert.setPositiveButton(localized.getString(io.github.ja2stracciatella.R.string.exit_action),
                 new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog,int id) {

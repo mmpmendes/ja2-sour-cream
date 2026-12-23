@@ -52,7 +52,10 @@ class LauncherActivity : AppCompatActivity() {
         binding = ActivityLauncherBinding.inflate(layoutInflater)
         val view = binding.root
 
-        loadJA2Json()
+        if (!configurationModel.launcherConfigurationLoaded) {
+            loadJA2Json()
+            configurationModel.launcherConfigurationLoaded = true
+        }
         if (configurationModel.importBusy.value != true) {
             configurationModel.setVanillaGameDir(GameDataSelection(this).active()?.absolutePath)
         }
@@ -63,7 +66,7 @@ class LauncherActivity : AppCompatActivity() {
 
         TabLayoutMediator(binding.tabs, binding.viewPager) { tab, position ->
             tab.text =
-                applicationContext.resources.getString(SectionsPagerAdapter.getTabTitle(position))
+                getString(SectionsPagerAdapter.getTabTitle(position))
         }.attach()
 
         fun refreshPlayButton() {
@@ -91,7 +94,7 @@ class LauncherActivity : AppCompatActivity() {
         if (exception != null) {
             Toast.makeText(
                 this,
-                "A exception occurred when running the game: $exception",
+                getString(R.string.game_run_error, exception),
                 Toast.LENGTH_LONG
             ).show()
             NativeExceptionContainer.resetException()
@@ -104,7 +107,7 @@ class LauncherActivity : AppCompatActivity() {
         val message = configurationModel.syncStatus.value ?: if (connected) R.string.sync_on else R.string.sync_off
         val dialog = AlertDialog.Builder(this).setTitle(R.string.sync_title).setMessage(message)
             .setPositiveButton(R.string.sync_configure) { _, _ -> configureSaveSync() }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.cancel_action, null)
         if (connected) dialog.setMessage(null).setTitle(getString(R.string.sync_title) + " · " + getString(message)).setItems(arrayOf(getString(R.string.sync_retry), getString(R.string.sync_disconnect))) { _, choice ->
             configurationModel.syncSaves(this, disconnect = choice == 1) {
                 val status = configurationModel.syncStatus.value ?: R.string.sync_off
@@ -134,7 +137,7 @@ class LauncherActivity : AppCompatActivity() {
         form.addView(origin)
         form.addView(token)
         val dialog = AlertDialog.Builder(this).setTitle(R.string.sync_title).setView(form)
-            .setPositiveButton(R.string.sync_connect, null).setNegativeButton(android.R.string.cancel, null).create()
+            .setPositiveButton(R.string.sync_connect, null).setNegativeButton(R.string.cancel_action, null).create()
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val credentials = try {
