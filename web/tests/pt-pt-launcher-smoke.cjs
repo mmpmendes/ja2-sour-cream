@@ -78,6 +78,10 @@ const fs = require('node:fs/promises');
         await page.waitForFunction(()=>document.querySelector('#server-sync-status').textContent==='Gravações sincronizadas com o servidor.');
         await page.locator('#server-data').click();
         await page.waitForFunction(()=>document.querySelector('#server-stage').textContent==='Pronto para jogar');
+        assert.equal(await page.locator('#play').isEnabled(),true);
+        assert.notEqual(await page.locator('#play').evaluate(e=>getComputedStyle(e).backgroundImage),
+            await page.locator('#server-data').evaluate(e=>getComputedStyle(e).backgroundImage));
+        assert.equal(await page.locator('#server-data').evaluate(e=>getComputedStyle(e).textTransform),'none');
         assert.match(await page.locator('#server-detail').textContent(),/ficheiros.*em cache.*transferidos/);
         await page.setViewportSize({width:390,height:844});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);

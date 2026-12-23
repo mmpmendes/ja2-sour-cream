@@ -38,15 +38,95 @@ p { overflow-wrap: anywhere; }
 .launch-actions,.button-row { display: flex; gap: .6rem; flex-wrap: wrap; }
 .launch-actions button { flex: 1 1 12rem; }
 button,input,select { font: inherit; max-width: 100%; min-width: 0; }
-button { min-height: 2.75rem; background: #414b4b; color: var(--ink); border: 1px solid #778586; padding: .5rem .8rem; box-shadow: inset 1px 1px #68777a, inset -1px -1px #252b2a; font-weight: 650; cursor: pointer; }
-button:hover:not(:disabled) { background: #57696b; }
-button.primary { background: #c69a54; color: #181713; border-color: #e2b86e; box-shadow: inset 1px 1px #ddbd7f, inset -1px -1px #785b30; font-size: 1.02rem; text-transform: uppercase; letter-spacing: .04em; }
-button.primary:hover:not(:disabled) { background: #ecc27c; }
-button:disabled, input:disabled, select:disabled { opacity: .53; cursor: not-allowed; }
+/* Stamped metal controls: pale raised edges, dark recesses, and brass
+   reserved for the principal action, inspired by JA2's original panels. */
+button, .localized-file-button {
+  color: var(--ink);
+  background: linear-gradient(180deg,#59696b 0%,#465457 9%,#39474a 88%,#303b3c 100%);
+  border: 2px solid;
+  border-color: #9caaa8 #283333 #222b2c #859492;
+  box-shadow: inset 0 0 0 1px #526061, 0 2px 0 #100e0b;
+  border-radius: 0;
+  text-shadow: 0 1px #1a2324;
+  font-weight: 700;
+}
+button { min-height: 2.75rem; padding: .5rem .85rem; cursor: pointer; }
+button:hover:not(:disabled), .localized-file-control:has(input:not(:disabled)):hover .localized-file-button {
+  background: linear-gradient(180deg,#748688 0%,#586b6e 9%,#48595b 88%,#39494c 100%);
+  border-top-color: #c5d0ca;
+  border-left-color: #a4b4b1;
+}
+button:active:not(:disabled), .localized-file-control:has(input:not(:disabled)):active .localized-file-button {
+  background: #354143;
+  border-color: #242d2f #778583 #879491 #242d2f;
+  box-shadow: inset 0 2px 4px #101617, inset 2px 0 3px #101617;
+}
+button.primary {
+  min-height: 3rem;
+  background: linear-gradient(180deg,#e1bc7d 0%,#d1a45d 10%,#b78945 88%,#a97937 100%);
+  color: #181713;
+  border-color: #f0d7a4 #795a31 #674b26 #d6b77c;
+  box-shadow: inset 0 0 0 1px #c19a5d, 0 2px 0 #100e0b;
+  text-shadow: 0 1px #e6bd77;
+  font-size: 1.02rem;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+}
+button.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg,#f3d09a 0%,#e0b66f 10%,#c89b55 88%,#b58945 100%);
+  border-top-color: #fff0c7;
+  border-left-color: #f0d199;
+}
+button.primary:active:not(:disabled) {
+  background: #bd914e;
+  border-color: #694c29 #d9b677 #ead09e #755529;
+  box-shadow: inset 0 2px 5px #765226, inset 2px 0 3px #765226;
+}
+/* Once the dataset is ready, the launch action alone is brass. The
+   download action remains accessible but no longer competes for attention. */
+.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled) {
+  background: linear-gradient(180deg,#59696b 0%,#465457 9%,#39474a 88%,#303b3c 100%);
+  color: var(--ink);
+  border-color: #9caaa8 #283333 #222b2c #859492;
+  box-shadow: inset 0 0 0 1px #526061, 0 2px 0 #100e0b;
+  text-shadow: 0 1px #1a2324;
+  font-size: .95rem;
+  letter-spacing: .01em;
+  text-transform: none;
+}
+.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled):hover {
+  background: linear-gradient(180deg,#748688 0%,#586b6e 9%,#48595b 88%,#39494c 100%);
+}
+.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled):active {
+  background: #354143;
+  border-color: #242d2f #778583 #879491 #242d2f;
+  box-shadow: inset 0 2px 4px #101617, inset 2px 0 3px #101617;
+}
+#play::before {
+  content: "";
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-right: .55em;
+  border-top: .33em solid transparent;
+  border-bottom: .33em solid transparent;
+  border-left: .48em solid currentColor;
+  vertical-align: .02em;
+}
+button:disabled, button.primary:disabled {
+  color: #b7b2a1;
+  border-color: #5b584e;
+  background: #34342e;
+  box-shadow: inset 0 0 0 1px #22231f;
+  text-shadow: none;
+  cursor: not-allowed;
+}
+button.primary:disabled { background: #443b2c; border-color: #776442; color: #cbbb99; }
+input:disabled, select:disabled { opacity: .53; cursor: not-allowed; }
 button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible { outline: 2px solid #f4cf90; outline-offset: 3px; }
 input,select { border: 1px solid #74644a; background: #111511; color: var(--ink); padding: .45rem; }
 input[type=file] { width: 100%; font-size: .82rem; }
-input::file-selector-button { font: inherit; border: 1px solid #778586; background: #414b4b; color: var(--ink); padding: .4rem; margin-right: .4rem; }
+input::file-selector-button { font: inherit; font-weight: 700; border: 2px solid; border-color: #9caaa8 #283333 #222b2c #859492; background: linear-gradient(180deg,#59696b,#39474a); color: var(--ink); padding: .4rem; margin-right: .4rem; cursor: pointer; }
 input[type=checkbox] { accent-color: #bd985a; }
 .field { display: grid; gap: .35rem; min-width: 0; }
 .local-data { padding-top: .75rem; border-top: 1px dashed #76674c; }
@@ -126,7 +206,7 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
 .language-field label { color:var(--muted); }
 .language-field select { min-width:9rem; }
 .localized-file-control { position:relative; display:flex; align-items:center; gap:.55rem; min-width:0; min-height:2.9rem; padding:.35rem; border:1px solid #74644a; background:#111511; font-size:.82rem; }
-.localized-file-button { flex:0 0 auto; border:1px solid #778586; background:#414b4b; color:var(--ink); padding:.4rem; }
+.localized-file-button { flex:0 0 auto; padding:.4rem .55rem; }
 .localized-file-name { min-width:0; overflow-wrap:anywhere; }
 .localized-file-control .localized-file-input { opacity:0; position:absolute; inset:0; width:100%; height:100%; cursor:pointer; padding:0; }
 .localized-file-control:has(input:disabled) { opacity:.53; }

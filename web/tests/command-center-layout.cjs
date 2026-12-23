@@ -40,6 +40,34 @@ const path = require('node:path');
                 await page.screenshot({path:path.join(process.env.JA2_UI_CAPTURE_DIR, kind+'-'+width+'-launcher.png'), fullPage:true});
             }
 
+            // Durable visual affordances: enabled controls are raised, inactive
+            // controls are unmistakably recessed, and interaction does not shift layout.
+            const play = page.locator('#play');
+            const exportSave = page.locator('#save-export');
+            const visual = el => el.evaluate(e => { const s = getComputedStyle(e); return {background:s.backgroundImage, color:s.backgroundColor, shadow:s.boxShadow, height:e.getBoundingClientRect().height, outline:s.outlineStyle}; });
+            const inactive = await visual(play);
+            const normal = await visual(exportSave);
+            assert.equal(inactive.background,'none');
+            assert.ok(normal.background.startsWith('linear-gradient'));
+            assert.ok(normal.height >= 44);
+            if (!touch) {
+                await page.locator('#save-export-name').focus();
+                await page.keyboard.press('Tab');
+                assert.equal(await page.evaluate(()=>document.activeElement.id),'save-export');
+                assert.equal((await visual(exportSave)).outline,'solid');
+                await exportSave.hover();
+                const hovered = await visual(exportSave);
+                assert.notEqual(hovered.background,normal.background);
+                const rect = await exportSave.boundingBox();
+                await page.mouse.move(rect.x + rect.width/2, rect.y + rect.height/2);
+                await page.mouse.down();
+                const pressed = await visual(exportSave);
+                assert.notEqual(pressed.shadow,hovered.shadow);
+                assert.equal(pressed.height,normal.height);
+                await page.mouse.move(1,1);
+                await page.mouse.up();
+            }
+
             // Exercise the stage layout without needing proprietary game data.
             await page.evaluate(() => {
                 const canvas = document.querySelector('#canvas');
