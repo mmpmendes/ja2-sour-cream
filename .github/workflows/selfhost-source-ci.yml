@@ -1,0 +1,57 @@
+name: Private self-host source Compose
+
+on:
+  pull_request:
+    branches: [web-enhancement]
+    paths:
+      - 'compose.yaml'
+      - '.dockerignore'
+      - 'deploy/selfhost/**'
+      - 'web/**'
+      - 'src/**'
+      - 'rust/**'
+      - 'assets/**'
+      - 'dependencies/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'version'
+      - 'min-rust-version'
+      - '.github/workflows/selfhost-source-ci.yml'
+  push:
+    branches: [web-enhancement]
+    paths:
+      - 'compose.yaml'
+      - '.dockerignore'
+      - 'deploy/selfhost/**'
+      - 'web/**'
+      - 'src/**'
+      - 'rust/**'
+      - 'assets/**'
+      - 'dependencies/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'version'
+      - 'min-rust-version'
+      - '.github/workflows/selfhost-source-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  source-compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build Web and API from source
+        env:
+          SC_WEB_JOBS: 3
+        run: |
+          bash web/tests/selfhost-compose-config.sh
+          docker compose --env-file deploy/selfhost/.env.source.example build
+      - name: Verify the embedded Web engine, auth and save volume
+        env:
+          SC_SELFHOST_SOURCE_COMPOSE: 1
+        run: bash web/tests/selfhost-volume-smoke.sh

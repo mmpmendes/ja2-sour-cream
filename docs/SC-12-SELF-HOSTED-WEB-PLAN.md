@@ -180,3 +180,14 @@ persistência e cache; não é certificação de Safari físico. O teste de
 regressão simula também falha de gravação local e confirma recuperação após
 limpar apenas a cache reconstruível. O guia está em
 `deploy/selfhost/INSTALL-PT.md`.
+
+**SC-12 — instalação a partir do Git (23-12-2026):** a configuração
+`compose.yaml` da raiz compila o motor WASM e a API na mesma imagem, deixando
+originais, credenciais e estado fora do build. O utilizador validou a instalação
+anterior no seu Chrome; o novo fluxo foi validado na bancada com o Docker
+clássico (sem Buildx), uma segunda compilação inteiramente em cache e o Chrome
+real a chegar ao menu através de 178 ficheiros originais montados em leitura.
+O teste de migração do Compose anterior para o novo confirmou a mesma porta,
+autenticação e volume; duas revisões sintéticas de um save sobreviveram à
+migração, recriação e backup/restauro. Os 23 testes Node passaram. O deploy
+existente não foi alterado. O proxy permanece responsabilidade do operador.
