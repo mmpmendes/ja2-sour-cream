@@ -22,3 +22,9 @@ test('runtime messages, errors and numbers translate without altering placeholde
     assert.equal(translate('The engine stopped. Reload this page to try again.','en'),
         'The engine stopped. Reload this page to try again.');
 });
+
+test('codename is display-only and translated',()=>{
+    assert.equal(translate('CODENAME: SOUR CREAM','pt-PT'),'NOME DE CÓDIGO: SOUR CREAM');
+    assert.equal(translate('CODENAME: SOUR CREAM','en'),'CODENAME: SOUR CREAM');
+    assert.equal(translate('JAGGED ALLIANCE 2','pt-PT'),'JAGGED ALLIANCE 2');
+});

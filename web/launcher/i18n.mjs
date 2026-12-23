@@ -19,11 +19,12 @@ function browserLanguage() {
 }
 export const uiLanguage = browserLanguage();
 const pt = {
-    'Sour Cream | Local browser preview':'Sour Cream | Jogo local no navegador',
-    'Sour Cream | Private game server':'Sour Cream | Servidor de jogo privado',
-    'Sour Cream | Field identification':'Sour Cream | Identificação',
-    'JAGGED ALLIANCE 2 / WEB OPERATIONS':'JAGGED ALLIANCE 2 / OPERAÇÕES WEB',
+    'Jagged Alliance 2 | Local browser preview':'Jagged Alliance 2 | Jogo local no navegador',
+    'Jagged Alliance 2 | Private game server':'Jagged Alliance 2 | Servidor de jogo privado',
+    'Jagged Alliance 2 | Field identification':'Jagged Alliance 2 | Identificação',
+    'ARULCO FIELD COMMAND / WEB OPERATIONS':'CENTRO DE OPERAÇÕES DE ARULCO / OPERAÇÕES WEB',
     'ARULCO FIELD COMMAND':'CENTRO DE OPERAÇÕES DE ARULCO',
+    'CODENAME: SOUR CREAM':'NOME DE CÓDIGO: SOUR CREAM',
     'Local browser preview. Saves are stored on this browser and site, not uploaded.':'Jogo local. As gravações ficam neste navegador, sem envio para o servidor.',
     '01 / OPERATIONS':'01 / OPERAÇÕES',
     'HQ':'QG',
@@ -116,7 +117,7 @@ const pt = {
     'Initial password (at least 12 characters)':'Palavra-passe inicial (mínimo de 12 caracteres)',
     'Create user':'Criar utilizador',
     'FIELD COMMAND':'COMANDO DE CAMPO',
-    'SOUR CREAM / PRIVATE & LOCAL WEB':'SOUR CREAM / WEB PRIVADA E LOCAL',
+    'CODENAME: SOUR CREAM / PRIVATE & LOCAL WEB':'NOME DE CÓDIGO: SOUR CREAM / WEB PRIVADA E LOCAL',
     'Language':'Idioma',
     'Secure field terminal':'Terminal de campo seguro',
     'SECURE FIELD TERMINAL':'TERMINAL DE CAMPO SEGURO',

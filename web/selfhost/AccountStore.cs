@@ -302,9 +302,9 @@ sealed class AccountStore
 
     public const string LoginPage = """
         <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Sour Cream | Field identification</title><link rel="stylesheet" href="/style.css"></head>
-        <body><main class="auth-shell"><header class="masthead"><div class="identity"><span class="eyebrow">JAGGED ALLIANCE 2 / WEB OPERATIONS</span>
-        <h1>SOUR<span class="brand-accent"> CREAM</span></h1><p>ARULCO FIELD COMMAND</p><div class="language-field"><label for="language-select">Language</label><select id="language-select" data-language-options><option value="en">English</option><option value="pt-PT">Português (Portugal)</option></select></div></div></header>
+        <title>Jagged Alliance 2 | Field identification</title><link rel="stylesheet" href="/style.css"></head>
+        <body><main class="auth-shell"><header class="masthead"><div class="identity"><span class="eyebrow">ARULCO FIELD COMMAND / WEB OPERATIONS</span>
+        <h1>JAGGED ALLIANCE 2</h1><p class="codename">CODENAME: SOUR CREAM</p><div class="language-field"><label for="language-select">Language</label><select id="language-select" data-language-options><option value="en">English</option><option value="pt-PT">Português (Portugal)</option></select></div></div></header>
         <section class="panel auth-panel"><div class="panel-heading"><span>SECURE FIELD TERMINAL</span><span>HQ</span></div>
         <form id="login" class="panel-body"><h2>Identify yourself</h2><p>Authorized personnel only.</p>
         <label for="username">Username</label><input id="username" autocomplete="username" required maxlength="64">
