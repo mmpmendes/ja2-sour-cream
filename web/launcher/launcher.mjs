@@ -8,6 +8,30 @@ const play = document.querySelector('#play');
 const status = document.querySelector('#status');
 const canvas = document.querySelector('#canvas');
 const reload = document.querySelector('#reload');
+const gameStage = document.querySelector('#game-stage');
+const fullscreenGame = document.querySelector('#fullscreen-game');
+const saveSummary = document.querySelector('#save-summary');
+const recentSaves = document.querySelector('#recent-saves');
+let lastRecentKey = '';
+const gameSaveIndicator = document.querySelector('#game-save-indicator');
+gameSaveIndicator.addEventListener('click', async () => {
+    try {
+        if (document.fullscreenElement === gameStage) await document.exitFullscreen();
+    } catch { return; }
+    document.querySelector('#field-log').focus({preventScroll: true});
+    document.querySelector('#field-log').scrollIntoView({block: 'center'});
+});
+function updateFullscreen() {
+    fullscreenGame.textContent = document.fullscreenElement === gameStage ? 'Exit fullscreen' : 'Fullscreen';
+}
+fullscreenGame.addEventListener('click', async () => {
+    try {
+        if (document.fullscreenElement === gameStage) await document.exitFullscreen();
+        else await gameStage.requestFullscreen();
+    } catch { /* Fullscreen can be blocked by browser policies. */ }
+    if (!canvas.hidden) canvas.focus({preventScroll: true});
+});
+document.addEventListener('fullscreenchange', updateFullscreen);
 
 let ready = false;
 let selected = false;
@@ -99,6 +123,7 @@ async function loadFromServer() {
     remote = {controller, startedAt: performance.now()};
     lastStage = '';
     panel.hidden = false;
+    panel.scrollIntoView({block: 'nearest'});
     retryDownload.hidden = true;
     cancel.hidden = false;
     updateControls();
@@ -107,6 +132,7 @@ async function loadFromServer() {
             useCache: cacheEnabled.checked, onCache: state => {cacheStatus.textContent = cacheMessages[state];}});
         selected = true;
         say('Server game data verified. Select Play to start.');
+        play.scrollIntoView({block: 'nearest'});
     } catch (error) {
         stageLabel.textContent = controller.signal.aborted ? 'Download canceled.' : 'Download failed.';
         detail.textContent = controller.signal.aborted ? '' : (error.message || 'Could not load game data.');
@@ -144,6 +170,18 @@ cacheClear.addEventListener('click', async () => {
 const syncPanel = document.querySelector('#server-sync');
 const syncStatus = document.querySelector('#server-sync-status');
 const syncRetry = document.querySelector('#server-sync-retry');
+function refreshGameSaveIndicator() {
+    const local = saveStatus.textContent;
+    const remoteStatus = syncStatus.textContent;
+    const warning = /temporary|cannot|failed|not stored|lost|will lose|unavailable|offline|conflict|newer or additional|kept locally|outside the server/i.test(local + ' ' + remoteStatus);
+    const busy = /saving to|synchronizing saves|retrying/i.test(local + ' ' + remoteStatus);
+    gameSaveIndicator.textContent = warning ? 'Saves: check log' : busy ? 'Saves: working' : 'Save status';
+    gameSaveIndicator.classList.toggle('attention', warning);
+    gameSaveIndicator.title = [local, remoteStatus].filter(Boolean).join(' ');
+    gameSaveIndicator.setAttribute('aria-label', 'Save status. ' + gameSaveIndicator.title + ' Open field log.');
+}
+const saveIndicatorObserver = new MutationObserver(refreshGameSaveIndicator);
+for (const node of [saveStatus, syncStatus]) saveIndicatorObserver.observe(node, {childList:true, characterData:true, subtree:true});
 const syncKey = 'sour-cream-save-revisions-v1';
 let syncMetadata = new Map();
 let syncBusy = false;
@@ -281,12 +319,43 @@ function savedFiles(fs) {
         ? fs.readdir(saveDir).filter(name => /\.sav$/i.test(name)) : [];
 }
 
+function renderRecentSaves(names) {
+    const newest = names.flatMap(name => {
+        try {
+            const stat = Module.FS.lstat(saveDir + '/' + name);
+            const mtime = new Date(stat.mtime).getTime();
+            return Module.FS.isFile(stat.mode) && Number.isFinite(mtime) ? [{name, mtime}] : [];
+        } catch { return []; }
+    }).sort((a,b) => b.mtime - a.mtime || a.name.localeCompare(b.name)).slice(0, 3);
+    const key = JSON.stringify(newest);
+    if (key === lastRecentKey) return;
+    lastRecentKey = key;
+    recentSaves.hidden = newest.length === 0;
+    recentSaves.replaceChildren(...newest.map(({name,mtime}) => {
+        const row = document.createElement('li');
+        const label = document.createElement('span');
+        const time = document.createElement('time');
+        label.textContent = name;
+        time.dateTime = new Date(mtime).toISOString();
+        time.textContent = new Date(mtime).toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'});
+        row.append(label,time);
+        return row;
+    }));
+}
+
 function refreshSaveChoices() {
     if (!ready) return;
     const selectedName = rawName.value;
     let names = [];
-    try { names = savedFiles(Module.FS).sort(); }
-    catch { /* No accessible saves yet. */ }
+    try {
+        names = savedFiles(Module.FS).sort();
+        renderRecentSaves(names);
+        saveSummary.textContent = names.length
+            ? names.length + (names.length === 1 ? ' campaign file available' : ' campaign files available')
+              + ' · Choose Load Game after Play.'
+            : 'No campaign files yet. Begin a new game.';
+    }
+    catch { renderRecentSaves([]); saveSummary.textContent = 'Campaign files unavailable.'; }
     if (names.length === rawName.options.length &&
         names.every((name, index) => rawName.options[index].value === name)) return;
     rawName.replaceChildren(...names.map(name => new Option(name, name)));
@@ -498,6 +567,10 @@ function showFailure(message) {
     choose.disabled = true;
     updateControls();
     canvas.hidden = true;
+    document.body.classList.remove('game-active');
+    fullscreenGame.hidden = true;
+    gameSaveIndicator.hidden = true;
+    if (document.fullscreenElement === gameStage) document.exitFullscreen().catch(() => {});
     reload.hidden = false;
     say(message);
 }
@@ -639,6 +712,10 @@ play.addEventListener('click', () => {
     Module.webAutosaveMinutes = persistent ? Number(autosave.value) : 0;
     autosave.disabled = true;
     canvas.hidden = false;
+    document.body.classList.add('game-active');
+    fullscreenGame.hidden = !document.fullscreenEnabled || !gameStage.requestFullscreen;
+    gameSaveIndicator.hidden = false;
+    refreshGameSaveIndicator();
     canvas.focus({preventScroll: true});
     frameActiveGame();
     reload.hidden = false;
