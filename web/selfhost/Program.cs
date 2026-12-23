@@ -99,7 +99,10 @@ static async Task Start()
     if (new[] { root.FullName, staticRoot.FullName }.Any(tree =>
         (state.FullName + "/").StartsWith(Path.TrimEndingDirectorySeparator(tree) + "/", StringComparison.OrdinalIgnoreCase)))
         throw new InvalidDataException();
-    var saves = new SaveStore(state.FullName, Environment.GetEnvironmentVariable("SOURCREAM_PUBLIC_ORIGIN"));
+    var externalOrigin = Environment.GetEnvironmentVariable("SOURCREAM_PUBLIC_ORIGIN");
+    var saves = new SaveStore(state.FullName, externalOrigin);
+    var accounts = new AccountStore(state.FullName,user,password,externalOrigin);
+    var legacyBasic = Environment.GetEnvironmentVariable("SOURCREAM_LEGACY_BASIC") == "1";
     var builder = WebApplication.CreateBuilder();
     builder.Logging.ClearProviders();
     builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
@@ -111,12 +114,36 @@ static async Task Start()
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
         try
         {
-            if (http.Request.Path != "/healthz" && !Authenticated(http.Request.Headers.Authorization, credential) && !saves.AuthenticateDevice(http))
+            var path = http.Request.Path.Value ?? "";
+            var get = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method);
+            if (path == "/healthz" || (path == "/api/auth/login" && HttpMethods.IsPost(http.Request.Method)) ||
+                (path == "/style.css" && get))
+            { await next(http); return; }
+
+            var device = saves.AuthenticateDevice(http);
+            var basic = !device && legacyBasic && Authenticated(http.Request.Headers.Authorization,credential);
+            var account = device || basic ? accounts.Owner : accounts.Authenticate(http);
+            if (account == null)
             {
-                http.Response.Headers.WWWAuthenticate = "Basic realm=\"Sour Cream\", charset=\"UTF-8\"";
+                if (!legacyBasic && get && (path == "/" || path == "/index.html"))
+                {
+                    await Results.Content(AccountStore.LoginPage,"text/html; charset=utf-8").ExecuteAsync(http);
+                    return;
+                }
+                if (legacyBasic) http.Response.Headers.WWWAuthenticate = "Basic realm=\"Sour Cream\", charset=\"UTF-8\"";
                 http.Response.StatusCode = 401;
                 return;
             }
+            // An old open tab must never sync into a newly signed-in account.
+            // Device tokens remain limited to the owner save routes.
+            if (!device && !basic && (path.StartsWith("/api/saves",StringComparison.Ordinal) ||
+                path.StartsWith("/api/devices",StringComparison.Ordinal)) &&
+                http.Request.Headers["X-SourCream-Account"] != account.Id)
+            { http.Response.StatusCode = 409; return; }
+            if (path.StartsWith("/api/devices",StringComparison.Ordinal) && account.Id != AccountStore.OwnerId)
+            { http.Response.StatusCode = 403; return; }
+            http.Items["account"] = account;
+            if (basic) http.Items["legacy-basic"] = true;
             await next(http);
         }
         catch (Exception)
@@ -126,7 +153,12 @@ static async Task Start()
         }
     });
 
-    saves.Map(app);
+    saves.Map(app,http =>
+    {
+        var account=(AccountStore.Account)http.Items["account"]!;
+        return account.Id==AccountStore.OwnerId ? saves : accounts.GetStore(account);
+    });
+    accounts.Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0
         ? Results.Json(new { version, totalBytes = total, files = publicFiles })
@@ -158,7 +190,17 @@ static async Task Start()
     });
 
     foreach (var url in new[] { "/", "/index.html" })
-        app.MapMethods(url, ["GET", "HEAD"], () => Results.Content(index, "text/html; charset=utf-8"));
+        app.MapMethods(url, ["GET", "HEAD"], (HttpContext http) =>
+        {
+            if (http.Items["legacy-basic"] is true) return Results.Content(index,"text/html; charset=utf-8");
+            var account=(AccountStore.Account)http.Items["account"]!;
+            var encoder=System.Text.Encodings.Web.HtmlEncoder.Default;
+            var meta = $"<meta name=\"sourcream-account\" content=\"{encoder.Encode(account.Id)}\">"
+                + $"<meta name=\"sourcream-name\" content=\"{encoder.Encode(account.Username)}\">"
+                + $"<meta name=\"sourcream-admin\" content=\"{(account.Admin?"true":"false")}\">";
+            return Results.Content(index.Insert(index.IndexOf("</head>",StringComparison.OrdinalIgnoreCase),meta),
+                "text/html; charset=utf-8");
+        });
     var types = new FileExtensionContentTypeProvider();
     types.Mappings[".mjs"] = "text/javascript";
     types.Mappings[".wasm"] = "application/wasm";

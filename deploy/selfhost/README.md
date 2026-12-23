@@ -1,4 +1,4 @@
-# Private Sour Cream self-host — Phases 1–4
+# Private Sour Cream self-host
 
 This Docker Compose prototype serves the compiled Web engine and a protected
 read-only data API. The browser can keep verified assets in an origin-private
@@ -61,14 +61,14 @@ Host and Authorization header. Set `SOURCREAM_PUBLIC_ORIGIN` to the exact
 external HTTPS origin (scheme, host and optional port, no path), so write
 requests can be checked against the trusted configured origin. The app, not
 an arbitrary identity header,
-enforces owner credentials. Do not expose a raw unencrypted HTTP port to the
+enforces browser account credentials and scoped Android tokens. Do not expose a raw unencrypted HTTP port to the
 network. Avoid CDN/shared caches, and do not publicly distribute game data.
 HTTPS also enables browser storage and integrity APIs.
 
 ## Browser game cache (Phase 2)
 
 - **Keep game data on this browser** is enabled by default for this private,
-  single-owner server. First load may transfer nearly 1 GiB. Subsequent loads
+  authenticated server. First load may transfer nearly 1 GiB. Subsequent loads
   fetch the authenticated manifest, reuse verified blobs by SHA-256, and only
   fetch missing or changed content. The panel separates cached and downloaded
   bytes; a corrupt blob is replaced using a verified download.
@@ -89,8 +89,7 @@ HTTPS also enables browser storage and integrity APIs.
 - On a shared computer, uncheck **Keep game data on this browser** before
   loading and use **Clear game cache (keep saves)** to remove existing blobs
   before leaving. Unchecking alone does not delete prior cached files.
-  Use a separate/private browser profile: browser Basic authentication can
-  retain credentials until the browser is closed, and saves are independently
+  Use a separate/private browser profile: browser cookies can be revoked, but local files remain
   persisted unless the profile is temporary. Do not clear all site data unless
   saved campaigns have been exported.
 - Cache use does not grant offline access: each load must obtain the current
@@ -99,8 +98,9 @@ HTTPS also enables browser storage and integrity APIs.
 
 ## Server saves (Phase 3)
 
-The private single-owner API stores save bytes and metadata transactionally in
-SQLite at `/state/saves.sqlite3`, in the named volume `sourcream-state`.
+The private API stores owner save bytes and metadata transactionally in
+SQLite at `/state/saves.sqlite3`, and additional user saves in
+`/state/account-saves/<id>/saves.sqlite3`, within the named volume `sourcream-state`.
 The original game directory, static engine, password mount and root filesystem
 are still read-only. No saves are sent to any external service.
 
@@ -120,10 +120,36 @@ are still read-only. No saves are sent to any external service.
   .scsaves export/import remain available. No deletion is propagated between
   devices. Use the same engine, original game version, language and mods on
   all devices.
-- This is single-owner, not a multi-user account management service. With
-  shared computers use a separate browser profile; closing a tab does not
-  revoke stored Basic credentials or local saves. Do not rely on browser cache
-  as a backup.
+- With shared computers use distinct browser profiles. Account switching protects
+  server synchronization and uses separate local profiles inside the app; do not
+  rely on this as protection from someone with local access to browser storage.
+  Do not rely on browser cache as a backup.
+
+## Browser account management
+
+Sign in with the username and password file configured for the server owner;
+this account retains all existing saves and Android devices. Use **Manage
+users** to create, disable and reset passwords for additional accounts. No
+public registration. Sessions are opaque random cookies (only token digests
+are stored); password hashes use the built-in ASP.NET Identity PasswordHasher.
+Accounts and sessions are stored in `/state/accounts.sqlite3`; one SQLite save
+database per additional account preserves the original owner database and its
+revision history. Changing the bootstrap owner's configured password and
+recreating the service invalidates old owner sessions. Password resets and
+disabling secondary accounts revoke their sessions, without deleting saves.
+
+A browser tab's account identifier is fixed; a login in a different tab
+cannot make the first tab synchronize into the other account. On sign-in
+expiration, a campaign can continue locally and reauthenticate without
+reloading the engine. Login requires HTTPS using the configured public origin,
+or direct loopback HTTP before public origin configuration. Android pairing
+remains owner-only until a separate Android account-management phase.
+
+Backup the entire volume plus the external owner configuration and password
+file. Do not publish backups. The default browser authentication uses the
+login page and cookies. `SOURCREAM_LEGACY_BASIC=1` is an explicit temporary
+compatibility switch for existing private automation tests; leave it unset in
+normal deployments.
 
 ## Pair an Android device (Phase 4)
 

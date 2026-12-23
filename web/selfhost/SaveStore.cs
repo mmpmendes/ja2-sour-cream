@@ -52,44 +52,48 @@ sealed partial class SaveStore
             """).ExecuteNonQuery();
     }
 
-    public void Map(WebApplication app)
+    public void Map(WebApplication app, Func<HttpContext,SaveStore> select)
     {
-        app.MapGet("/api/saves", () =>
-        {
-            using var c = Open();
-            using var q = Cmd(c, null, """
-                SELECT s.id,s.name,length(h.data),h.sha256,h.revision,h.updated
-                FROM slot s JOIN history h ON h.id=s.id AND h.revision=s.revision
-                ORDER BY h.updated DESC,s.id
-                """);
-            using var r = q.ExecuteReader();
-            List<Save> saves = [];
-            while (r.Read()) saves.Add(Metadata(r));
-            return Results.Json(new { saves });
-        });
-
-        app.MapGet("/api/saves/{id}", (HttpContext http, string id) =>
-        {
-            if (id.Length != 32 || !LowerHex(id)) return Results.NotFound();
-            var rev = http.Request.Query["revision"];
-            if (rev.Count > 1 || (rev.Count == 1 && !Positive(rev[0], out _))) return Results.BadRequest();
-            using var permit = inFlight.AttemptAcquire();
-            if (!permit.IsAcquired) return Results.StatusCode(429);
-            using var c = Open();
-            using var q = Cmd(c, null, """
-                SELECT s.id,s.name,length(h.data),h.sha256,h.revision,h.updated,h.data
-                FROM slot s JOIN history h ON h.id=s.id AND h.revision=coalesce($revision,s.revision)
-                WHERE s.id=$id
-                """, ("$revision", rev.Count == 0 ? DBNull.Value : long.Parse(rev[0]!, CultureInfo.InvariantCulture)), ("$id", id));
-            using var r = q.ExecuteReader();
-            if (!r.Read()) return Results.NotFound();
-            var save = Metadata(r);
-            http.Response.Headers.ETag = ETag(save.Revision);
-            return Results.File((byte[])r[6], "application/octet-stream");
-        });
-
-        app.MapPut("/api/saves", (Delegate)Put);
+        app.MapGet("/api/saves", (HttpContext http) => select(http).List());
+        app.MapGet("/api/saves/{id}", (HttpContext http,string id) => select(http).Get(http,id));
+        app.MapPut("/api/saves", (Delegate)((HttpContext http) => select(http).Put(http)));
+        // Browser user accounts do not yet pair Android devices. Preserve
+        // existing Android tokens and management in the bootstrap owner store.
         MapDevices(app);
+    }
+
+    IResult List()
+    {
+        using var c = Open();
+        using var q = Cmd(c, null, """
+            SELECT s.id,s.name,length(h.data),h.sha256,h.revision,h.updated
+            FROM slot s JOIN history h ON h.id=s.id AND h.revision=s.revision
+            ORDER BY h.updated DESC,s.id
+            """);
+        using var r = q.ExecuteReader();
+        List<Save> saves = [];
+        while (r.Read()) saves.Add(Metadata(r));
+        return Results.Json(new { saves });
+    }
+
+    IResult Get(HttpContext http, string id)
+    {
+        if (id.Length != 32 || !LowerHex(id)) return Results.NotFound();
+        var rev = http.Request.Query["revision"];
+        if (rev.Count > 1 || (rev.Count == 1 && !Positive(rev[0], out _))) return Results.BadRequest();
+        using var permit = inFlight.AttemptAcquire();
+        if (!permit.IsAcquired) return Results.StatusCode(429);
+        using var c = Open();
+        using var q = Cmd(c, null, """
+            SELECT s.id,s.name,length(h.data),h.sha256,h.revision,h.updated,h.data
+            FROM slot s JOIN history h ON h.id=s.id AND h.revision=coalesce($revision,s.revision)
+            WHERE s.id=$id
+            """, ("$id", id), ("$revision", rev.Count == 0 ? DBNull.Value : long.Parse(rev[0]!, CultureInfo.InvariantCulture)));
+        using var r = q.ExecuteReader();
+        if (!r.Read()) return Results.NotFound();
+        var save = Metadata(r);
+        http.Response.Headers.ETag = ETag(save.Revision);
+        return Results.File((byte[])r[6], "application/octet-stream");
     }
 
     async Task<IResult> Put(HttpContext http)
