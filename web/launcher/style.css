@@ -120,3 +120,12 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #a7ae
 #account-list li { display:grid; gap:.5rem; border-top:1px solid #59634e; padding:.7rem 0; }
 #account-list form { display:flex; flex-wrap:wrap; gap:.5rem; }
 #account-list input { flex:1 1 12rem; }
+.language-field { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin-top:.7rem; font-size:.85rem; }
+.language-field label { color:var(--muted); }
+.language-field select { min-width:9rem; }
+.localized-file-control { position:relative; display:flex; align-items:center; gap:.55rem; min-width:0; min-height:2.9rem; padding:.35rem; border:1px solid #676f57; background:#1b2219; font-size:.82rem; }
+.localized-file-button { flex:0 0 auto; border:1px solid #707b60; background:#414b38; color:var(--ink); padding:.4rem; }
+.localized-file-name { min-width:0; overflow-wrap:anywhere; }
+.localized-file-control .localized-file-input { opacity:0; position:absolute; inset:0; width:100%; height:100%; cursor:pointer; padding:0; }
+.localized-file-control:has(input:disabled) { opacity:.53; }
+.localized-file-control:has(input:focus-visible) { outline:2px solid #f4cf90; outline-offset:3px; }

@@ -1,3 +1,4 @@
+import {initI18n, setText, rawText, t, uiLanguage, refreshFileInput} from './i18n.mjs';
 import {setupDeviceManager} from './devices.mjs';
 import {syncSaves, saveDigest, validName, validSize} from './sync.mjs';
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
@@ -22,7 +23,7 @@ gameSaveIndicator.addEventListener('click', async () => {
     document.querySelector('#field-log').scrollIntoView({block: 'center'});
 });
 function updateFullscreen() {
-    fullscreenGame.textContent = document.fullscreenElement === gameStage ? 'Exit fullscreen' : 'Fullscreen';
+    setText(fullscreenGame, document.fullscreenElement === gameStage ? 'Exit fullscreen' : 'Fullscreen');
 }
 fullscreenGame.addEventListener('click', async () => {
     try {
@@ -46,6 +47,7 @@ let cacheRecoveryAttempted = false;
 const saveStatus = document.querySelector('#save-status');
 const retry = document.querySelector('#save-retry');
 const autosave = document.querySelector('#autosave-minutes');
+initI18n(() => !started && !dataBusy && !backupBusy && !syncing && !pendingSave && !syncBusy);
 const profileDir = '/ja2-profile';
 const accountId = document.querySelector('meta[name="sourcream-account"]')?.content || null;
 const accountName = document.querySelector('meta[name="sourcream-name"]')?.content || '';
@@ -65,11 +67,9 @@ const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhos
 if (allowServer && (!accountId || accountId === "owner")) setupDeviceManager();
 const localSupported = 'webkitdirectory' in choose;
 if (allowServer) {
-    document.title = 'Sour Cream | Private game server';
-    document.querySelector('#deployment-mode').textContent =
-        'Private game server. Saves are stored locally first and synchronized with your private server.';
-    document.querySelector('#data-explanation').textContent =
-        'Load game data from the private server, or select a local Data folder. Original game data selected locally is never uploaded.';
+    document.title = t('Sour Cream | Private game server');
+    setText(document.querySelector('#deployment-mode'), 'Private game server. Saves are stored locally first and synchronized with your private server.');
+    setText(document.querySelector('#data-explanation'), 'Load game data from the private server, or select a local Data folder. Original game data selected locally is never uploaded.');
 }
 
 const panel = document.querySelector('#server-progress');
@@ -105,7 +105,7 @@ function offerReauth(force = false, mismatch = false) {
     if (!accountId || (reauthOffered && !force && !mismatch)) return;
     if (mismatch) accountMismatch = true;
     const close = document.querySelector('#reauth-close');
-    close.textContent = accountMismatch ? 'Return to command' : 'Keep playing locally';
+    setText(close, accountMismatch ? 'Return to command' : 'Keep playing locally');
     reauthOffered = true;
     const dialog = document.querySelector('#reauth-dialog');
     if (dialog.open) return;
@@ -121,13 +121,13 @@ function setupAccounts() {
     const reauthForm = document.querySelector('#reauth-form');
     const reauthStatus = document.querySelector('#reauth-status');
     const reauthPassword = document.querySelector('#reauth-password');
-    document.querySelector('#account-name').textContent = accountName + (accountAdmin ? ' · Administrator' : ' · Personnel');
+    document.querySelector('#account-name').textContent = accountName + ' · ' + t(accountAdmin ? 'Administrator' : 'Personnel');
     document.querySelector('#reauth-user').value = accountName;
     panel.hidden = false;
     document.querySelector('#reauth-open').addEventListener('click',()=>offerReauth(true));
     document.querySelector('#reauth-close').addEventListener('click',()=>{
         if (accountMismatch) {
-            if (window.confirm('Another account is signed in. Return to command? Unsaved game progress will be lost.')) {
+            if (window.confirm(t('Another account is signed in. Return to command? Unsaved game progress will be lost.'))) {
                 window.removeEventListener('beforeunload', confirmLeaving);
                 location.reload();
             }
@@ -156,29 +156,29 @@ function setupAccounts() {
                     remember:document.querySelector('#reauth-remember').checked,expectedAccount:accountId})});
             reauthPassword.value='';
             if (!response.ok) {
-                reauthStatus.textContent=response.status===409?'Sign in as the account that opened this game.':response.status===429?'Too many attempts. Try later.':'Could not sign in.';
+                setText(reauthStatus, response.status===409?'Sign in as the account that opened this game.':response.status===429?'Too many attempts. Try later.':'Could not sign in.');
                 return;
             }
             reauthOffered=false;
             accountMismatch=false;
             reauth.close();
-            status.textContent='Session restored.';
+            setText(status, 'Session restored.');
             queueServerSync(true);
-        } catch { reauthStatus.textContent='Connection unavailable. Retry.'; }
+        } catch { setText(reauthStatus, 'Connection unavailable. Retry.'); }
         finally {button.disabled=false;}
     });
     async function signOut(all) {
         if (started || syncing || pendingSave || syncBusy || backupBusy) {
-            status.textContent='Return to command and finish saving before signing out.';
+            setText(status, 'Return to command and finish saving before signing out.');
             return;
         }
-        if (all && !window.confirm('Sign out all browser sessions for this account?')) return;
+        if (all && !window.confirm(t('Sign out all browser sessions for this account?'))) return;
         try {
             const response=await accountFetch(all?'/api/auth/revoke-all':'/api/auth/logout',{
                 method:'POST',credentials:'same-origin',headers:{'X-SourCream-Sync':'1'}});
             if(!response.ok) throw new Error();
             location.replace('/');
-        } catch {status.textContent='Could not sign out. Retry.';}
+        } catch {setText(status, 'Could not sign out. Retry.');}
     }
     document.querySelector('#account-logout').addEventListener('click',()=>signOut(false));
     document.querySelector('#account-revoke').addEventListener('click',()=>signOut(true));
@@ -197,28 +197,28 @@ function setupAccounts() {
         const {users}=await request('/api/accounts');
         list.replaceChildren(...users.map(user=>{
             const li=document.createElement('li'), label=document.createElement('strong');
-            label.textContent=user.username+(user.admin?' · Administrator':user.active?' · Active':' · Disabled');
+            label.textContent=user.username+' · '+t(user.admin?'Administrator':user.active?'Active':'Disabled');
             li.append(label);
             if(user.admin) return li;
             const toggle=document.createElement('button');
-            toggle.type='button';toggle.textContent=user.active?'Disable':'Enable';
-            toggle.addEventListener('click',async()=>{try{await request('/api/accounts/'+encodeURIComponent(user.id),'PUT',{active:!user.active});await refresh();}catch(e){feedback.textContent=e.message;}});
+            toggle.type='button';setText(toggle, user.active?'Disable':'Enable');
+            toggle.addEventListener('click',async()=>{try{await request('/api/accounts/'+encodeURIComponent(user.id),'PUT',{active:!user.active});await refresh();}catch(e){setText(feedback, e.message);}});
             const reset=document.createElement('form'), field=document.createElement('input'), button=document.createElement('button');
-            field.type='password';field.minLength=12;field.maxLength=1024;field.required=true;field.autocomplete='new-password';field.placeholder='New password';field.setAttribute('aria-label','New password for '+user.username);
-            button.type='submit';button.textContent='Reset password';
+            field.type='password';field.minLength=12;field.maxLength=1024;field.required=true;field.autocomplete='new-password';field.placeholder=t('New password');field.setAttribute('aria-label',t('New password for '+user.username));
+            button.type='submit';setText(button, 'Reset password');
             reset.append(field,button);
-            reset.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await request('/api/accounts/'+encodeURIComponent(user.id),'PUT',{password:field.value});field.value='';feedback.textContent='Password reset. Sessions revoked.';}catch(error){feedback.textContent=error.message;}finally{field.value='';button.disabled=false;}});
+            reset.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await request('/api/accounts/'+encodeURIComponent(user.id),'PUT',{password:field.value});field.value='';setText(feedback, 'Password reset. Sessions revoked.');}catch(error){setText(feedback, error.message);}finally{field.value='';button.disabled=false;}});
             li.append(toggle,reset);return li;
         }));
     }
-    open.addEventListener('click',async()=>{dialog.showModal();try{await refresh();}catch(e){feedback.textContent=e.message;}});
+    open.addEventListener('click',async()=>{dialog.showModal();try{await refresh();}catch(e){setText(feedback, e.message);}});
     document.querySelector('#accounts-close').addEventListener('click',()=>dialog.close());
     dialog.addEventListener('close',()=>{password.value='';list.replaceChildren();});
     create.addEventListener('submit',async e=>{
         e.preventDefault();const button=create.querySelector('button');button.disabled=true;
         try{await request('/api/accounts','POST',{username:document.querySelector('#new-username').value,password:password.value});
-            create.reset();feedback.textContent='User created.';await refresh();}
-        catch(e){feedback.textContent=e.message;}finally{password.value='';button.disabled=false;}
+            create.reset();setText(feedback, 'User created.');await refresh();}
+        catch(e){setText(feedback, e.message);}finally{password.value='';button.disabled=false;}
     });
 }
 setupAccounts();
@@ -233,13 +233,13 @@ function reportDownload({stage, received, total, completed, count, cached, downl
     const now = performance.now();
     const elapsed = (now - remote.startedAt) / 1000;
     if (lastStage !== stage) {
-        stageLabel.textContent = stage;
+        setText(stageLabel, stage);
         lastStage = stage;
     } else if (now - lastReport < 120) return;
     lastReport = now;
     if (!total) {
         bar.removeAttribute('value');
-        detail.textContent = '';
+        setText(detail, '');
         return;
     }
     bar.max = total;
@@ -247,9 +247,9 @@ function reportDownload({stage, received, total, completed, count, cached, downl
     const mb = n => (n / 1e6).toFixed(1);
     const speed = elapsed >= 2 && downloaded > 0 ? downloaded / elapsed : 0;
     const eta = speed && stage === 'Downloading' ? Math.ceil((total - received) / speed) : 0;
-    detail.textContent = `${Math.floor(100 * received / total)}% · ${mb(received)} of ${mb(total)} MB · ${completed}/${count} files`
+    setText(detail, `${Math.floor(100 * received / total)}% · ${mb(received)} of ${mb(total)} MB · ${completed}/${count} files`
         + ` · ${mb(cached)} MB cached · ${mb(downloaded)} MB downloaded`
-        + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s if remaining data is downloaded` : '');
+        + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s if remaining data is downloaded` : ''));
 }
 
 async function loadFromServer() {
@@ -267,15 +267,15 @@ async function loadFromServer() {
     updateControls();
     try {
         await importRemote(Module.FS, {signal: controller.signal, report: reportDownload, request:accountId ? accountFetch : fetch,
-            useCache: cacheEnabled.checked, onCache: state => {cacheStatus.textContent = cacheMessages[state];}});
+            useCache: cacheEnabled.checked, onCache: state => {setText(cacheStatus, cacheMessages[state]);}});
         selected = true;
         say('Server game data verified. Select Play to start.');
         play.scrollIntoView({block: 'nearest'});
     } catch (error) {
-        stageLabel.textContent = controller.signal.aborted ? 'Download canceled.' : 'Download failed.';
-        detail.textContent = controller.signal.aborted ? '' : (error.message || 'Could not load game data.');
+        setText(stageLabel, controller.signal.aborted ? 'Download canceled.' : 'Download failed.');
+        setText(detail, controller.signal.aborted ? '' : (error.message || 'Could not load game data.'));
         retryDownload.hidden = false;
-        say(stageLabel.textContent);
+        say(rawText(stageLabel));
     } finally {
         remote = null;
         dataBusy = false;
@@ -294,9 +294,9 @@ cacheClear.addEventListener('click', async () => {
     updateControls();
     try {
         await clearGameCache();
-        cacheStatus.textContent = 'Game cache cleared. Your saves have not been changed.';
+        setText(cacheStatus, 'Game cache cleared. Your saves have not been changed.');
     } catch (error) {
-        cacheStatus.textContent = 'Could not clear game cache: ' + error.message;
+        setText(cacheStatus, 'Could not clear game cache: ' + error.message);
     } finally {
         dataBusy = false;
         updateControls();
@@ -309,14 +309,14 @@ const syncPanel = document.querySelector('#server-sync');
 const syncStatus = document.querySelector('#server-sync-status');
 const syncRetry = document.querySelector('#server-sync-retry');
 function refreshGameSaveIndicator() {
-    const local = saveStatus.textContent;
-    const remoteStatus = syncStatus.textContent;
+    const local = rawText(saveStatus);
+    const remoteStatus = rawText(syncStatus);
     const warning = /temporary|cannot|failed|not stored|lost|will lose|unavailable|offline|conflict|newer or additional|kept locally|outside the server/i.test(local + ' ' + remoteStatus);
     const busy = /saving to|synchronizing saves|retrying/i.test(local + ' ' + remoteStatus);
-    gameSaveIndicator.textContent = warning ? 'Saves: check log' : busy ? 'Saves: working' : 'Save status';
+    setText(gameSaveIndicator, warning ? 'Saves: check log' : busy ? 'Saves: working' : 'Save status');
     gameSaveIndicator.classList.toggle('attention', warning);
-    gameSaveIndicator.title = [local, remoteStatus].filter(Boolean).join(' ');
-    gameSaveIndicator.setAttribute('aria-label', 'Save status. ' + gameSaveIndicator.title + ' Open field log.');
+    gameSaveIndicator.title = [local, remoteStatus].filter(Boolean).map(t).join(' ');
+    gameSaveIndicator.setAttribute('aria-label', t('Save status.') + ' ' + gameSaveIndicator.title + ' ' + t('Open field log.'));
 }
 const saveIndicatorObserver = new MutationObserver(refreshGameSaveIndicator);
 for (const node of [saveStatus, syncStatus]) saveIndicatorObserver.observe(node, {childList:true, characterData:true, subtree:true});
@@ -390,7 +390,7 @@ async function runServerSync() {
     syncBusy = true;
     syncPull = !started;
     updateControls();
-    syncStatus.textContent = 'Synchronizing saves…';
+    setText(syncStatus, 'Synchronizing saves…');
     syncRetry.hidden = true;
     const fs = Module.FS;
     const generation = saveGeneration;
@@ -414,16 +414,16 @@ async function runServerSync() {
             acknowledge:persistRevision,
         });
         conflictSeen ||= result.conflicts;
-        syncStatus.textContent = conflictSeen
+        setText(syncStatus, conflictSeen
             ? 'Save conflict: both versions were kept. Reopen the launcher if playing, then choose the version in Load Game.'
             : result.remotePending ? 'Newer or additional server saves are available. Reopen the launcher to load them.'
             : result.skipped ? 'Some local saves are outside the server name or size limits.'
-            : 'Saves are synchronized with the server.';
+            : 'Saves are synchronized with the server.');
         syncDelay = 1000;
     } catch (error) {
-        syncStatus.textContent = navigator.onLine
+        setText(syncStatus, navigator.onLine
             ? 'Saves kept locally. ' + (error.message || 'Synchronization failed.')
-            : 'Offline. Saves kept locally and will synchronize when online.';
+            : 'Offline. Saves kept locally and will synchronize when online.');
         syncRetry.hidden = false;
         syncDelay = Math.min(60000, syncDelay * 2);
         syncQueued = true;
@@ -440,6 +440,7 @@ window.addEventListener('online', () => queueServerSync(true));
 
 function updateControls() {
     const loadingUnavailable = !ready || started || aborted || backupBusy || dataBusy;
+    document.querySelector('#language-select').disabled = started || dataBusy || backupBusy || syncing || pendingSave || syncBusy;
     choose.disabled = !localSupported || loadingUnavailable;
     useServer.disabled = !allowServer || loadingUnavailable;
     retryDownload.disabled = useServer.disabled;
@@ -480,7 +481,7 @@ function renderRecentSaves(names) {
         const time = document.createElement('time');
         label.textContent = name;
         time.dateTime = new Date(mtime).toISOString();
-        time.textContent = new Date(mtime).toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'});
+        time.textContent = new Date(mtime).toLocaleString(uiLanguage, {dateStyle:'medium',timeStyle:'short'});
         row.append(label,time);
         return row;
     }));
@@ -493,12 +494,12 @@ function refreshSaveChoices() {
     try {
         names = savedFiles(Module.FS).sort();
         renderRecentSaves(names);
-        saveSummary.textContent = names.length
+        setText(saveSummary, names.length
             ? names.length + (names.length === 1 ? ' campaign file available' : ' campaign files available')
               + ' · Choose Load Game after Play.'
-            : 'No campaign files yet. Begin a new game.';
+            : 'No campaign files yet. Begin a new game.');
     }
-    catch { renderRecentSaves([]); saveSummary.textContent = 'Campaign files unavailable.'; }
+    catch { renderRecentSaves([]); setText(saveSummary, 'Campaign files unavailable.'); }
     if (names.length === rawName.options.length &&
         names.every((name, index) => rawName.options[index].value === name)) return;
     rawName.replaceChildren(...names.map(name => new Option(name, name)));
@@ -530,9 +531,9 @@ rawExport.addEventListener('click', () => {
             throw new Error('This save is unsupported or exceeds the size limit.');
         }
         download(makeRawSave(name, fs.readFile(path)), name);
-        backupStatus.textContent = 'Save download started. Import the .sav on Android or desktop.';
+        setText(backupStatus, 'Save download started. Import the .sav on Android or desktop.');
     } catch (error) {
-        backupStatus.textContent = 'Could not export save: ' + error.message;
+        setText(backupStatus, 'Could not export save: ' + error.message);
     } finally {
         backupBusy = false;
         updateControls();
@@ -557,9 +558,9 @@ exportSaves.addEventListener('click', async () => {
         });
         const backup = await makeBackup(saves);
         download(backup, 'sour-cream-' + new Date().toISOString().slice(0, 10) + '.scsaves');
-        backupStatus.textContent = 'Backup download started: ' + saves.length + ' save(s). Keep the file somewhere safe.';
+        setText(backupStatus, 'Backup download started: ' + saves.length + ' save(s). Keep the file somewhere safe.');
     } catch (error) {
-        backupStatus.textContent = 'Could not export saves: ' + error.message;
+        setText(backupStatus, 'Could not export saves: ' + error.message);
     } finally {
         backupBusy = false;
         updateControls();
@@ -569,13 +570,14 @@ exportSaves.addEventListener('click', async () => {
 importSaves.addEventListener('change', async () => {
     const file = importSaves.files[0];
     importSaves.value = '';
+    refreshFileInput(importSaves);
     if (!file || !ready || !persistent || started || aborted || backupBusy || dataBusy || syncPull) return;
     backupBusy = true;
     updateControls();
     const fs = Module.FS;
     const written = [];
     try {
-        backupStatus.textContent = 'Checking the selected file…';
+        setText(backupStatus, 'Checking the selected file…');
         const saves = /\.sav$/i.test(file.name) ? [await readRawSave(file)] : await readBackup(file);
         const existing = fs.analyzePath(saveDir).exists ? fs.readdir(saveDir) : [];
         const names = new Set(existing.map(saveKey));
@@ -594,10 +596,10 @@ importSaves.addEventListener('change', async () => {
         await new Promise((resolve, reject) => fs.syncfs(false, err => err ? reject(err) : resolve()));
         saveGeneration++;
         queueServerSync(true);
-        backupStatus.textContent = 'Imported ' + saves.length + ' save(s) into this browser. Use Load Game after Play.';
+        setText(backupStatus, 'Imported ' + saves.length + ' save(s) into this browser. Use Load Game after Play.');
     } catch (error) {
         for (const path of written) if (fs.analyzePath(path).exists) fs.unlink(path);
-        backupStatus.textContent = 'Could not import saves: ' + error.message;
+        setText(backupStatus, 'Could not import saves: ' + error.message);
     } finally {
         backupBusy = false;
         updateControls();
@@ -617,7 +619,7 @@ function profileLock() {
 
 async function restoreProfile() {
     if (!await profileLock()) {
-        saveStatus.textContent = 'Browser save storage is unavailable or in use in another tab. This session is temporary.';
+        setText(saveStatus, 'Browser save storage is unavailable or in use in another tab. This session is temporary.');
         return;
     }
     const fs = Module.FS;
@@ -632,10 +634,10 @@ async function restoreProfile() {
             fs.symlink(storageDir, profileDir);
         }
         persistent = true;
-        saveStatus.textContent = 'Browser save storage is ready.';
+        setText(saveStatus, 'Browser save storage is ready.');
     } catch (error) {
         if (mounted) fs.unmount(storageDir);
-        saveStatus.textContent = 'Could not open browser save storage. This session is temporary.';
+        setText(saveStatus, 'Could not open browser save storage. This session is temporary.');
     }
 }
 
@@ -644,7 +646,7 @@ function flushProfile() {
     syncing = true;
     pendingSave = false;
     retry.hidden = true;
-    saveStatus.textContent = 'Saving to this browser…';
+    setText(saveStatus, 'Saving to this browser…');
     const finish = error => {
         syncing = false;
         if (error) {
@@ -652,24 +654,24 @@ function flushProfile() {
             if (allowServer && fromServer && cacheEnabled.checked && !cacheRecoveryAttempted) {
                 cacheRecoveryAttempted = true;
                 syncing = true;
-                saveStatus.textContent = 'Local save failed. Freeing game cache and retrying…';
+                setText(saveStatus, 'Local save failed. Freeing game cache and retrying…');
                 clearGameCache().then(() => {
-                    cacheStatus.textContent = 'Game cache cleared to recover space for your saves.';
+                    setText(cacheStatus, 'Game cache cleared to recover space for your saves.');
                     syncing = false;
                     flushProfile();
                 }).catch(() => {
                     syncing = false;
-                    saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
+                    setText(saveStatus, 'Save not stored in this browser. Keep this tab open and retry.');
                     retry.hidden = false;
                 });
                 return;
             }
-            saveStatus.textContent = 'Save not stored in this browser. Keep this tab open and retry.';
+            setText(saveStatus, 'Save not stored in this browser. Keep this tab open and retry.');
             retry.hidden = false;
         } else if (pendingSave) {
             queueMicrotask(flushProfile);
         } else {
-            saveStatus.textContent = 'Saved in this browser.';
+            setText(saveStatus, 'Saved in this browser.');
             saveGeneration++;
             queueServerSync(true);
         }
@@ -706,11 +708,11 @@ function frameActiveGame() {
 landscape.addEventListener('change', frameActiveGame);
 
 
-function say(message) { status.textContent = message; }
+function say(message) { setText(status, message); }
 
 function showFailure(message) {
     aborted = true;
-    if (fromServer) stageLabel.textContent = 'Could not start the game.';
+    if (fromServer) setText(stageLabel, 'Could not start the game.');
     choose.disabled = true;
     updateControls();
     canvas.hidden = true;
@@ -759,12 +761,12 @@ const webMovie = {
         movieURL = URL.createObjectURL(files[0]);
         const playing = movieURL;
         movieVideo.src = playing;
-        movieStatus.textContent = '';
+        setText(movieStatus, '');
         movieDialog.showModal();
         movieVideo.play().catch(error => {
             if (movieURL !== playing) return;
             if (error.name === 'NotAllowedError') {
-                movieStatus.textContent = 'Press Play or Skip cutscene to continue.';
+                setText(movieStatus, 'Press Play or Skip cutscene to continue.');
             } else {
                 stopMovie();
             }
@@ -813,14 +815,14 @@ window.Module = {
     onSaveWritten() {
         queueMicrotask(updateControls);
         if (!persistent) {
-            saveStatus.textContent = 'Saved for this tab only. Closing or reloading it will lose this save.';
+            setText(saveStatus, 'Saved for this tab only. Closing or reloading it will lose this save.');
             return;
         }
         pendingSave = true;
         queueMicrotask(flushProfile);
     },
     onAutosaveFailed() {
-        saveStatus.textContent = 'Autosave failed. Try saving manually.';
+        setText(saveStatus, 'Autosave failed. Try saving manually.');
     },
     onAbort() { showFailure(lastError || 'The engine stopped. Reload this page to try again.'); },
 };
@@ -846,6 +848,7 @@ choose.addEventListener('change', async () => {
         say(error instanceof Error ? error.message : 'Could not read the selected game folder.');
     } finally {
         choose.value = '';
+        refreshFileInput(choose);
         dataBusy = false;
         updateControls();
     }
@@ -867,7 +870,7 @@ play.addEventListener('click', () => {
     frameActiveGame();
     reload.hidden = false;
     say('Starting the engine…');
-    if (fromServer) stageLabel.textContent = 'Starting the game…';
+    if (fromServer) setText(stageLabel, 'Starting the game…');
     try {
         // One explicit gesture after file selection so the browser can unlock audio.
         const result = Module.callMain(['-gamedir', gameRoot]);
@@ -876,7 +879,7 @@ play.addEventListener('click', () => {
             showFailure(lastError || 'The engine could not start. Reload and verify the original game data.');
         } else {
             sessionStarted = true;
-            if (fromServer) stageLabel.textContent = 'Game started.';
+            if (fromServer) setText(stageLabel, 'Game started.');
             window.addEventListener('beforeunload', confirmLeaving);
             say(persistent ? 'Engine started. Progress since the last browser save can be lost when leaving.'
                 : 'Engine started. Closing or reloading this tab discards this session and its saves.');
@@ -890,7 +893,7 @@ reload.addEventListener('click', () => {
         const warning = persistent && !pendingSave && !syncing
             ? 'Restart? Progress since the last browser save will be lost.'
             : 'Restart? Progress not stored in this browser will be lost.';
-        if (!window.confirm(warning)) return;
+        if (!window.confirm(t(warning))) return;
     }
     // The launcher already asked; don't show the browser prompt a second time.
     window.removeEventListener('beforeunload', confirmLeaving);

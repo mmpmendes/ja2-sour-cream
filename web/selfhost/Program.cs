@@ -28,7 +28,7 @@ static async Task Start()
     RequirePlainPath(root);
 
     var assets = new[] { "index.html", "style.css", "launcher.mjs", "backup.mjs", "import.mjs",
-        "ja2.js", "ja2.wasm", "ja2.data", "sync.mjs", "devices.mjs" };
+        "ja2.js", "ja2.wasm", "ja2.data", "sync.mjs", "devices.mjs", "i18n.mjs" };
     var filesByUrl = new Dictionary<string, string>(StringComparer.Ordinal);
     foreach (var asset in assets)
     {
@@ -117,7 +117,7 @@ static async Task Start()
             var path = http.Request.Path.Value ?? "";
             var get = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method);
             if (path == "/healthz" || (path == "/api/auth/login" && HttpMethods.IsPost(http.Request.Method)) ||
-                (path == "/style.css" && get))
+                ((path == "/style.css" || path == "/i18n.mjs") && get))
             { await next(http); return; }
 
             var device = saves.AuthenticateDevice(http);

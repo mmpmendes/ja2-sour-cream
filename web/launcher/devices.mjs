@@ -1,3 +1,4 @@
+import {t,setText,uiLanguage} from './i18n.mjs';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const deviceIdPattern = /^[0-9a-f][0-9a-f-]{0,127}$/;
 
@@ -49,21 +50,21 @@ export function setupDeviceManager() {
         secret.hidden = true;
     }
 
-    function status(message) { outcome.textContent = message; }
+    function status(message) { setText(outcome,message); }
 
     function render() {
         list.replaceChildren();
         for (const device of reportedDevices) {
             const item = document.createElement('li');
             const caption = document.createElement('span');
-            caption.textContent = device.name + ' · ' + new Date(device.createdUtc).toLocaleString();
+            caption.textContent = device.name + ' · ' + new Date(device.createdUtc).toLocaleString(uiLanguage);
             const revoke = document.createElement('button');
             revoke.type = 'button';
-            revoke.textContent = 'Revoke';
-            revoke.setAttribute('aria-label', 'Revoke ' + device.name);
+            revoke.textContent = t('Revoke');
+            revoke.setAttribute('aria-label', t('Revoke ' + device.name));
             revoke.disabled = busy;
             revoke.addEventListener('click', () => {
-                if (busy || !window.confirm('Revoke access for “' + device.name + '”?')) return;
+                if (busy || !window.confirm(t('Revoke access for “' + device.name + '”?'))) return;
                 clearToken();
                 void action(async () => {
                     await deviceRequest('/' + encodeURIComponent(device.id), {method:'DELETE',headers:marker});

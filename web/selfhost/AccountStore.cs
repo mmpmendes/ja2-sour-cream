@@ -304,25 +304,27 @@ sealed class AccountStore
         <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Sour Cream | Field identification</title><link rel="stylesheet" href="/style.css"></head>
         <body><main class="auth-shell"><header class="masthead"><div class="identity"><span class="eyebrow">JAGGED ALLIANCE 2 / WEB OPERATIONS</span>
-        <h1>SOUR<span class="brand-accent"> CREAM</span></h1><p>ARULCO FIELD COMMAND</p></div></header>
+        <h1>SOUR<span class="brand-accent"> CREAM</span></h1><p>ARULCO FIELD COMMAND</p><div class="language-field"><label for="language-select">Language</label><select id="language-select" data-language-options><option value="en">English</option><option value="pt-PT">Português (Portugal)</option></select></div></div></header>
         <section class="panel auth-panel"><div class="panel-heading"><span>SECURE FIELD TERMINAL</span><span>HQ</span></div>
         <form id="login" class="panel-body"><h2>Identify yourself</h2><p>Authorized personnel only.</p>
         <label for="username">Username</label><input id="username" autocomplete="username" required maxlength="64">
         <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" maxlength="1024" required>
         <label class="check"><input id="remember" type="checkbox"> Keep me signed in for 30 days</label>
         <button class="primary" type="submit">Access command</button><p id="result" role="status"></p></form></section></main>
-        <script>
+        <script type="module">
+        import {initI18n,setText} from "/i18n.mjs";
+        initI18n();
         document.querySelector('#login').addEventListener('submit',async e=>{
           e.preventDefault(); const f=e.currentTarget, b=f.querySelector('button'), result=document.querySelector('#result');
-          b.disabled=true; result.textContent='Verifying credentials…';
+          b.disabled=true; setText(result,'Verifying credentials…');
           try {
             const response=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',cache:'no-store',
               headers:{'Content-Type':'application/json','X-SourCream-Sync':'1'},
               body:JSON.stringify({username:document.querySelector('#username').value,password:document.querySelector('#password').value,remember:document.querySelector('#remember').checked})});
             document.querySelector('#password').value='';
-            if(response.ok){location.replace('/');return;}
-            result.textContent=response.status===429?'Too many attempts. Try again in a minute.':response.status===403?'Secure origin required. Contact the server operator.':'Sign-in failed. Check your credentials.';
-          } catch { result.textContent='Connection unavailable. Retry.'; }
+            if(response.ok){location.replace('/'+location.search);return;}
+            setText(result,response.status===429?'Too many attempts. Try again in a minute.':response.status===403?'Secure origin required. Contact the server operator.':'Sign-in failed. Check your credentials.');
+          } catch { setText(result,'Connection unavailable. Retry.'); }
           finally { b.disabled=false; }
         });
         </script></body></html>

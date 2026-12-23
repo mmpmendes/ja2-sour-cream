@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as td:
     for name in ("data", "site", "state"):
         (root / name).mkdir()
     (root / "site/index.html").write_text("<!doctype html><head></head><body>test</body>")
-    for f in ("style.css", "launcher.mjs", "backup.mjs", "import.mjs", "sync.mjs", "devices.mjs",
+    for f in ("style.css", "launcher.mjs", "backup.mjs", "import.mjs", "sync.mjs", "devices.mjs", "i18n.mjs",
               "ja2.js", "ja2.wasm", "ja2.data"):
         (root / "site" / f).write_bytes(b"fixture")
     (root / "data/Binarydata.slf").write_bytes(b"original-game-fixture")
