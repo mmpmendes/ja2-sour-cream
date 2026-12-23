@@ -11,6 +11,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.core.os.ConfigurationCompat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import io.github.ja2stracciatella.GameSetting
 import io.github.ja2stracciatella.GameSettingType
 import io.github.ja2stracciatella.GameSettings
@@ -69,7 +72,7 @@ class GameSettingsFragment : Fragment() {
                     settings.resetAll()
                     showValueCallbacks.forEach { it() }
                 }
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.cancel_action, null)
                 .show()
         }
 
@@ -83,7 +86,7 @@ class GameSettingsFragment : Fragment() {
         try {
             gameSettings?.save()
         } catch (e: IOException) {
-            val message = "Could not save the game settings: ${e.message}"
+            val message = getString(R.string.game_settings_save_error, e.message ?: e.javaClass.simpleName)
             Log.e(fragmentLogTag, message)
             Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
         }
@@ -99,18 +102,24 @@ class GameSettingsFragment : Fragment() {
     private fun addSetting(inflater: LayoutInflater, settings: GameSettings, setting: GameSetting) {
         val item = LauncherGameSettingItemBinding.inflate(inflater, binding.gameSettingsList, true)
         item.gameSettingTitle.text = setting.title
+        val locale = ConfigurationCompat.getLocales(resources.configuration)[0] ?: Locale.getDefault()
+        val decimalSeparator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
         val description = listOfNotNull(
             // The descriptions are markdown, the code markers are the only markup that disturbs as plain text
             setting.description?.replace("`", ""),
-            setting.rangeText()?.let { getString(R.string.game_settings_allowed_values, it) }
+            setting.rangeText(decimalSeparator)?.let { getString(R.string.game_settings_allowed_values, it) }
         ).joinToString("\n\n")
         if (description.isEmpty()) {
             item.gameSettingDescription.visibility = View.GONE
         } else {
             item.gameSettingDescription.text = description
         }
-        item.gameSettingResetButton.text =
-            getString(R.string.game_settings_reset_button, setting.defaultValue.content)
+        val defaultLabel = when (setting.type) {
+            GameSettingType.BOOLEAN -> getString(if (setting.defaultValue.content == "true")
+                R.string.game_settings_enabled_label else R.string.game_settings_disabled_label)
+            else -> setting.displayLauncherValue(setting.defaultValue, decimalSeparator)
+        }
+        item.gameSettingResetButton.text = getString(R.string.game_settings_reset_button, defaultLabel)
 
         val showModified = {
             item.gameSettingResetButton.visibility =
@@ -120,8 +129,8 @@ class GameSettingsFragment : Fragment() {
             val value = settings.valueOf(setting)
             if (setting.type == GameSettingType.BOOLEAN) {
                 item.gameSettingCheckBox.isChecked = value.content == "true"
-            } else if (item.gameSettingEdit.text.toString() != value.content) {
-                item.gameSettingEdit.setText(value.content)
+            } else if (item.gameSettingEdit.text.toString() != setting.displayLauncherValue(value, decimalSeparator)) {
+                item.gameSettingEdit.setText(setting.displayLauncherValue(value, decimalSeparator))
                 item.gameSettingEdit.error = null
             }
             showModified()
@@ -152,7 +161,7 @@ class GameSettingsFragment : Fragment() {
                     s: CharSequence, start: Int,
                     before: Int, count: Int
                 ) {
-                    val value = setting.parse(s.toString())
+                    val value = setting.parseLauncherInput(s.toString(), decimalSeparator)
                     if (value == null) {
                         item.gameSettingEdit.error = getString(R.string.game_settings_invalid_value)
                         return

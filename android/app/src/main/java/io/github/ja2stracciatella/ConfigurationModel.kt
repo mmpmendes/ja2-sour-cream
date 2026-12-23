@@ -29,19 +29,17 @@ enum class VanillaVersion(val value: String) {
     RUSSIAN_GOLD("RUSSIAN_GOLD"),
     SIMPLIFIED_CHINESE("SIMPLIFIED_CHINESE");
 
-    fun getLabel(): String {
-        return when (this) {
-            DUTCH -> "Dutch"
-            ENGLISH -> "English"
-            FRENCH -> "French"
-            GERMAN -> "German"
-            ITALIAN -> "Italian"
-            POLISH -> "Polish"
-            RUSSIAN -> "Russian"
-            RUSSIAN_GOLD -> "Russian (Gold)"
-            SIMPLIFIED_CHINESE -> "Simplified Chinese"
-        }
-    }
+    fun getLabel(context: Context): String = context.getString(when (this) {
+        DUTCH -> R.string.version_dutch
+        ENGLISH -> R.string.version_english
+        FRENCH -> R.string.version_french
+        GERMAN -> R.string.version_german
+        ITALIAN -> R.string.version_italian
+        POLISH -> R.string.version_polish
+        RUSSIAN -> R.string.version_russian
+        RUSSIAN_GOLD -> R.string.version_russian_gold
+        SIMPLIFIED_CHINESE -> R.string.version_simplified_chinese
+    })
 
     companion object {
         val DEFAULT = ENGLISH
@@ -91,13 +89,11 @@ enum class ScalingQuality(val value: String) {
     NEAR_PERFECT("NEAR_PERFECT"),
     PERFECT("PERFECT");
 
-    fun getLabel(): String {
-        return when (this) {
-            LINEAR -> "Linear Interpolation"
-            NEAR_PERFECT -> "Near perfect with oversampling"
-            PERFECT -> "Pixel perfect centered"
-        }
-    }
+    fun getLabel(context: Context): String = context.getString(when (this) {
+        LINEAR -> R.string.scaling_linear
+        NEAR_PERFECT -> R.string.scaling_near_perfect
+        PERFECT -> R.string.scaling_perfect
+    })
 
     companion object {
         val DEFAULT = LINEAR
@@ -109,6 +105,9 @@ class ConfigurationModel : ViewModel() {
         private val fileGate = AtomicBoolean(false)
         val fileWorkActive get() = fileGate.get()
     }
+
+    // Activity recreation when changing locale must not reset unsaved launcher choices.
+    internal var launcherConfigurationLoaded = false
 
     val importBusy = MutableLiveData(false)
     val importBytes = MutableLiveData(0L)
@@ -210,6 +209,22 @@ class ConfigurationModel : ViewModel() {
 
     val vanillaGameDir = MutableLiveData<String?>()
     val vanillaGameVersion = MutableLiveData(VanillaVersion.DEFAULT)
+    val gameUiLanguage = MutableLiveData(GameUiLanguage.DEFAULT)
+
+    // The launcher remembers the choice even if the player changes it before importing Data.
+    // The native config is updated only when launching the game.
+    fun restoreGameUiLanguage(context: Context) {
+        val stored = context.getSharedPreferences("game-interface", Context.MODE_PRIVATE)
+            .getString("language", null)
+        gameUiLanguage.value = GameUiLanguage.preferred(stored, gameUiLanguage.value)
+    }
+
+    fun selectGameUiLanguage(context: Context, language: GameUiLanguage) {
+        if (gameUiLanguage.value == language) return
+        gameUiLanguage.value = language
+        context.getSharedPreferences("game-interface", Context.MODE_PRIVATE)
+            .edit().putString("language", language.tag).apply()
+    }
     val saveGameDir = MutableLiveData<String?>()
     val resolution = MutableLiveData(Resolution.DEFAULT)
     val scalingQuality = MutableLiveData(ScalingQuality.DEFAULT)

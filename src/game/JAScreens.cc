@@ -1,3 +1,4 @@
+#include "Localization.h"
 #include "Directories.h"
 #include "Handle_UI.h"
 #include "GameLoop.h"
@@ -123,7 +124,7 @@ static void DrawErrorExitButton()
 		right, bottom, Get16BPPColor(175, 175, 175));
 	ColorFillVideoSurfaceArea(FRAME_BUFFER, ERROR_EXIT_LEFT + 2, ERROR_EXIT_TOP + 2,
 		right - 2, bottom - 2, Get16BPPColor(39, 43, 48));
-	MPrint(ERROR_EXIT_LEFT, ERROR_EXIT_TOP, "EXIT GAME",
+	MPrint(ERROR_EXIT_LEFT, ERROR_EXIT_TOP, L10n::UiText("EXIT GAME", "SAIR DO JOGO"),
 		HCenterVCenterAlign(ERROR_EXIT_WIDTH, ERROR_EXIT_HEIGHT));
 }
 
@@ -134,8 +135,8 @@ ScreenID ErrorScreenHandle(void)
 
 	// Create string
 	SetFontAttributes(LARGEFONT1, FONT_MCOLOR_LTGRAY);
-	MPrint(50, 200, "RUNTIME ERROR");
-	MPrint(50, 225, "PRESS <ESC> TO EXIT");
+	MPrint(50, 200, L10n::UiText("RUNTIME ERROR", "ERRO DE EXECUÇÃO"));
+	MPrint(50, 225, L10n::UiText("PRESS <ESC> TO EXIT", "CARREGA <ESC> PARA SAIR"));
 	DrawErrorExitButton();
 
 	DisplayWrappedString(50, 255, MAP_SCREEN_WIDTH - 50, 5, FONT12ARIAL, FONT_YELLOW, gubErrorText, 0, 0);

@@ -17,8 +17,17 @@ configure_file(
 )
 
 # execute builder
-execute_process(COMMAND ${CMAKE_COMMAND} . "-G${CMAKE_GENERATOR}" WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/builder")
-execute_process(COMMAND ${CMAKE_COMMAND} --build "${CMAKE_CURRENT_BINARY_DIR}/builder")
+execute_process(COMMAND ${CMAKE_COMMAND} . "-G${CMAKE_GENERATOR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/builder"
+    RESULT_VARIABLE SDL3_CONFIGURE_RESULT)
+if(NOT SDL3_CONFIGURE_RESULT STREQUAL "0")
+    message(FATAL_ERROR "SDL3 external project configuration failed: ${SDL3_CONFIGURE_RESULT}")
+endif()
+execute_process(COMMAND ${CMAKE_COMMAND} --build "${CMAKE_CURRENT_BINARY_DIR}/builder"
+    RESULT_VARIABLE SDL3_BUILD_RESULT)
+if(NOT SDL3_BUILD_RESULT STREQUAL "0")
+    message(FATAL_ERROR "SDL3 external project build/download failed: ${SDL3_BUILD_RESULT}; see the preceding error.")
+endif()
 
 # interface library
 include("${INSTALL_PREFIX}/lib/cmake/SDL3/SDL3Config.cmake")

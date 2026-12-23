@@ -1,3 +1,4 @@
+#include "Localization.h"
 #include "Directories.h"
 #include "Font.h"
 #include "GameLoop.h"
@@ -397,10 +398,10 @@ static void EnterSaveLoadScreen()
 	guiSlgScrollbarStracciatella = AddVideoObjectFromFile("sti/interface/scroll-bar.sti");
 
 	guiSlgScrollUpBtn = QuickCreateButtonImg("sti/interface/scroll-bar.sti", SLG_SCROLL_UP_GRAPHICS_NUMBER_UP, SLG_SCROLL_UP_GRAPHICS_NUMBER_DOWN, SLG_SCROLLBAR_POS_X, SLG_SCROLLBAR_POS_Y, MSYS_PRIORITY_HIGH, BtnScrollUpCallback);
-	guiSlgScrollUpBtn->SetFastHelpText("Scroll up");
+	guiSlgScrollUpBtn->SetFastHelpText(L10n::UiText("Scroll up", "Subir"));
 	guiSlgScrollUpBtn->SpecifyDisabledStyle(GUI_BUTTON::DISABLED_STYLE_HATCHED);
 	guiSlgScrollDownBtn = QuickCreateButtonImg("sti/interface/scroll-bar.sti", SLG_SCROLL_DOWN_GRAPHICS_NUMBER_UP, SLG_SCROLL_DOWN_GRAPHICS_NUMBER_DOWN, SLG_SCROLLBAR_POS_X, SLG_SCROLLBAR_BTN_SCROLL_DOWN_POS_Y, MSYS_PRIORITY_HIGH, BtnScrollDownCallback);
-	guiSlgScrollDownBtn->SetFastHelpText("Scroll down");
+	guiSlgScrollDownBtn->SetFastHelpText(L10n::UiText("Scroll down", "Descer"));
 	guiSlgScrollDownBtn->SpecifyDisabledStyle(GUI_BUTTON::DISABLED_STYLE_HATCHED);
 
 	guiSlgButtonImage = LoadButtonImage(INTERFACEDIR "/loadscreenaddons.sti", 6, 9);

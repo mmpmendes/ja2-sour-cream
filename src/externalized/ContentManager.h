@@ -232,6 +232,7 @@ public:
 	virtual const ST::string& getLandTypeString(size_t index) const = 0;
 
 	virtual const std::map<UINT32, UINT16>* getTranslationTable() const = 0;
+	virtual UiLanguage getUiLanguage() const { return UiLanguage::Original; }
 
 	/* Gets the enabled mods and their version strings as a map */
 	virtual const std::vector<std::pair<ST::string, ST::string>> getEnabledMods() const = 0;

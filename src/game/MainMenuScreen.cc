@@ -16,6 +16,8 @@
 #include "MessageBoxScreen.h"
 #include "Music_Control.h"
 #include "ContentMusic.h"
+#include "ContentManager.h"
+#include "GameInstance.h"
 #include "Object_Cache.h"
 #include "Options_Screen.h"
 #include "Render_Dirty.h"
@@ -326,6 +328,31 @@ static void CreateDestroyMainMenuButtons(BOOLEAN fCreate)
 		// Reset the variable that allows the user to ALT click on the continue save btn to load the save instantly
 		gfLoadGameUponEntry = FALSE;
 
+		// Original language buttons contain rasterized words in the game data.
+		// For Portuguese, draw text with the engine's existing button renderer.
+		// Do not edit or distribute the original localized graphics.
+		if (GCM->getUiLanguage() == UiLanguage::PortuguesePortugal)
+		{
+			char const* const labels[NUM_MENU_ITEMS] = {
+				"NOVO JOGO", "CARREGAR JOGO", "OPÇÕES", "CRÉDITOS", "SAIR"
+			};
+			for (UINT32 cnt = 0; cnt < NUM_MENU_ITEMS; ++cnt)
+			{
+				constexpr INT16 w = 188;
+				constexpr INT16 h = 27;
+				const INT16 x = (SCREEN_WIDTH - w) / 2;
+				const INT16 y = STD_SCREEN_Y + MAINMENU_Y + cnt * MAINMENU_Y_SPACE;
+				auto const button = CreateTextButton(labels[cnt], FONT12ARIAL,
+					FONT_MCOLOR_WHITE, DEFAULT_SHADOW, x, y, w, h,
+					MSYS_PRIORITY_HIGHEST, MenuButtonCallback);
+				iMenuButtons[cnt] = button;
+				iMenuImages[cnt] = nullptr;
+				button->SetUserData(cnt);
+			}
+			fButtonsCreated = TRUE;
+			return;
+		}
+
 		// Load button images
 		const char* const filename = GetMLGFilename(MLG_TITLETEXT);
 
@@ -358,7 +385,7 @@ static void CreateDestroyMainMenuButtons(BOOLEAN fCreate)
 		for (UINT32 cnt = 0; cnt < NUM_MENU_ITEMS; ++cnt)
 		{
 			RemoveButton(iMenuButtons[cnt]);
-			UnloadButtonImage(iMenuImages[cnt]);
+			if (iMenuImages[cnt]) UnloadButtonImage(iMenuImages[cnt]);
 		}
 		fButtonsCreated = FALSE;
 	}

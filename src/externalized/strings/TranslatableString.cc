@@ -15,7 +15,15 @@ namespace TranslatableString {
 			return found->second;
 		}
 
-		ST::string fullName = ST::format("{}{}.json", prefix, L10n::GetSuffix(m_version, true));
+		// These lists have stable indices in the base game. Leave mod-specific
+		// strings and binary resources on their original edition.
+		auto const coreUiList = prefix == "strings/ammo-calibre" || prefix == "strings/ammo-calibre-bobbyray"
+			|| prefix == "strings/shipping-destinations" || prefix == "strings/strategic-map-town-names"
+			|| prefix == "strings/strategic-map-town-name-locatives";
+		auto const suffix = coreUiList && m_uiLanguage != UiLanguage::Original
+			? (m_uiLanguage == UiLanguage::PortuguesePortugal ? "-pt-PT" : "-eng")
+			: L10n::GetSuffix(m_version, true);
+		ST::string fullName = ST::format("{}{}.json", prefix, suffix);
 		auto values = JsonValue::readFromFileWithSchema(m_vfs, m_schemaManager, fullName).toVec();
 
 		std::vector<ST::string> strings;

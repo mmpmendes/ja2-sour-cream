@@ -9,6 +9,7 @@
 
 // XXX: GameRes.h should be integrated to ContentManager
 #include "GameRes.h"
+#include "Font.h"
 
 #include "FileMan.h"
 
@@ -113,6 +114,12 @@ DefaultContentManager::DefaultContentManager(RustPointer<EngineOptions> engineOp
 	m_saveGameFiles = std::make_unique<DirFs>(saveGameDir.get());
 
 	m_gameVersion = EngineOptions_getResourceVersion(m_engineOptions.get());
+	m_uiLanguage = EngineOptions_getUiLanguage(m_engineOptions.get());
+	if (m_uiLanguage != UiLanguage::Original && m_gameVersion != GameVersion::ENGLISH)
+	{
+		SLOGW("The requested interface language requires the English resource edition for now; keeping the original interface");
+		m_uiLanguage = UiLanguage::Original;
+	}
 
 	// Initialize temp dir
 	RustPointer<TempDir> tempDir(TempDir_create());
@@ -873,7 +880,16 @@ bool DefaultContentManager::loadArmyData()
 
 void DefaultContentManager::loadStringRes(const ST::string& name, std::vector<ST::string> &strings) const
 {
-	ST::string const fullName = name + L10n::GetSuffix(m_gameVersion, true) + ".json";
+	ST::string fullName = name + L10n::GetSuffix(m_gameVersion, true) + ".json";
+	if (m_uiLanguage == UiLanguage::PortuguesePortugal)
+	{
+		auto const localized = name + "-pt-PT.json";
+		if (doesGameResExists(localized)) fullName = localized;
+	}
+	else if (m_uiLanguage == UiLanguage::English)
+	{
+		fullName = name + "-eng.json";
+	}
 
 	auto json = readJsonDataFileWithSchema(fullName);
 	std::vector<ST::string> utf8_encoded;
@@ -888,7 +904,7 @@ void DefaultContentManager::loadStringRes(const ST::string& name, std::vector<ST
 /** Load the game data and the item descriptions from the original game resources. */
 bool DefaultContentManager::loadGameData()
 {
-	auto stringLoader = TranslatableString::FileLoader(m_vfs.get(), m_schemaManager.get(), m_gameVersion);
+	auto stringLoader = TranslatableString::FileLoader(m_vfs.get(), m_schemaManager.get(), m_gameVersion, m_uiLanguage);
 	auto binaryProfileData = BinaryProfileData::deserialize(AutoSGPFile{ openGameResForReading(BinaryProfileData::profilesFilename()) });
 
 	return loadGameData(stringLoader, binaryProfileData);
@@ -965,16 +981,20 @@ bool DefaultContentManager::loadGameData(TranslatableString::Loader& stringLoade
 	m_scriptRecords.resize(NUM_PROFILES);
 	loadAllScriptRecords();
 
-	auto langSuffix = L10n::GetSuffix(m_gameVersion, false);
+	auto const langSuffix = m_uiLanguage == UiLanguage::Original ? L10n::GetSuffix(m_gameVersion, false) : "-eng";
 	std::unique_ptr<SGPFile> const translation { openGameResForReading(ST::format(
 		"strings/translation{}.json", langSuffix))};
-	g_langRes = std::make_unique<L10n::L10n_t>(translation.get());
+	std::unique_ptr<SGPFile> const localized { m_uiLanguage == UiLanguage::PortuguesePortugal
+		? openGameResForReading("strings/translation-pt-PT.json") : nullptr };
+	g_langRes = std::make_unique<L10n::L10n_t>(translation.get(), localized.get());
 
 	if (this->getGamePolicy()->informative_tooltips)
 	{
 		std::unique_ptr<SGPFile> const tooltipsTranslation{ openGameResForReading(ST::format(
 			"strings/tooltips{}.json", langSuffix)) };
-		g_tooltipsRes = std::make_unique<L10n::L10n_tooltips>(tooltipsTranslation.get());
+		std::unique_ptr<SGPFile> const localizedTooltips { m_uiLanguage == UiLanguage::PortuguesePortugal
+			? openGameResForReading("strings/tooltips-pt-PT.json") : nullptr };
+		g_tooltipsRes = std::make_unique<L10n::L10n_tooltips>(tooltipsTranslation.get(), localizedTooltips.get());
 	}
 
 	loadMaxArmourPerClass();
@@ -1373,6 +1393,15 @@ void DefaultContentManager::loadTranslationTable()
 			throw DataError(ST::format("Translation table entry needs to be a single character string was {}", fixedC.size()));
 		}
 		m_translationTable[fixedC[0]] = obj.GetUInt(c.c_str());
+	}
+	if (m_uiLanguage == UiLanguage::PortuguesePortugal)
+	{
+		m_translationTable[U'Ã'] = PT_EXTRA_GLYPH;
+		m_translationTable[U'Õ'] = PT_EXTRA_GLYPH + 1;
+		m_translationTable[U'ã'] = PT_EXTRA_GLYPH + 2;
+		m_translationTable[U'õ'] = PT_EXTRA_GLYPH + 3;
+		m_translationTable[U'Í'] = PT_EXTRA_GLYPH + 4;
+		m_translationTable[U'í'] = PT_EXTRA_GLYPH + 5;
 	}
 }
 

@@ -6,7 +6,7 @@ use std::str::FromStr;
 use getopts::Options;
 use log::warn;
 
-use crate::config::{EngineOptions, Resolution, VanillaVersion};
+use crate::config::{EngineOptions, Resolution, UiLanguage, VanillaVersion};
 use crate::fs::canonicalize;
 
 #[cfg(not(windows))]
@@ -93,6 +93,12 @@ impl Cli {
             "resversion",
             "Version of the game resources. Possible values: DUTCH, ENGLISH, FRENCH, GERMAN, ITALIAN, POLISH, RUSSIAN, RUSSIAN_GOLD, SIMPLIFIED_CHINESE. Default value is ENGLISH. RUSSIAN is for BUKA Agonia Vlasty release. RUSSIAN_GOLD is for Gold release",
             "RUSSIAN_GOLD"
+        );
+        opts.optopt(
+            "",
+            "ui-language",
+            "Interface language (original, en or pt-PT; independent of the game resource version)",
+            "pt-PT",
         );
         opts.optflag(
             "",
@@ -182,6 +188,11 @@ impl Cli {
                         Ok(resource_version) => engine_options.resource_version = resource_version,
                         Err(s) => return Err(CliError::InvalidValue("resversion".to_owned(), s)),
                     }
+                }
+
+                if let Some(s) = m.opt_str("ui-language") {
+                    engine_options.ui_language = UiLanguage::from_str(&s)
+                        .map_err(|e| CliError::InvalidValue("ui-language".to_owned(), e))?;
                 }
 
                 if m.opt_present("help") {

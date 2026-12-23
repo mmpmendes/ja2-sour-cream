@@ -10,6 +10,9 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CompoundButton
 import android.widget.CompoundButton.OnCheckedChangeListener
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import io.github.ja2stracciatella.*
@@ -39,7 +42,7 @@ class SettingsFragment : Fragment() {
     ): View {
         _binding = FragmentLauncherSettingsBinding.inflate(inflater, container, false)
 
-        val spinnerLabels = scalingQualities.map { it.getLabel() }
+        val spinnerLabels = scalingQualities.map { it.getLabel(requireContext()) }
         val adapter: ArrayAdapter<String> =
             ArrayAdapter(this.requireContext(), R.layout.launcher_spinner_item, spinnerLabels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -151,7 +154,40 @@ class SettingsFragment : Fragment() {
             configurationModel.debug.value = isChecked
         }
 
+        val languages = arrayOf("", "en", "pt-PT")
+        val labels = arrayOf(
+            getString(R.string.language_system),
+            getString(R.string.language_english),
+            getString(R.string.language_portuguese)
+        )
+        val selected = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val selectedIndex = languages.indexOf(selected)
+        binding.interfaceLanguageValue.text = labels[selectedIndex.coerceAtLeast(0)]
+        binding.interfaceLanguageButton.setOnClickListener {
+            AlertDialog.Builder(requireContext())
+                .setTitle(R.string.interface_language)
+                .setSingleChoiceItems(labels, selectedIndex) { dialog, which ->
+                    dialog.dismiss()
+                    if (languages[which] != selected) {
+                        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(languages[which]))
+                    }
+                }
+                .setNegativeButton(R.string.cancel_action, null)
+                .show()
+        }
+        // Do not recreate the launcher during a save, sync or import.
+        fun refreshLanguageButton() {
+            binding.interfaceLanguageButton.isEnabled = configurationModel.importBusy.value != true &&
+                configurationModel.saveBusy.value != true
+        }
+        configurationModel.importBusy.observe(viewLifecycleOwner) { refreshLanguageButton() }
+        configurationModel.saveBusy.observe(viewLifecycleOwner) { refreshLanguageButton() }
         return binding.root
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
     }
 
     companion object {

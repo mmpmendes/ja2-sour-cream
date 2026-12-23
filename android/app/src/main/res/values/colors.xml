@@ -3,4 +3,15 @@
     <color name="colorPrimary">#9d1e1c</color>
     <color name="colorPrimaryDark">#4e0f0e</color>
     <color name="colorAccent">#9d1e1c</color>
+    <color name="field_ground">#181713</color>
+    <color name="field_panel">#292822</color>
+    <color name="field_header_top">#3B342B</color>
+    <color name="field_rim">#8B7854</color>
+    <color name="field_ink">#EEE6D4</color>
+    <color name="field_muted">#B9B2A2</color>
+    <color name="field_amber">#E2B86E</color>
+    <color name="field_button_fill">#414B4B</color>
+    <color name="field_button_pressed">#57696B</color>
+    <color name="field_primary">#C69A54</color>
+    <color name="field_primary_pressed">#ECC27C</color>
 </resources>

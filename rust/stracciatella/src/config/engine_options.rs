@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::config::{Resolution, ScalingQuality, VanillaVersion};
+use crate::config::{Resolution, ScalingQuality, UiLanguage, VanillaVersion};
 use crate::fs::resolve_existing_components;
 use crate::get_assets_dir;
 
@@ -67,6 +67,8 @@ pub struct EngineOptions {
     pub brightness: f32,
     /// Vanilla game version that the user is in posession of
     pub resource_version: VanillaVersion,
+    /// Interface language, not the resource edition.
+    pub ui_language: UiLanguage,
     /// Whether to show help on startup and exit
     pub show_help: bool,
     /// Whether to run unittests on startup and exit
@@ -98,6 +100,7 @@ impl Default for EngineOptions {
             resolution: Resolution::default(),
             brightness: -1.0,
             resource_version: VanillaVersion::ENGLISH,
+            ui_language: UiLanguage::Original,
             show_help: false,
             run_unittests: false,
             run_editor: false,
@@ -215,6 +218,26 @@ mod tests {
         assert_eq!(engine_options.resolution.0, 1100);
         assert_eq!(engine_options.resolution.1, 480);
         assert!(engine_options.start_in_fullscreen);
+    }
+
+    #[test]
+    fn ui_language_does_not_change_resource_version() {
+        let temp_dir = write_temp_folder_with_ja2_json(
+            br#"{"game_dir":"/some/data","resversion":"GERMAN","ui_language":"pt-PT"}"#,
+        );
+        let home = temp_dir.path().join(".ja2");
+        let args = vec![String::from("ja2")];
+        let options = EngineOptions::from_home_and_args(&home, &args).unwrap();
+        assert_eq!(options.ui_language, UiLanguage::PortuguesePortugal);
+        assert_eq!(options.resource_version, VanillaVersion::GERMAN);
+        let args = vec![
+            String::from("ja2"),
+            String::from("-ui-language"),
+            String::from("original"),
+        ];
+        let options = EngineOptions::from_home_and_args(&home, &args).unwrap();
+        assert_eq!(options.ui_language, UiLanguage::Original);
+        assert_eq!(options.resource_version, VanillaVersion::GERMAN);
     }
 
     #[test]

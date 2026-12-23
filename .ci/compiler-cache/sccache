@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# CI-only compiler launcher. The cache is optional; the real compiler is not.
+set -u
+real=${SC_SCCACHE_REAL:-}
+disabled=${SC_SCCACHE_DISABLED_FILE:-}
+if [[ $# == 0 || "$1" == -* ]]; then
+    # Tool diagnostics (e.g. -s) are not compiler invocations.
+    if [[ -n "$real" && -x "$real" && ( -z "$disabled" || ! -e "$disabled" ) ]]; then
+        exec "$real" "$@"
+    fi
+    exit 1
+fi
+
+if [[ -z "$real" || ! -x "$real" || -z "$disabled" || -e "$disabled" ]]; then
+    exec "$@"
+fi
+
+# Preserve output and the real result. v0.5.4's ignore flag covers errors
+# after connecting, but a startup timeout happens before that code path.
+log=$(mktemp "${disabled}.stderr.XXXXXX") || exec "$@"
+trap 'rm -f -- "$log"' EXIT
+SCCACHE_IGNORE_SERVER_IO_ERROR=1 "$real" "$@" 2>"$log"
+result=$?
+cat "$log" >&2
+if (( result == 0 )); then
+    exit 0
+fi
+# Only known infrastructure diagnostics may trigger fallback. Ordinary
+# compiler errors keep their original result and are never retried.
+if grep -Eq '^sccache: error: (Timed out waiting for server startup|Server startup failed:|failed to connect to server|Failed to connect to server)' "$log" ||
+   { grep -Fxq 'sccache: error: failed to execute compile' "$log" &&
+     grep -Eq '^sccache: caused by: (Connection reset by peer|Broken pipe|Connection refused)( \(os error [0-9]+\))?$' "$log"; }; then
+    printf '%s\n' '::warning::sccache unavailable; compiling directly for the rest of this job.' >&2
+    touch "$disabled"
+    rm -f -- "$log"
+    trap - EXIT
+    exec "$@"
+fi
+exit "$result"

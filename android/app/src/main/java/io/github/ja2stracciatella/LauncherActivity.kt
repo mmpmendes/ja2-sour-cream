@@ -1,6 +1,9 @@
 package io.github.ja2stracciatella
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.view.Gravity
+import android.view.ViewGroup
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -18,6 +21,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.io.IOException
 
@@ -28,6 +32,7 @@ class LauncherActivity : AppCompatActivity() {
     private val activityLogTag = "LauncherActivity"
     private val jsonFormat = Json {
         prettyPrint = true
+        ignoreUnknownKeys = true
     }
     private val ja2JsonFilename = ".ja2/ja2.json"
     private lateinit var configurationModel: ConfigurationModel
@@ -51,8 +56,13 @@ class LauncherActivity : AppCompatActivity() {
         configurationModel = ViewModelProvider(this)[ConfigurationModel::class.java]
         binding = ActivityLauncherBinding.inflate(layoutInflater)
         val view = binding.root
+        applyFieldHeader(resources.configuration)
 
-        loadJA2Json()
+        if (!configurationModel.launcherConfigurationLoaded) {
+            loadJA2Json()
+            configurationModel.restoreGameUiLanguage(this)
+            configurationModel.launcherConfigurationLoaded = true
+        }
         if (configurationModel.importBusy.value != true) {
             configurationModel.setVanillaGameDir(GameDataSelection(this).active()?.absolutePath)
         }
@@ -63,7 +73,7 @@ class LauncherActivity : AppCompatActivity() {
 
         TabLayoutMediator(binding.tabs, binding.viewPager) { tab, position ->
             tab.text =
-                applicationContext.resources.getString(SectionsPagerAdapter.getTabTitle(position))
+                getString(SectionsPagerAdapter.getTabTitle(position))
         }.attach()
 
         fun refreshPlayButton() {
@@ -83,6 +93,33 @@ class LauncherActivity : AppCompatActivity() {
         }
     }
 
+    // The launcher already handles orientation/screenSize without recreation.
+    // Adapt the existing header in place, keeping tab, import and sync state intact.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::binding.isInitialized) applyFieldHeader(newConfig)
+    }
+
+    private fun applyFieldHeader(config: Configuration) {
+        val compact = config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenWidthDp >= 600
+        fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+        binding.fieldHeader.orientation = if (compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        binding.fieldHeader.gravity = if (compact) Gravity.CENTER_VERTICAL else Gravity.START
+        binding.fieldHeader.setPaddingRelative(dp(16), dp(if (compact) 4 else 10), dp(16), dp(if (compact) 4 else 8))
+        binding.fieldTitleGroup.layoutParams = LinearLayout.LayoutParams(
+            if (compact) 0 else ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (compact) 1f else 0f
+        )
+        binding.title.textSize = if (compact) 22f else 28f
+        binding.fieldCodename.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginStart = dp(if (compact) 8 else 0)
+            topMargin = dp(if (compact) 0 else 4)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
 
@@ -91,7 +128,7 @@ class LauncherActivity : AppCompatActivity() {
         if (exception != null) {
             Toast.makeText(
                 this,
-                "A exception occurred when running the game: $exception",
+                getString(R.string.game_run_error, exception),
                 Toast.LENGTH_LONG
             ).show()
             NativeExceptionContainer.resetException()
@@ -104,7 +141,7 @@ class LauncherActivity : AppCompatActivity() {
         val message = configurationModel.syncStatus.value ?: if (connected) R.string.sync_on else R.string.sync_off
         val dialog = AlertDialog.Builder(this).setTitle(R.string.sync_title).setMessage(message)
             .setPositiveButton(R.string.sync_configure) { _, _ -> configureSaveSync() }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.cancel_action, null)
         if (connected) dialog.setMessage(null).setTitle(getString(R.string.sync_title) + " · " + getString(message)).setItems(arrayOf(getString(R.string.sync_retry), getString(R.string.sync_disconnect))) { _, choice ->
             configurationModel.syncSaves(this, disconnect = choice == 1) {
                 val status = configurationModel.syncStatus.value ?: R.string.sync_off
@@ -134,7 +171,7 @@ class LauncherActivity : AppCompatActivity() {
         form.addView(origin)
         form.addView(token)
         val dialog = AlertDialog.Builder(this).setTitle(R.string.sync_title).setView(form)
-            .setPositiveButton(R.string.sync_connect, null).setNegativeButton(android.R.string.cancel, null).create()
+            .setPositiveButton(R.string.sync_connect, null).setNegativeButton(R.string.cancel_action, null).create()
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val credentials = try {
@@ -209,6 +246,8 @@ class LauncherActivity : AppCompatActivity() {
             val text = File(ja2JsonPath).readText()
             val json: Ja2Json = jsonFormat.decodeFromString(text)
 
+            configurationModel.gameUiLanguage.value = json.gameUiLanguage ?: GameUiLanguage.DEFAULT
+
             val preferences = getSharedPreferences("original-game", MODE_PRIVATE)
             if (json.saveGameDir != null) {
                 // Leave existing external saves alone. They can be brought in one at a time.
@@ -256,12 +295,22 @@ class LauncherActivity : AppCompatActivity() {
             null, // Use the native engine's private SavedGames directory.
             configurationModel.resolution.value,
             configurationModel.scalingQuality.value,
-            configurationModel.debug.value
+            configurationModel.debug.value,
+            configurationModel.gameUiLanguage.value ?: GameUiLanguage.DEFAULT
         )
         val parentDir = File(ja2JsonPath).parentFile
         if (parentDir?.exists() != true) {
             parentDir?.mkdirs()
         }
-        File(ja2JsonPath).writeText(jsonFormat.encodeToString(json))
+        val file = File(ja2JsonPath)
+        val previous = if (file.exists()) {
+            try {
+                jsonFormat.parseToJsonElement(file.readText()) as? JsonObject ?: JsonObject(emptyMap())
+            } catch (e: SerializationException) {
+                Log.w(activityLogTag, "Could not preserve malformed ja2.json: ${e.message}")
+                JsonObject(emptyMap())
+            }
+        } else JsonObject(emptyMap())
+        file.writeText(jsonFormat.encodeToString(json.mergeInto(previous, jsonFormat)))
     }
 }

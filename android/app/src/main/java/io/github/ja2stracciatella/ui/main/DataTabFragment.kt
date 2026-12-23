@@ -15,6 +15,7 @@ import android.widget.ArrayAdapter
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import io.github.ja2stracciatella.ConfigurationModel
+import io.github.ja2stracciatella.GameUiLanguage
 import io.github.ja2stracciatella.R
 import io.github.ja2stracciatella.ScopedSaveFiles
 import io.github.ja2stracciatella.VanillaVersion
@@ -62,7 +63,7 @@ class DataTabFragment : Fragment() {
     ): View {
         _binding = FragmentLauncherDataTabBinding.inflate(inflater, container, false)
 
-        val spinnerLabels = versions.map { v: VanillaVersion -> v.getLabel() }
+        val spinnerLabels = versions.map { v: VanillaVersion -> v.getLabel(requireContext()) }
         val adapter: ArrayAdapter<String> =
             ArrayAdapter(this.requireContext(), R.layout.launcher_spinner_item, spinnerLabels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -111,6 +112,28 @@ class DataTabFragment : Fragment() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {
                 }
             }
+        val uiLanguages = GameUiLanguage.entries
+        val languageAdapter = ArrayAdapter(requireContext(), R.layout.launcher_spinner_item,
+            uiLanguages.map { it.getLabel(requireContext()) })
+        languageAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        binding.gameUiLanguageSpinner.adapter = languageAdapter
+        // Match the restored selection before listening to the adapter's initial selection.
+        binding.gameUiLanguageSpinner.setSelection(uiLanguages.indexOf(
+            configurationModel.gameUiLanguage.value ?: GameUiLanguage.DEFAULT))
+        configurationModel.gameUiLanguage.observe(viewLifecycleOwner) { language ->
+            binding.gameUiLanguageSpinner.setSelection(uiLanguages.indexOf(language))
+        }
+        binding.gameUiLanguageSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position in uiLanguages.indices && binding.gameUiLanguageSpinner.isEnabled &&
+                    GameUiLanguage.supportsOverride(configurationModel.vanillaGameVersion.value ?: VanillaVersion.DEFAULT)) {
+                    configurationModel.selectGameUiLanguage(requireContext(), uiLanguages[position])
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        configurationModel.vanillaGameVersion.observe(viewLifecycleOwner) { refreshFileActions() }
         configurationModel.saveBusy.observe(viewLifecycleOwner) { refreshFileActions() }
         configurationModel.importBusy.observe(viewLifecycleOwner) { refreshFileActions() }
         configurationModel.saveMessage.observe(viewLifecycleOwner) { message ->
@@ -165,6 +188,10 @@ class DataTabFragment : Fragment() {
         ui.gameDirChooseButton.isEnabled = enabled
         ui.saveGameDirChooseButton.isEnabled = enabled
         ui.exportSaveButton.isEnabled = enabled
+        val supportsOverride = GameUiLanguage.supportsOverride(
+            configurationModel.vanillaGameVersion.value ?: VanillaVersion.DEFAULT)
+        ui.gameUiLanguageSpinner.isEnabled = enabled && supportsOverride
+        ui.gameUiLanguageUnsupported.visibility = if (supportsOverride) View.GONE else View.VISIBLE
     }
 
     private fun showImportStatus() {

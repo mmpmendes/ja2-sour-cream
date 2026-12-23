@@ -13,7 +13,19 @@ linux-install-sccache () {
     local SCCACHE_VERSION="v0.5.4"
     local SCCACHE_LINUX_PACKAGE="sccache-${SCCACHE_VERSION}-x86_64-unknown-linux-musl"
 
-    curl -sSfL "https://github.com/mozilla/sccache/releases/download/${SCCACHE_VERSION}/${SCCACHE_LINUX_PACKAGE}.tar.gz" | sudo tar zx --strip-component=1 -C /usr/bin/
+    # Do not unpack a partial download. Installation failure is handled
+    # by the caller; native build/test commands remain mandatory.
+    local temp_dir result
+    temp_dir=$(mktemp -d) || return 1
+    (
+        curl -sSfL --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 \
+            -o "$temp_dir/sccache.tar.gz" "https://github.com/mozilla/sccache/releases/download/${SCCACHE_VERSION}/${SCCACHE_LINUX_PACKAGE}.tar.gz" &&
+        tar xzf "$temp_dir/sccache.tar.gz" --strip-components=1 -C "$temp_dir" "${SCCACHE_LINUX_PACKAGE}/sccache" &&
+        sudo install -m 0755 "$temp_dir/sccache" /usr/bin/sccache
+    )
+    result=$?
+    rm -rf -- "$temp_dir"
+    return "$result"
 }
 
 macOS-install-sccache () {

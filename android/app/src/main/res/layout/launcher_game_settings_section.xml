@@ -11,5 +11,6 @@
         android:id="@+id/gameSettingsSectionTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textAppearance="@style/TextAppearance.AppCompat.Large" />
+        android:textAppearance="@style/FieldPanelTitle"
+        android:textColor="@color/field_amber" />
 </LinearLayout>

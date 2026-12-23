@@ -10,8 +10,14 @@
 #include "GameInstance.h"
 #include "ContentManager.h"
 #include "Logger.h"
+#include "PtFontGlyph.h"
+#include <unordered_set>
+#include <algorithm>
+#include <vector>
 
 typedef UINT16 GlyphIdx;
+
+static std::unordered_set<SGPFont> fontsWithPortugueseGlyphs;
 
 
 // Destination printing parameters
@@ -80,10 +86,57 @@ void SetFontBackground(UINT8 ubBackground)
 }
 
 
+// Appending the glyphs (rather than replacing existing glyphs) preserves
+// the source fonts and existing mappings for all non-Portuguese languages.
+static void AppendPortugueseGlyphs(SGPImage& image)
+{
+    auto const originalCount = image.usNumberOfObjects;
+    const std::uint8_t* const originalData = image.pImageData;
+    const ETRLEObject* const originalObjects = image.pETRLEObject;
+    std::vector<std::uint8_t> data(originalData, originalData + image.uiSizePixData);
+    std::vector<ETRLEObject> objects(originalObjects, originalObjects + originalCount);
+    for (unsigned index : {0u, 14u, 26u, 40u, 8u, 34u}) // A, O, a, o, I, i
+    {
+        if (index >= originalCount) throw std::runtime_error("Missing Latin base font glyph");
+        auto object = originalObjects[index];
+        if (object.uiDataOffset > image.uiSizePixData ||
+            object.uiDataLength > image.uiSizePixData - object.uiDataOffset)
+            throw std::runtime_error("Invalid source font glyph offset");
+        auto pixels = PtFontGlyph::decode(originalData + object.uiDataOffset,
+            object.uiDataLength, object.usWidth, object.usHeight);
+        auto glyph = PtFontGlyph::encode(PtFontGlyph::withAccent(pixels, object.usWidth,
+            object.usHeight, index == 8 || index == 34, index == 34), object.usWidth, object.usHeight);
+        object.uiDataOffset = data.size();
+        object.uiDataLength = glyph.size();
+        data.insert(data.end(), glyph.begin(), glyph.end());
+        objects.push_back(object);
+    }
+    image.pETRLEObject.Allocate(objects.size());
+    std::copy(objects.begin(), objects.end(), static_cast<ETRLEObject*>(image.pETRLEObject));
+    image.pImageData.Allocate(data.size());
+    std::copy(data.begin(), data.end(), static_cast<UINT8*>(image.pImageData));
+    image.usNumberOfObjects = objects.size();
+    image.uiSizePixData = data.size();
+}
+
 /* Loads a font from an ETRLE file */
 SGPFont LoadFontFile(const char *filename)
 {
-	SGPFont const font = AddVideoObjectFromFile(filename);
+	AutoSGPImage image(CreateImage(filename, IMAGE_ALLIMAGEDATA));
+	bool portuguese = GCM && GCM->getUiLanguage() == UiLanguage::PortuguesePortugal;
+	if (portuguese)
+	{
+		try { AppendPortugueseGlyphs(*image); }
+		catch (std::runtime_error const& error)
+		{
+			// A nonstandard mod font may not have all Latin base glyphs.
+			SLOGW("Cannot add Portuguese glyphs to {}: {}", filename, error.what());
+			portuguese = false;
+		}
+	}
+	SGPFont const font = AddVideoObjectFromHImage(image.get());
+	fontsWithPortugueseGlyphs.erase(font);
+	if (portuguese) fontsWithPortugueseGlyphs.insert(font);
 	if (!FontDefault) FontDefault = font;
 	return font;
 }
@@ -160,12 +213,24 @@ bool IsPrintableChar(char32_t c)
 
 /* Given a unicode codepoint, this function returns the index of the glyph. If no glyph
  * exists for the requested codepoint, the glyph index of '?' is returned. */
-static GlyphIdx GetGlyphIndex(char32_t c)
+static GlyphIdx GetGlyphIndex(SGPFont font, char32_t c)
 {
 	auto translationTable = GCM->getTranslationTable();
 	auto result = translationTable->find(c);
 	if (result != translationTable->end()) {
-		return result->second;
+		auto const index = result->second;
+		if (index >= PT_EXTRA_GLYPH && index < PT_EXTRA_GLYPH + PT_EXTRA_GLYPH_COUNT)
+		{
+			if (fontsWithPortugueseGlyphs.count(font) && font->SubregionCount() >= PT_EXTRA_GLYPH_COUNT)
+				return font->SubregionCount() - PT_EXTRA_GLYPH_COUNT + index - PT_EXTRA_GLYPH;
+			// Non-standard font: preserve the Latin base and never index past its glyphs.
+			constexpr GlyphIdx latinBase[] = {0, 14, 26, 40, 8, 34};
+			auto const base = latinBase[index - PT_EXTRA_GLYPH];
+			if (base < font->SubregionCount()) return base;
+			auto const question = translationTable->find(U'?')->second;
+			return question < font->SubregionCount() ? question : 0;
+		}
+		return index;
 	}
 	SLOGE("Invalid character given U+{04x}", c);
 	auto questionMark = translationTable->find(L'?')->second;
@@ -175,7 +240,7 @@ static GlyphIdx GetGlyphIndex(char32_t c)
 
 UINT32 GetCharWidth(SGPFont SGPFont, char32_t c)
 {
-	return GetWidth(SGPFont, GetGlyphIndex(c));
+	return GetWidth(SGPFont, GetGlyphIndex(SGPFont, c));
 }
 
 
@@ -241,7 +306,7 @@ void GPrint(INT32 x, INT32 y, const ST::utf32_buffer& codepoints)
 	SGPFont const font  = FontDefault;
 	for (char32_t c : codepoints)
 	{
-		GlyphIdx const glyph = GetGlyphIndex(c);
+		GlyphIdx const glyph = GetGlyphIndex(font, c);
 		Blt8BPPDataTo16BPPBufferTransparentClip(buf, pitch, font, x, y, glyph, &FontDestRegion);
 		x += GetWidth(font, glyph);
 	}
@@ -250,8 +315,8 @@ void GPrint(INT32 x, INT32 y, const ST::utf32_buffer& codepoints)
 
 UINT32 MPrintChar(INT32 x, INT32 y, char32_t c)
 {
-	GlyphIdx const glyph = GetGlyphIndex(c);
 	SGPFont  const font  = FontDefault;
+	GlyphIdx const glyph = GetGlyphIndex(font, c);
 	{ SGPVSurface::Lock l(FontDestBuffer);
 		Blt8BPPDataTo16BPPBufferMonoShadowClip(l.Buffer<UINT16>(), l.Pitch(), font, x, y, glyph, &FontDestRegion, FontForeground16, FontBackground16, FontShadow16);
 	}
@@ -264,7 +329,7 @@ void MPrintBuffer(UINT16* pDestBuf, UINT32 uiDestPitchBYTES, INT32 x, INT32 y, c
 	SGPFont const font = FontDefault;
 	for (char32_t c : codepoints)
 	{
-		GlyphIdx const glyph = GetGlyphIndex(c);
+		GlyphIdx const glyph = GetGlyphIndex(font, c);
 		Blt8BPPDataTo16BPPBufferMonoShadowClip(pDestBuf, uiDestPitchBYTES, font, x, y, glyph, &FontDestRegion, FontForeground16, FontBackground16, FontShadow16);
 		x += GetWidth(font, glyph);
 	}
