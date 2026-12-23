@@ -1,0 +1,152 @@
+{
+    "demarcationStrings": [
+        "   ",
+        "-----------------------------------------------------------"
+    ],
+    "booleanStrings": [
+        "^N^ã^o",
+        "~N~ã~o",
+        "^S^i^m",
+        "~S~i~m",
+        "Nenhuma das seguintes é verdadeira: %s",
+        "Uma das seguintes é verdadeira: %s"
+    ],
+    "segmentHeaderStrings": [
+        "Probabilidade de sucesso: %s",
+        "Modificado por:",
+        "Bónus:",
+        "Penalizações:",
+        "Nível de deteção vs. armadilha:"
+    ],
+    "effectiveStatStrings": [
+        "Agilidade efetiva: %s",
+        "Destreza efetiva: %s",
+        "Força efetiva: %s",
+        "Liderança efetiva: %s",
+        "Sabedoria efetiva: %s",
+        "Nível exp. efetivo: %s",
+        "Pontaria efetiva: %s",
+        "Explosivos efetivos: %s",
+        "Mecânica efetiva: %s",
+        "Medicina efetiva: %s"
+    ],
+    "skillPossessionStrings": [
+        "",
+        "Especialidade de fechaduras de %s: %s",
+        "Corpo a corpo de %s: %s",
+        "Eletrónica de %s: %s",
+        "Operações noturnas de %s: %s",
+        "Lançamento de %s: %s",
+        "Ensino de %s: %s",
+        "Armas pesadas de %s: %s",
+        "Armas automáticas de %s: %s",
+        "Furtividade de %s: %s",
+        "Ambidestro de %s: %s",
+        "Roubo de %s: %s",
+        "Artes marciais de %s: %s",
+        "Armas brancas de %s: %s",
+        "Telhados de %s: %s",
+        "Camuflagem de %s: %s",
+        ""
+    ],
+    "personalityTraitStrings": [
+        "Sem traços de personalidade",
+        "Intolerância ao calor de %s: %s",
+        "Personalidade neurótica de %s: %s",
+        "Claustrofobia de %s: %s",
+        "Natação de %s: %s",
+        "Insetofobia de %s: %s",
+        "Esquecimento de %s: %s",
+        "Personalidade psicótica de %s: %s"
+    ],
+    "toolModifierStrings": [
+        "Estado do estojo de arrombar: %s",
+        "Pé de cabra: %s"
+    ],
+    "statusStrings": [
+        "|?|?|?",
+        "???",
+        "~N~/~D",
+        "~i~n~u~t~i~l~i~z~á~v~e~l",
+        "~i~m~p~o~s~s~í~v~e~l",
+        "sem armadilha"
+    ],
+    "lockStrings": [
+        "Dificuldade da fechadura: %s",
+        "Fechadura eletrónica: %s",
+        "Dano da fechadura: %s",
+        "Dificuldade de arrombar: %s"
+    ],
+    "vitalSignStrings": [
+        "Saúde: %s",
+        "Fadiga: %s",
+        "Moral: %s",
+        "Em choque: %s",
+        "Hemorragia grave: %s",
+        "Primeiros socorros: %s"
+    ],
+    "rangeStrings": [
+        "%s a %s",
+        " (efetivamente ^1 a %s)",
+        " (efetivamente ^1)"
+    ],
+    "trapStrings": [
+        "Perceção: %s",
+        "Passivo: %s vs. %s",
+        "|A|t|i|v|o: %s vs. %s",
+        "Se deteção |a|t|i|v|a: ^+^1 a %s",
+        "Explosivo: ",
+        "Eletrónica: ",
+        "Armadilha eletrónica: %s",
+        "Nível de armadilha: %s"
+    ],
+    "attemptStrings": [
+        "Tentativas: %s de %s necessárias para revelar as probabilidades.",
+        "Tentativas obrigatórias: ~+~2"
+    ],
+    "commentStrings": [
+        "Sem aptidão em explosivos.",
+        "Sem aptidão médica.",
+        "Sem aptidão mecânica.",
+        ". Efetivamente ~0~% (abaixo do mínimo de 30%).",
+        ". Efetivamente ^9^9^%.",
+        ". Faz mais tentativas para determinar as probabilidades.",
+        "Sem ferramenta aplicável.",
+        "A ferramenta está inutilizável.",
+        "Não pode ser inferior a %s.",
+        "Não pode ser superior a %s."
+    ],
+    "possessiveStrings": [
+        "Não tem",
+        "Tem",
+        "Tem nível perito"
+    ],
+    "drugStrings": [
+        "Estimulante de adrenalina: %s",
+        "Álcool: %s",
+        "",
+        "Estimulante de recuperação: %s"
+    ],
+    "inventoryStrings": [
+        "Sobrecarga: %s"
+    ],
+    "locationStrings": [
+        "Subsolo: %s",
+        "Lealdade da cidade: %s",
+        "Ligação de %s à cidade: %s"
+    ],
+    "dialogueStrings": [
+        "Eficácia da abordagem: %s",
+        "Primeira abordagem amigável: %s",
+        "Primeira abordagem direta: %s",
+        "Primeira abordagem ameaçadora: %s",
+        "Opinião de %s sobre %s: %s",
+        "Letalidade da arma: %s",
+        "Aptidão de abordagem: %s",
+        "Recetividade de %s à abordagem: %s",
+        "Modificador de preço por aptidão de vendas: %s",
+        "Rapidez de saque de %s vs. %s: %s vs. %s",
+        "Liderança: %s",
+        "Nível de experiência efetivo de %s: %s"
+    ]
+}

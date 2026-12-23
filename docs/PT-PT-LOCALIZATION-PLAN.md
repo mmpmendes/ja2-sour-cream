@@ -17,9 +17,20 @@ Bobby Ray, Android, WebM e os formatos .sav/.scsaves.
 
 ## Inventário e sequência
 
-**Prioridade confirmada:** concluir e validar o launcher Web antes de integrar
-as restantes interfaces. A tradução Android segue num ramo próprio baseado
-em `android-enhancement`, para não incluir alterações Android no PR Web.
+**Prioridade atual:** launcher Web concluído; interface do motor e tradução
+do launcher Android em paralelo, com o seletor de idioma do jogo
+independente do idioma do launcher. Seguem-se:
+
+1. Concluir os catálogos e a integração do motor em PT-PT.
+2. Concluir a localização do launcher Android.
+3. Redesenhar o launcher Android em estilo militar coerente com o Web
+   (carvão, bronze, aço azulado e âmbar, Jagged Alliance 2 como identidade principal, identificação
+   secundária «Nome de código: Sour Cream» / «Codename: Sour Cream»).
+4. Validar o conjunto numa única sessão de testes no Pixel físico.
+5. Retomar o plano de campanha Arulco Co-op.
+
+O launcher desktop e os conteúdos dos recursos proprietários ficam
+adiados. Nenhuma destas fases altera dados ou gravações existentes.
 
 ### 1. Launcher Web, incluindo autenticação (primeira entrega)
 
@@ -49,14 +60,14 @@ em `android-enhancement`, para não incluir alterações Android no PR Web.
 - Manter o idioma original como fallback, tokens e API inalterados.
 - Validar em emulador e agrupar interações num teste de Pixel real.
 
-### 3. Launcher desktop
+### Launcher desktop (adiado)
 
 - Inventariar controlos e diálogos FLTK de `src/launcher/Launcher.cc`;
   extrair textos para catálogo.
 - Escolha de idioma persistente, validação do tamanho dos controlos,
   atalhos, diretórios, mods e mensagens.
 
-### 4. Interface do motor (menu, estratégico, tático e portátil)
+### Interface do motor (menu, estratégico, tático e portátil)
 
 A edição dos recursos vanilla é hoje controlada por
 `VanillaVersion` em Rust e `GameVersion` em C++. Não existe PT-PT nessa
@@ -78,7 +89,7 @@ estrutura, placeholders e chaves; testar glifos á, ã, â, ç, é, ê, í, ó,
 ô, õ, ú e maiúsculas na fonte original. Rever botões e textos truncados em
 640×480 e nos ecrãs móveis.
 
-### 5. Texto de recursos originais e acabamento
+### Texto de recursos originais e acabamento (adiado)
 
 Certos textos, diálogos, vozes e imagens com letras pertencem aos
 ficheiros originais do jogo, não aos catálogos de interface do motor.
@@ -118,3 +129,45 @@ A validação adicional em Chrome cobre também a escolha explícita antes do
 login e a persistência sem parâmetro no URL, redefinição de palavra-passe,
 ativação/desativação de utilizadores, emissão e revogação de tokens Android
 com dados sintéticos e saída da sessão mantendo o idioma.
+
+## Estado da interface do motor
+
+Foram preparados nove catálogos próprios (2 136 posições, das quais
+1 863 são diferentes da base inglesa). O catálogo principal tem as
+217 chaves e 1 901 posições originais: 1 697 traduzidas e 204 mantidas
+(nomes, siglas, constantes, entradas vazias e termos comuns). Os outros
+oito catálogos cobrem destinos, calibres, dicas e nomes no mapa.
+O mapa preserva os topónimos de Arulco.
+
+A preferência do motor é `ui_language` em `ja2.json` ou
+`-ui-language pt-PT` na linha de comandos. O valor original predefinido
+preserva todas as edições; `pt-PT` exige atualmente a edição inglesa,
+para não misturar fontes e edições de recursos incompatíveis. A opção
+Web «Idioma da interface do jogo» é independente do idioma do launcher,
+persiste no browser e aplica-se no arranque da campanha. Não alterar
+`resversion` para ativar a tradução.
+
+O motor cria em memória os seis glifos ausentes nas fontes inglesas
+(Ã, Õ, ã, õ, Í, í), mantendo os restantes índices e dimensões. O menu
+principal em PT-PT usa botões desenhados pelo motor para substituir cinco
+rótulos gráficos ingleses sem editar as imagens originais. Também se
+localizam alguns novos comandos de toque, seleção múltipla e gravações.
+
+A tradução não inclui diálogos, vozes, descrições de objetos e demais
+textos binários dos recursos originais, nem todos os rótulos rasterizados
+noutras imagens. É uma primeira entrega da interface externa e de textos
+desenhados pelo código, não uma tradução integral dos conteúdos do jogo.
+É necessária revisão de layout nos vários ecrãs estratégicos e táticos,
+e validação do motor nativo no Android. As gravações, protocolos
+e ficheiros originais não são transformados.
+
+Os testes de CI verificam chaves, dimensões, marcadores de formato,
+quebras de linha, teclas de atalho e cobertura de glifos. O teste C++
+verifica a codificação e descodificação ETRLE e a síntese de acentos.
+
+### Validação local em Linux e WebAssembly
+
+- Compilação Linux, 37 testes Rust, validação de catálogos/glifos e carregamento de uma gravação de QA em português e no idioma original; bytes da gravação inalterados.
+- Build WebAssembly real, com os novos recursos, e Chrome num servidor self-hosted descartável: menu, opções, mapa estratégico, autenticação e carregamento da mesma campanha de QA; SHA-256 preservado, sem erros do jogo ou JavaScript.
+- 26 testes Node, 8 layouts Chromium EN/PT-PT e fluxo de autenticação/administração/sincronização validados. O estilo de identificação e paleta final é inspirado nos painéis de metal, bronze e aço do JA2, com texto legível e nome de código discreto.
+- Falta CI completo no GitHub e testes adicionais de layout dentro do jogo; não foram traduzidas imagens, vozes ou recursos binários originais.

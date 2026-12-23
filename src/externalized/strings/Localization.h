@@ -16,6 +16,8 @@ namespace L10n
 //          True: return "-rus" for both russian and russian gold 
 //          False: return "-rus" or "-rusgold"
 char const * GetSuffix(VanillaVersion, bool combineRusAndRusGold);
+// For controls whose text was not originally part of the JSON catalogue.
+char const* UiText(char const* original, char const* portuguese);
 
 constexpr std::size_t WeaponType_SIZE = 9;
 constexpr std::size_t TeamTurnString_SIZE = 5;
@@ -199,7 +201,7 @@ constexpr std::size_t dialogueStrings_SIZE = 12;
 
 struct L10n_t
 {
-	L10n_t(SGPFile * translationFile);
+	L10n_t(SGPFile * translationFile, SGPFile * localizedFile = nullptr);
 
 	STRARRAY(WeaponType);
 	STRARRAY(Message);
@@ -426,7 +428,7 @@ struct L10n_t
 
 struct L10n_tooltips
 {
-	L10n_tooltips(SGPFile * tooltipsFile);
+	L10n_tooltips(SGPFile * tooltipsFile, SGPFile * localizedFile = nullptr);
 
 	STRARRAY(demarcationStrings);
 	STRARRAY(booleanStrings);

@@ -28,7 +28,7 @@ namespace TranslatableString {
 	 */
 	class FileLoader : public Loader {
 		public:
-			FileLoader(Vfs* vfs, SchemaManager* schemaManager, GameVersion version) : m_vfs(vfs), m_schemaManager(schemaManager), m_version(version) {}
+			FileLoader(Vfs* vfs, SchemaManager* schemaManager, GameVersion version, UiLanguage uiLanguage = UiLanguage::Original) : m_vfs(vfs), m_schemaManager(schemaManager), m_version(version), m_uiLanguage(uiLanguage) {}
 			~FileLoader() {
 				for (auto& file : m_openFiles) {
 					DeleteSGPFile(file.second);
@@ -41,6 +41,7 @@ namespace TranslatableString {
 			Vfs* m_vfs;
 			SchemaManager* m_schemaManager;
 			GameVersion m_version;
+			UiLanguage m_uiLanguage;
 
 			std::map<ST::string, std::vector<ST::string>> m_loadedJson;
 			std::map<ST::string, SGPFile*> m_openFiles;

@@ -1,3 +1,4 @@
+#include "Localization.h"
 #include "MapScreen.h"
 #include "Animated_ProgressBar.h"
 #include "Campaign.h"
@@ -4300,7 +4301,7 @@ static void SetTeamMultiSelect(bool enabled)
 {
 	gTeamMultiSelect = enabled;
 	gTeamMultiSelectButton->SpecifyText(
-		enabled ? "Done selecting" : "Multi-select");
+		enabled ? "Done selecting" : L10n::UiText("Multi-select", "Seleção múltipla"));
 	MarkAButtonDirty(gTeamMultiSelectButton);
 }
 
@@ -4315,10 +4316,10 @@ static void TeamMultiSelectButtonCallback(GUI_BUTTON*, UINT32 reason)
 static void CreateTeamMultiSelectButton()
 {
 	// Between the hand slot and the sort buttons, above the list.
-	gTeamMultiSelectButton = CreateTextButton("Multi-select", FONT12ARIAL,
+	gTeamMultiSelectButton = CreateTextButton(L10n::UiText("Multi-select", "Seleção múltipla"), FONT12ARIAL,
 		FONT_MCOLOR_WHITE, DEFAULT_SHADOW, STD_SCREEN_X + 11, STD_SCREEN_Y + 105,
 		145, 19, MSYS_PRIORITY_HIGHEST - 5, TeamMultiSelectButtonCallback);
-	gTeamMultiSelectButton->SetFastHelpText("Tap names to add or remove them from the selection");
+	gTeamMultiSelectButton->SetFastHelpText(L10n::UiText("Tap names to add or remove them from the selection", "Toca nos nomes para adicionar ou remover da seleção"));
 	gTeamMultiSelect = false;
 	gTeamMultiSelectVisible = true;
 }
