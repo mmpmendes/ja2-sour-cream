@@ -32,3 +32,35 @@ or Android APK workflow. The WebAssembly and source Compose workflows
 both build the engine because they currently validate different entry
 points (standalone Web and the complete server image). Any later shared
 artifact/build optimization must preserve both sets of runtime tests.
+
+## Resilience to infrastructure errors
+
+Cache restore/save and sccache installation are best-effort optimizations.
+The Linux, MinGW and Android CI build script preflights the installed
+sccache daemon with a bounded timeout. If the cache is absent or does not
+start, the CI launcher invokes the actual compiler directly. If a
+recognized server startup/connect failure happens during a build, the
+launcher records a per-job fallback marker and invokes the compiler
+directly for this and subsequent calls. Any genuine compile failure
+(including in fallback mode) still fails the job. The existing build,
+package, test and publish commands are unchanged.
+
+SDL3 3.4.14 is downloaded from two official release locations using a
+single SHA-256 digest (both archives were verified byte-for-byte identical).
+TLS verification remains enabled, with bounded download and inactivity
+timeouts. A failed external project now stops CMake at the actual build
+error instead of continuing to an unrelated missing SDL3Config.cmake error.
+The explicit localization plan document is also recognized as docs-only;
+unknown paths and native code still select the full native matrix.
+
+Run the offline resilience regressions with:
+
+```bash
+python3 -B .ci/test-ci-resilience.py
+python3 -B .ci/test-native-scope.py
+```
+
+These exercise actual compiler invocations with a simulated cache, an
+ordinary compiler error, a compiler error during fallback, and CMake's
+mirror fallback and hash verification using a local ZIP fixture. Native
+matrix validation remains required for changes to this CI logic.

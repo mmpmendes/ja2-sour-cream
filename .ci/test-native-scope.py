@@ -17,7 +17,7 @@ class ScopeTests(unittest.TestCase):
             ["deploy/selfhost/Dockerfile.source","compose.yaml",".dockerignore"],
             ["web/stage-preview.py","web/build-selfhost-web.sh","web/probe/build.sh"],
             [".github/workflows/web-cutscenes.yml",".github/workflows/selfhost-ci.yml"],
-            ["README.md","web/README.md"],
+            ["README.md","web/README.md","docs/PT-PT-LOCALIZATION-PLAN.md"],
         ]:
             self.assertFalse(mod.native_required(files),files)
     def test_native_mixed_unknown(self):
@@ -26,6 +26,7 @@ class ScopeTests(unittest.TestCase):
                   "CMakeLists.txt","min-rust-version","version",".ci/ci-build.sh",
                   ".github/workflows/github-ci.yml",".github/workflows/android-debug-apk.yml",
                   "web/native-bridge-unknown.cc","web/launcher-extra/foo.cc","unexpected.txt",
+                  "docs/unknown.md",
                   "../web/launcher/foo.css","/web/launcher/foo.css",""]:
             self.assertTrue(mod.native_required([p]),p)
             self.assertTrue(mod.native_required(["web/launcher/style.css",p]),p)

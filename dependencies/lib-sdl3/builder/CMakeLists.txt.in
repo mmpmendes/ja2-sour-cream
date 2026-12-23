@@ -12,8 +12,14 @@ project(builder NONE)
 
 include(ExternalProject)
 externalproject_add(sdl3
-    URL "https://libsdl.org/release/SDL3-3.4.14.zip"
-    URL_MD5 "ab68cc8844c5f07837f615ad48760068"
+    # Both official release URLs deliver the exact same archive.
+    URL
+        "https://libsdl.org/release/SDL3-3.4.14.zip"
+        "https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-3.4.14.zip"
+    URL_HASH "SHA256=b07ef7b5431cea0cb2ea9613e2d8410f9ef37f5627f82f1733086cb00aa2b4b4"
+    TLS_VERIFY TRUE
+    TIMEOUT 180
+    INACTIVITY_TIMEOUT 30
     CMAKE_ARGS
         "-G@CMAKE_GENERATOR@"
         "-C@CACHE_FILE@"
