@@ -24,7 +24,7 @@ independente do idioma do launcher. Seguem-se:
 1. Concluir os catálogos e a integração do motor em PT-PT.
 2. Concluir a localização do launcher Android.
 3. Redesenhar o launcher Android em estilo militar coerente com o Web
-   (oliva/âmbar, Jagged Alliance 2 como identidade principal, identificação
+   (carvão, bronze, aço azulado e âmbar, Jagged Alliance 2 como identidade principal, identificação
    secundária «Nome de código: Sour Cream» / «Codename: Sour Cream»).
 4. Validar o conjunto numa única sessão de testes no Pixel físico.
 5. Retomar o plano de campanha Arulco Co-op.
@@ -158,9 +158,16 @@ textos binários dos recursos originais, nem todos os rótulos rasterizados
 noutras imagens. É uma primeira entrega da interface externa e de textos
 desenhados pelo código, não uma tradução integral dos conteúdos do jogo.
 É necessária revisão de layout nos vários ecrãs estratégicos e táticos,
-e validação do motor em WebAssembly/Android. As gravações, protocolos
+e validação do motor nativo no Android. As gravações, protocolos
 e ficheiros originais não são transformados.
 
 Os testes de CI verificam chaves, dimensões, marcadores de formato,
 quebras de linha, teclas de atalho e cobertura de glifos. O teste C++
 verifica a codificação e descodificação ETRLE e a síntese de acentos.
+
+### Validação local em Linux e WebAssembly
+
+- Compilação Linux, 37 testes Rust, validação de catálogos/glifos e carregamento de uma gravação de QA em português e no idioma original; bytes da gravação inalterados.
+- Build WebAssembly real, com os novos recursos, e Chrome num servidor self-hosted descartável: menu, opções, mapa estratégico, autenticação e carregamento da mesma campanha de QA; SHA-256 preservado, sem erros do jogo ou JavaScript.
+- 26 testes Node, 8 layouts Chromium EN/PT-PT e fluxo de autenticação/administração/sincronização validados. O estilo de identificação e paleta final é inspirado nos painéis de metal, bronze e aço do JA2, com texto legível e nome de código discreto.
+- Falta CI completo no GitHub e testes adicionais de layout dentro do jogo; não foram traduzidas imagens, vozes ou recursos binários originais.
