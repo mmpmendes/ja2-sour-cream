@@ -108,4 +108,8 @@
     <string name="field_play">Jogar</string>
     <string name="field_operations">01 / OPERAÇÕES</string>
     <string name="field_dossiers">02 / DOSSIERS DE CAMPANHA</string>
+    <string name="game_ui_language_title">Idioma da interface do jogo</string>
+    <string name="game_ui_language_info">Escolhe o idioma dos menus e de outros textos traduzidos da interface do jogo. É independente do idioma do launcher e aplica-se no próximo arranque do jogo. Não altera os ficheiros originais, o áudio original nem os textos da história.</string>
+    <string name="game_ui_language_original">Idioma dos dados originais</string>
+    <string name="game_ui_language_unsupported">As traduções da interface para inglês e português exigem a edição inglesa dos dados originais do jogo. Com esta outra edição, o jogo utiliza o idioma original.</string>
 </resources>

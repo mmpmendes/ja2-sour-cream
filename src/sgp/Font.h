@@ -66,6 +66,11 @@ struct HCenterVCenterAlign : public IAlignment
 inline IAlignment const DefaultAlignment;
 extern SGPFont FontDefault;
 
+// Reserved translation-table value for a contiguous group of six runtime
+// glyphs (Ã, Õ, ã, õ, Í, í). Font files have varying original glyph counts.
+inline constexpr UINT16 PT_EXTRA_GLYPH = 0xfff0;
+inline constexpr UINT16 PT_EXTRA_GLYPH_COUNT = 6;
+
 void SetFontColors(UINT16 usColors);
 void SetFontForeground(UINT8 ubForeground);
 void SetFontBackground(UINT8 ubBackground);

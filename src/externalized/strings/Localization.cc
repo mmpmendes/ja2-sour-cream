@@ -1,4 +1,6 @@
 #include "Localization.h"
+#include "ContentManager.h"
+#include "GameInstance.h"
 #include "Logger.h"
 #include "Json.h"
 #include "stracciatella.h"
@@ -33,6 +35,10 @@ char const * GetSuffix(VanillaVersion const version, bool const combineRusAndRus
 	}
 }
 
+char const* UiText(char const* original, char const* portuguese)
+{
+    return GCM && GCM->getUiLanguage() == UiLanguage::PortuguesePortugal ? portuguese : original;
+}
 
 void GetArray(ST::string * const arrayBegin,
               std::size_t const arraySize,
@@ -55,9 +61,27 @@ void GetArray(ST::string * const arrayBegin,
 #define GetString(stringname) stringname = json.GetString(#stringname)
 #define GetArray(arrayname) GetArray(arrayname.data(), arrayname.size(), json, #arrayname)
 
-L10n_t::L10n_t(SGPFile * const translationFile)
+// Merge by complete key, not by array element: translations either keep the
+// exact original array dimensions or fail in GetArray. Missing keys retain EN.
+static JsonObject LoadLocalizedObject(SGPFile* base, SGPFile* localized)
 {
-	auto const json{ JsonValue::deserialize(translationFile->readStringToEnd()).toObject() };
+	auto json = JsonValue::deserialize(base->readStringToEnd()).toObject();
+	if (localized)
+	{
+		auto const overlay = JsonValue::deserialize(localized->readStringToEnd()).toObject();
+		for (auto const& key : overlay.keys())
+		{
+			if (!json.has(key.c_str()))
+				throw std::runtime_error(ST::format("Unknown translation key {}", key).c_str());
+			json.set(key.c_str(), overlay.GetValue(key.c_str()));
+		}
+	}
+	return json;
+}
+
+L10n_t::L10n_t(SGPFile * const translationFile, SGPFile * const localizedFile)
+{
+	auto const json = LoadLocalizedObject(translationFile, localizedFile);
 
 	GetArray(WeaponType);
 	GetArray(Message);
@@ -279,9 +303,9 @@ L10n_t::L10n_t(SGPFile * const translationFile)
 
 }
 
-L10n_tooltips::L10n_tooltips(SGPFile * const tooltipsFile)
+L10n_tooltips::L10n_tooltips(SGPFile * const tooltipsFile, SGPFile * const localizedFile)
 {
-	auto const json{ JsonValue::deserialize(tooltipsFile->readStringToEnd()).toObject() };
+	auto const json = LoadLocalizedObject(tooltipsFile, localizedFile);
 
 	GetArray(demarcationStrings);
 	GetArray(booleanStrings);

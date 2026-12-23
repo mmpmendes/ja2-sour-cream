@@ -5,8 +5,8 @@
 use std::ptr;
 
 use stracciatella::config::{
-    Cli, EngineOptions, EngineOptionsError, Ja2Json, Resolution, ScalingQuality, VanillaVersion,
-    find_stracciatella_home,
+    find_stracciatella_home, Cli, EngineOptions, EngineOptionsError, Ja2Json, Resolution,
+    ScalingQuality, UiLanguage, VanillaVersion,
 };
 
 use crate::c::common::*;
@@ -229,6 +229,12 @@ pub extern "C" fn EngineOptions_getResourceVersion(ptr: *const EngineOptions) ->
 pub extern "C" fn EngineOptions_setResourceVersion(ptr: *mut EngineOptions, res: VanillaVersion) {
     let engine_options = unsafe_mut(ptr);
     engine_options.resource_version = res;
+}
+
+/// Gets the externalized interface language without changing the resource edition.
+#[unsafe(no_mangle)]
+pub extern "C" fn EngineOptions_getUiLanguage(ptr: *const EngineOptions) -> UiLanguage {
+    unsafe_ref(ptr).ui_language
 }
 
 /// Gets `EngineOptions.run_unittests`.

@@ -21,6 +21,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.io.IOException
 
@@ -31,6 +32,7 @@ class LauncherActivity : AppCompatActivity() {
     private val activityLogTag = "LauncherActivity"
     private val jsonFormat = Json {
         prettyPrint = true
+        ignoreUnknownKeys = true
     }
     private val ja2JsonFilename = ".ja2/ja2.json"
     private lateinit var configurationModel: ConfigurationModel
@@ -58,6 +60,7 @@ class LauncherActivity : AppCompatActivity() {
 
         if (!configurationModel.launcherConfigurationLoaded) {
             loadJA2Json()
+            configurationModel.restoreGameUiLanguage(this)
             configurationModel.launcherConfigurationLoaded = true
         }
         if (configurationModel.importBusy.value != true) {
@@ -243,6 +246,8 @@ class LauncherActivity : AppCompatActivity() {
             val text = File(ja2JsonPath).readText()
             val json: Ja2Json = jsonFormat.decodeFromString(text)
 
+            configurationModel.gameUiLanguage.value = json.gameUiLanguage ?: GameUiLanguage.DEFAULT
+
             val preferences = getSharedPreferences("original-game", MODE_PRIVATE)
             if (json.saveGameDir != null) {
                 // Leave existing external saves alone. They can be brought in one at a time.
@@ -290,12 +295,22 @@ class LauncherActivity : AppCompatActivity() {
             null, // Use the native engine's private SavedGames directory.
             configurationModel.resolution.value,
             configurationModel.scalingQuality.value,
-            configurationModel.debug.value
+            configurationModel.debug.value,
+            configurationModel.gameUiLanguage.value ?: GameUiLanguage.DEFAULT
         )
         val parentDir = File(ja2JsonPath).parentFile
         if (parentDir?.exists() != true) {
             parentDir?.mkdirs()
         }
-        File(ja2JsonPath).writeText(jsonFormat.encodeToString(json))
+        val file = File(ja2JsonPath)
+        val previous = if (file.exists()) {
+            try {
+                jsonFormat.parseToJsonElement(file.readText()) as? JsonObject ?: JsonObject(emptyMap())
+            } catch (e: SerializationException) {
+                Log.w(activityLogTag, "Could not preserve malformed ja2.json: ${e.message}")
+                JsonObject(emptyMap())
+            }
+        } else JsonObject(emptyMap())
+        file.writeText(jsonFormat.encodeToString(json.mergeInto(previous, jsonFormat)))
     }
 }
