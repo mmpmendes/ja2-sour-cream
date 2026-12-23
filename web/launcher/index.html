@@ -9,45 +9,129 @@
 </head>
 <body>
   <main>
-    <h1>Sour Cream</h1>
-    <p id="deployment-mode">Local browser preview. Saves are stored on this browser and site, not uploaded.</p>
-    <p id="data-explanation">Only files inside the selected game’s <code>Data</code> folder are read. They are never uploaded.</p>
-    <section aria-label="Game controls">
-      <label for="game-directory">Choose game data</label>
-      <input id="game-directory" type="file" webkitdirectory disabled>
-      <label for="autosave-minutes">Autosave on the strategic map</label>
-      <select id="autosave-minutes">
-        <option value="0">Off</option>
-        <option value="1">Every minute</option>
-        <option value="5" selected>Every 5 minutes</option>
-        <option value="10">Every 10 minutes</option>
-      </select>
-      <button id="server-data" type="button" disabled hidden>Use server game data</button>
-      <button id="play" type="button" disabled>Play</button>
-      <button id="reload" type="button" hidden>Start over</button>
-    </section>
-    <section id="server-cache-controls" aria-label="Game data cache" hidden>
-      <label><input id="server-cache" type="checkbox" checked> Keep game data on this browser</label>
-      <button id="server-cache-clear" type="button" disabled>Clear game cache (keep saves)</button>
-      <p id="server-cache-status" role="status">Use only on a trusted device. Uncheck to load without using or writing the cache.</p>
-    </section>
-    <section id="server-progress" aria-label="Game download progress" hidden>
-      <p id="server-stage" role="status"></p>
-      <progress id="server-bar" aria-label="Game data loaded" max="1" value="0"></progress>
-      <p id="server-detail"></p>
-      <button id="server-cancel" type="button" hidden>Cancel download</button>
-      <button id="server-retry" type="button" hidden>Try again</button>
-    </section>
-    <p><label>Optional local WebM cutscenes <input id="movie-files" type="file" accept=".webm,video/webm" multiple></label></p>
-    <dialog id="movie-dialog" aria-label="Game cutscene"><video id="movie-player" controls playsinline></video>
+    <header class="masthead">
+      <div class="identity">
+        <span class="eyebrow">JAGGED ALLIANCE 2 / WEB OPERATIONS</span>
+        <h1>SOUR<span class="brand-accent"> CREAM</span></h1>
+        <p>ARULCO FIELD COMMAND</p>
+      </div>
+      <div class="edition"><span class="signal" aria-hidden="true"></span><span id="deployment-mode">Local browser preview. Saves are stored on this browser and site, not uploaded.</span></div>
+    </header>
+    <div class="console-layout">
+      <div class="command-column">
+        <section class="panel command" aria-labelledby="mission-title">
+          <div class="panel-heading"><span>01 / OPERATIONS</span><span>HQ</span></div>
+          <div class="map" aria-hidden="true">
+            <svg viewBox="0 0 620 280" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <pattern id="grid" width="31" height="28" patternUnits="userSpaceOnUse"><path d="M31 0H0V28" fill="none" stroke="#718265" stroke-opacity=".35"/></pattern>
+                <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 6L6 0" stroke="#89a17a" stroke-opacity=".12"/></pattern>
+              </defs>
+              <path d="M0 0H620V280H0Z" fill="#222c22"/>
+              <path d="M-30 30Q44 8 103 45T186 58Q241 31 283 50T371 63Q420 30 462 64T545 82L650 54V280H-30Z" fill="#384332"/>
+              <path d="M-30 110Q100 87 160 128T277 115Q346 91 417 135T525 139L650 109V280H-30Z" fill="#4a5238"/>
+              <path d="M-30 189Q53 154 126 186T252 173Q353 147 420 184T650 170V280H-30Z" fill="#303c2b"/>
+              <path d="M-20 240Q110 194 189 225T340 216Q422 190 489 226T650 205V280H-20Z" fill="#232e25"/>
+              <path d="M0 0H620V280H0Z" fill="url(#hatch)"/>
+              <g fill="none" stroke="#b19c71" stroke-opacity=".28" stroke-width="1.25">
+                <path d="M-20 60Q74 37 118 70T225 77Q297 42 356 88T480 92T650 79"/>
+                <path d="M-20 100Q74 69 118 101T225 108Q297 74 356 119T480 123T650 110"/>
+                <path d="M-20 148Q74 120 118 145T225 160Q297 122 356 166T480 171T650 155"/>
+                <path d="M-20 200Q74 172 118 197T225 208Q297 171 356 214T480 220T650 205"/>
+                <path d="M-20 245Q74 217 118 242T225 252Q297 216 356 259T480 265T650 250"/>
+              </g>
+              <path d="M0 0H620V280H0Z" fill="url(#grid)"/>
+              <circle cx="310" cy="140" r="52" stroke="#c6a05c" fill="none" stroke-dasharray="4 5" opacity=".8"/>
+              <path d="M310 68V112M310 168V212M238 140H282M338 140H382" stroke="#c6a05c" stroke-width="1.5"/>
+              <circle cx="310" cy="140" r="5" fill="#c6a05c"/>
+              <text x="22" y="24" fill="#aeb99b" font-size="12" font-family="monospace">ARULCO / SECTOR GRID</text>
+              <text x="598" y="259" text-anchor="end" fill="#aeb99b" font-size="11" font-family="monospace">FIELD OPERATIONS</text>
+            </svg>
+          </div>
+          <div class="command-content">
+            <h2 id="mission-title">Deploy to Arulco</h2>
+            <p id="data-explanation">Only files inside the selected game’s <code>Data</code> folder are read. They are never uploaded.</p>
+            <div class="launch-actions">
+              <button id="server-data" class="primary" type="button" disabled hidden>Use server game data</button>
+              <button id="play" class="primary" type="button" disabled>Play</button>
+            </div>
+            <div class="field local-data"><label for="game-directory">Choose game data</label>
+              <input id="game-directory" type="file" webkitdirectory disabled></div>
+          </div>
+        </section>
+        <section id="server-progress" class="panel progress-panel" aria-label="Game download progress" hidden>
+          <div class="panel-heading"><span>TRANSFER / MISSION DATA</span><span>LINK</span></div>
+          <div class="panel-body">
+            <p id="server-stage" role="status"></p>
+            <progress id="server-bar" aria-label="Game data loaded" max="1" value="0"></progress>
+            <p id="server-detail"></p>
+            <div class="button-row"><button id="server-cancel" type="button" hidden>Cancel download</button>
+              <button id="server-retry" type="button" hidden>Try again</button></div>
+          </div>
+        </section>
+      </div>
+      <aside class="support-column" aria-label="Operations support">
+        <section class="panel field-log" id="field-log" aria-label="Status" tabindex="-1">
+          <div class="panel-heading"><span>02 / FIELD LOG</span><span>COMMS</span></div>
+          <div class="panel-body">
+            <p id="status" role="status">Loading engine…</p>
+            <p id="save-status" role="status"></p>
+            <section id="server-sync" aria-label="Server save synchronization" hidden>
+              <p id="server-sync-status" role="status"></p>
+              <button id="server-sync-retry" type="button" hidden>Retry save synchronization</button>
+            </section>
+            <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
+          </div>
+        </section>
+        <section class="panel" aria-label="Portable save backups">
+          <div class="panel-heading"><span>03 / CAMPAIGN DOSSIERS</span><span>ARCHIVE</span></div>
+          <div class="panel-body">
+            <p id="save-summary" class="summary">Checking local campaign files…</p>
+            <ul id="recent-saves" aria-label="Recent campaign files" hidden></ul>
+            <label for="save-export-name">Save to continue on Android or desktop</label>
+            <select id="save-export-name" disabled></select>
+            <div class="button-row">
+              <button id="save-export" type="button" disabled>Export selected save (.sav)</button>
+              <button id="backup-export" type="button" disabled>Export saves (.scsaves)</button>
+            </div>
+            <div class="field"><label for="backup-import">Import a save (.sav) or backup (.scsaves) before Play</label>
+              <input id="backup-import" type="file" accept=".sav,.scsaves" disabled></div>
+            <p id="backup-status" role="status"></p>
+          </div>
+        </section>
+        <section class="panel" aria-label="Settings">
+          <div class="panel-heading"><span>04 / EQUIPMENT</span><span>SETUP</span></div>
+          <div class="panel-body">
+            <div class="field"><label for="autosave-minutes">Autosave on the strategic map</label>
+            <select id="autosave-minutes">
+              <option value="0">Off</option>
+              <option value="1">Every minute</option>
+              <option value="5" selected>Every 5 minutes</option>
+              <option value="10">Every 10 minutes</option>
+            </select></div>
+            <section id="server-cache-controls" aria-label="Game data cache" hidden>
+              <label class="check"><input id="server-cache" type="checkbox" checked> Keep game data on this browser</label>
+              <button id="server-cache-clear" type="button" disabled>Clear game cache (keep saves)</button>
+              <p id="server-cache-status" role="status">Use only on a trusted device. Uncheck to load without using or writing the cache.</p>
+            </section>
+            <div class="field"><label for="movie-files">Optional local WebM cutscenes</label><input id="movie-files" type="file" accept=".webm,video/webm" multiple></div>
+            <button id="android-devices-open" type="button" hidden>Manage Android devices</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+    <section class="game-stage" id="game-stage" aria-label="Game screen and controls">
+      <div class="game-toolbar">
+        <span class="game-label" aria-hidden="true">ARULCO / FIELD VIEW</span>
+        <button id="game-save-indicator" type="button" hidden>Save status</button>
+        <button id="fullscreen-game" type="button" hidden>Fullscreen</button>
+        <button id="reload" type="button" hidden>Return to command</button>
+      </div>
+      <canvas id="canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
+      <dialog id="movie-dialog" aria-label="Game cutscene"><video id="movie-player" controls playsinline></video>
       <p id="movie-state" role="status"></p><button id="movie-skip" type="button">Skip cutscene</button></dialog>
-    <p id="status" role="status">Loading engine…</p>
-    <p id="save-status" role="status"></p>
-    <section id="server-sync" aria-label="Server save synchronization" hidden>
-      <p id="server-sync-status" role="status"></p>
-      <button id="server-sync-retry" type="button" hidden>Retry save synchronization</button>
+
     </section>
-    <button id="android-devices-open" type="button" hidden>Manage Android devices</button>
     <dialog id="android-devices" aria-labelledby="android-devices-title">
       <h2 id="android-devices-title">Android devices</h2>
       <p>In the Android app, enter your private HTTPS server origin and a device token.
@@ -70,17 +154,8 @@
       <button id="android-devices-refresh" type="button">Refresh list</button>
       <button id="android-devices-close" type="button">Close</button>
     </dialog>
-    <button id="save-retry" type="button" hidden>Retry saving to this browser</button>
-    <section aria-label="Portable save backups">
-      <button id="backup-export" type="button" disabled>Export saves (.scsaves)</button>
-      <label for="save-export-name">Save to continue on Android or desktop</label>
-      <select id="save-export-name" disabled></select>
-      <button id="save-export" type="button" disabled>Export selected save (.sav)</button>
-      <label for="backup-import">Import a save (.sav) or backup (.scsaves) before Play</label>
-      <input id="backup-import" type="file" accept=".sav,.scsaves" disabled>
-    </section>
-    <p id="backup-status" role="status"></p>
-    <canvas id="canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
+
+    <footer>FIELD COMMAND<span>SOUR CREAM / PRIVATE &amp; LOCAL WEB</span></footer>
   </main>
 </body>
 </html>

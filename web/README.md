@@ -127,3 +127,22 @@ NODE_PATH=/path/to/node_modules node web/tests/touch-landscape-layout.cjs http:/
 ```
 
 The layout test requires a loopback preview built from this revision; set `CHROMIUM_EXECUTABLE` if using a system Chrome. This work does not change the distribution decision or publish anything.
+
+## Arulco Field Command web interface
+
+The launcher uses original CSS and an inline illustrative sector grid, not
+extracted game art. Local and private-server mode still use the same
+engine, import, persistence, synchronization and device-token modules.
+The field log shows actual save state, and the campaign dossier shows the
+three most recently modified browser save files; selecting a campaign remains
+in the original game menu. The fullscreen stage preserves the 4:3 canvas and
+provides access to the field log and the established reload warning.
+
+The layout smoke test uses synthetic canvas geometry and checks desktop,
+portrait and short landscape layouts without proprietary game files:
+
+```bash
+node web/tests/command-center-layout.cjs http://127.0.0.1:8765/
+```
+
+Actual deployment and private server configuration are unchanged.
