@@ -7,7 +7,7 @@ use log::warn;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-use crate::config::{EngineOptions, Resolution, ScalingQuality, VanillaVersion};
+use crate::config::{EngineOptions, Resolution, ScalingQuality, UiLanguage, VanillaVersion};
 use crate::fs::resolve_existing_components;
 use crate::json;
 
@@ -40,6 +40,7 @@ pub struct Ja2JsonContent {
     res: Option<Resolution>,
     brightness: Option<f32>,
     resversion: Option<VanillaVersion>,
+    ui_language: Option<UiLanguage>,
     fullscreen: Option<bool>,
     scaling: Option<ScalingQuality>,
     debug: Option<bool>,
@@ -102,6 +103,7 @@ impl Ja2Json {
         copy_to!(content.res, engine_options.resolution);
         copy_to!(content.brightness, engine_options.brightness);
         copy_to!(content.resversion, engine_options.resource_version);
+        copy_to!(content.ui_language, engine_options.ui_language);
         copy_to!(content.fullscreen, engine_options.start_in_fullscreen);
         copy_to!(content.scaling, engine_options.scaling_quality);
         copy_to!(content.debug, engine_options.start_in_debug_mode);
@@ -126,6 +128,7 @@ impl Ja2Json {
             res: None,
             brightness: None,
             resversion: None,
+            ui_language: None,
             fullscreen: None,
             scaling: None,
             debug: None,
@@ -138,6 +141,7 @@ impl Ja2Json {
         copy_to!(engine_options.resolution, content.res);
         copy_to!(engine_options.brightness, content.brightness);
         copy_to!(engine_options.resource_version, content.resversion);
+        copy_to!(engine_options.ui_language, content.ui_language);
         copy_to!(engine_options.start_in_fullscreen, content.fullscreen);
         copy_to!(engine_options.scaling_quality, content.scaling);
         copy_to!(engine_options.start_in_debug_mode, content.debug);

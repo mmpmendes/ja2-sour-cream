@@ -2814,7 +2814,11 @@ static void SetSkiFaceRegionHelpText(const INVENTORY_IN_SLOT* pInv, MOUSE_REGION
 	{
 		zTempText = BuildItemHelpTextString(pInv, ubScreenArea);
 		// add who owns it
-		zHelpText = ST::format("{}{} {}", gMercProfiles[ pInv->ubIdOfMercWhoOwnsTheItem ].zNickname, pMessageStrings[ MSG_DASH_S ], zTempText);
+		auto const& nickname = gMercProfiles[pInv->ubIdOfMercWhoOwnsTheItem].zNickname;
+        if (GCM->getUiLanguage() == UiLanguage::PortuguesePortugal)
+            zHelpText = ST::format("{}: {}", nickname, zTempText);
+        else
+            zHelpText = ST::format("{}{} {}", nickname, pMessageStrings[MSG_DASH_S], zTempText);
 	}
 	else
 	{

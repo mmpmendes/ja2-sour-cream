@@ -194,6 +194,7 @@ public:
 	virtual const LoadingScreen* getLoadingScreen(uint8_t index) const override;
 
 	virtual const std::map<UINT32, UINT16>* getTranslationTable() const override;
+	UiLanguage getUiLanguage() const override { return m_uiLanguage; }
 
 	JsonValue readJsonDataFile(const ST::string& fileName) const;
 
@@ -216,6 +217,7 @@ protected:
 	std::unique_ptr<DirFs> m_saveGameFiles;
 
 	GameVersion m_gameVersion;
+	UiLanguage m_uiLanguage;
 
 	std::vector<ST::string> m_newStrings;
 	std::vector<ST::string> m_landTypeStrings;
