@@ -2,7 +2,10 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const deviceIdPattern = /^[0-9a-f][0-9a-f-]{0,127}$/;
 
 async function deviceRequest(path = '', init = {}) {
-    const response = await fetch('/api/devices' + path, {...init, credentials:'same-origin',
+    const headers = new Headers(init.headers || {});
+    const account = document.querySelector('meta[name="sourcream-account"]')?.content;
+    if (account) headers.set('X-SourCream-Account',account);
+    const response = await fetch('/api/devices' + path, {...init, headers, credentials:'same-origin',
         mode:'same-origin', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(8000)});
     if (response.status === 401 || response.status === 403)
         throw new Error('Sign in as the server owner to manage Android devices.');

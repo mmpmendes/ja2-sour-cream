@@ -34,6 +34,7 @@ jobs:
         run: |
           dotnet build web/selfhost/SourCream.SelfHost.csproj -c Release
           bash web/selfhost/smoke.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll"
+          python3 web/selfhost/accounts-smoke.py "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll"
       - name: Check packaging
         run: |
           docker compose --env-file deploy/selfhost/.env.example -f deploy/selfhost/compose.yaml config --quiet

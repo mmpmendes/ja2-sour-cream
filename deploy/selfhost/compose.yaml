@@ -15,6 +15,7 @@ services:
       SOURCREAM_PASSWORD_FILE: /run/secrets/sourcream-password
       SOURCREAM_STATE_PATH: /state
       SOURCREAM_PUBLIC_ORIGIN: "${SOURCREAM_PUBLIC_ORIGIN:-}"
+      SOURCREAM_LEGACY_BASIC: "${SOURCREAM_LEGACY_BASIC:-0}"
     volumes:
       - type: bind
         source: "${SOURCREAM_SITE_DIR:?Path to staged Web build}"

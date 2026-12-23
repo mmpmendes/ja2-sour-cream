@@ -10,6 +10,21 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | \
 COPY web/build-selfhost-web.sh /tooling/build-selfhost-web.sh
 RUN bash /tooling/build-selfhost-web.sh --prepare /work
 
+# No launcher sources are copied into the expensive WASM build stage.
+# The same explicit file allowlist is used for both independent stages.
+FROM engine-tools AS launcher
+WORKDIR /src
+COPY web/stage-preview.py web/
+COPY web/launcher/ web/launcher/
+RUN python3 web/stage-preview.py --kind launcher /unused /site
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
+WORKDIR /src
+COPY web/selfhost/SourCream.SelfHost.csproj ./
+RUN dotnet restore SourCream.SelfHost.csproj
+COPY web/selfhost/*.cs ./
+RUN dotnet publish SourCream.SelfHost.csproj -c Release --no-restore -o /published
+
 FROM engine-tools AS engine
 WORKDIR /src
 COPY CMakeLists.txt version min-rust-version contributors.txt ./
@@ -20,21 +35,16 @@ COPY rust/ rust/
 COPY src/ src/
 COPY web/build-selfhost-web.sh web/stage-preview.py web/
 COPY web/probe/ web/probe/
-COPY web/launcher/ web/launcher/
 ARG SC_WEB_JOBS=1
 ENV SC_WEB_JOBS=$SC_WEB_JOBS CMAKE_BUILD_PARALLEL_LEVEL=$SC_WEB_JOBS CARGO_BUILD_JOBS=$SC_WEB_JOBS
-RUN bash web/build-selfhost-web.sh --source-tree /work /site \
+RUN SC_WEB_STAGE=engine bash web/build-selfhost-web.sh --source-tree /work /site \
     && test -s /site/ja2.wasm && rm -rf /work/ja2-web /work/sdl-probe
-
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
-WORKDIR /src
-COPY web/selfhost/SourCream.SelfHost.csproj web/selfhost/*.cs ./
-RUN dotnet publish SourCream.SelfHost.csproj -c Release -o /published
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
-COPY --from=api /published/ ./
 COPY --from=engine /site/ /site/
+COPY --from=api /published/ ./
+COPY --from=launcher /site/ /site/
 ENV ASPNETCORE_URLS=http://+:8080 \
     SOURCREAM_WEB_ROOT=/site \
     SOURCREAM_GAME_PATH=/game/Data \

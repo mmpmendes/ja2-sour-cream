@@ -99,6 +99,19 @@
             <p id="backup-status" role="status"></p>
           </div>
         </section>
+        <section class="panel" id="account-panel" aria-label="Account" hidden>
+          <div class="panel-heading"><span>PERSONNEL / IDENTITY</span><span>HQ</span></div>
+          <div class="panel-body">
+            <p id="account-name" class="summary"></p>
+            <div class="button-row">
+              <button id="manage-accounts" type="button" hidden>Manage users</button>
+              <button id="reauth-open" type="button">Sign in again</button>
+              <button id="account-logout" type="button">Sign out</button>
+              <button id="account-revoke" type="button">Sign out all sessions</button>
+            </div>
+            <p id="account-status" role="status"></p>
+          </div>
+        </section>
         <section class="panel" aria-label="Settings">
           <div class="panel-heading"><span>04 / EQUIPMENT</span><span>SETUP</span></div>
           <div class="panel-body">
@@ -155,6 +168,30 @@
       <button id="android-devices-close" type="button">Close</button>
     </dialog>
 
+    <dialog id="reauth-dialog" aria-labelledby="reauth-title">
+      <form class="panel-body" id="reauth-form">
+        <h2 id="reauth-title">Confirm field identity</h2>
+        <p>Your local campaign is still open. Sign in as the same user to resume server synchronization.</p>
+        <label for="reauth-user">Username</label><input id="reauth-user" autocomplete="username" required maxlength="64">
+        <label for="reauth-password">Password</label><input id="reauth-password" type="password" autocomplete="current-password" maxlength="1024" required>
+        <label class="check"><input id="reauth-remember" type="checkbox"> Keep me signed in for 30 days</label>
+        <p id="reauth-status" role="status"></p>
+        <div class="button-row"><button type="submit" class="primary">Resume connection</button>
+          <button type="button" id="reauth-close">Keep playing locally</button></div>
+      </form>
+    </dialog>
+    <dialog id="accounts-dialog" aria-labelledby="accounts-title">
+      <div class="panel-body"><h2 id="accounts-title">Personnel records</h2>
+        <form id="account-create" class="panel-body">
+          <label for="new-username">New username</label><input id="new-username" required maxlength="64" autocomplete="off">
+          <label for="new-password">Initial password (at least 12 characters)</label><input id="new-password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password">
+          <button type="submit">Create user</button>
+        </form>
+        <p id="accounts-status" role="status"></p>
+        <ul id="account-list"></ul>
+        <button id="accounts-close" type="button">Close</button>
+      </div>
+    </dialog>
     <footer>FIELD COMMAND<span>SOUR CREAM / PRIVATE &amp; LOCAL WEB</span></footer>
   </main>
 </body>

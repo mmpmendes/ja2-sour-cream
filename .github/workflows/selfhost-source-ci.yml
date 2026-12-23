@@ -50,7 +50,9 @@ jobs:
           SC_WEB_JOBS: 3
         run: |
           bash web/tests/selfhost-compose-config.sh
+          python3 web/tests/stage-preview-smoke.py
           docker compose --env-file deploy/selfhost/.env.source.example build
+          bash web/tests/selfhost-build-cache.sh
       - name: Verify the embedded Web engine, auth and save volume
         env:
           SC_SELFHOST_SOURCE_COMPOSE: 1
