@@ -143,6 +143,11 @@ portrait and short landscape layouts without proprietary game files:
 
 ```bash
 node web/tests/command-center-layout.cjs http://127.0.0.1:8765/
+node web/tests/command-center-layout.cjs http://127.0.0.1:8765/ firefox
+node web/tests/command-center-layout.cjs http://127.0.0.1:8765/ webkit
 ```
+
+The Web CI checks all three browser engines on Linux; WebKit is an engine
+compatibility test, not a physical iOS/Safari-device test.
 
 Actual deployment and private server configuration are unchanged.
