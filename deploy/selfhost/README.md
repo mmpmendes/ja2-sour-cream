@@ -23,9 +23,9 @@ The following prebuilt package path remains supported.
 ## Prepare
 
 1. Build/stage the matching Web engine using the repository's WebAssembly build
-   workflow. The staged directory must include the ten engine/launcher files
+   workflow. The staged directory must include the eleven engine/launcher files
    (index.html, style.css, launcher.mjs, import.mjs, backup.mjs, sync.mjs,
-   devices.mjs, ja2.js, ja2.wasm, ja2.data).
+   devices.mjs, i18n.mjs, ja2.js, ja2.wasm, ja2.data).
    The compiled motor is mounted read-only in this phase rather than rebuilt by
    the backend Dockerfile. Do not copy the original game or videos into it.
 2. Keep the original `Data` directory separate, using your own acquired game.

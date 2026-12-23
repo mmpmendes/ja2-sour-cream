@@ -1,0 +1,61 @@
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+const fs = require('node:fs/promises');
+
+(async()=>{
+    const base=new URL(process.argv[2]);
+    assert.equal(base.hostname,'127.0.0.1');
+    const username=process.env.SOURCREAM_TEST_USERNAME;
+    const secret=(await fs.readFile(process.env.SOURCREAM_TEST_PASSWORD_FILE,'utf8')).trim();
+    const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
+    try{
+        const page=await browser.newPage({locale:'pt-PT',viewport:{width:1440,height:900}});
+        const errors=[], external=[];
+        page.on('pageerror',e=>errors.push(e.message));
+        await page.route(/^https?:/,r=>{
+            if(new URL(r.request().url()).origin===base.origin)return r.continue();
+            external.push(r.request().url());return r.abort();
+        });
+        await page.goto(base.href);
+        await page.waitForFunction(()=>document.documentElement.lang==='pt-PT');
+        assert.equal(await page.locator('#login h2').textContent(),'Identifica-te');
+        await page.locator('#username').fill(username);
+        await page.locator('#password').fill('incorrect-pass-123');
+        await page.locator('#login button').click();
+        await page.waitForFunction(()=>document.querySelector('#result').textContent.includes('Falha ao iniciar sessão'));
+        await page.locator('#password').fill(secret);
+        await page.locator('#login button').click();
+        await page.waitForFunction(()=>document.querySelector('#save-status')?.textContent==='Armazenamento de gravações do navegador pronto.');
+        assert.equal(await page.locator('#play').textContent(),'Jogar');
+        assert.equal(await page.locator('#manage-accounts').textContent(),'Gerir utilizadores');
+        await page.locator('#manage-accounts').click();
+        assert.equal(await page.locator('#accounts-title').textContent(),'Registo de pessoal');
+        await page.locator('#new-username').fill('pt-fixture');
+        await page.locator('#new-password').fill('fixture-password-12345');
+        await page.locator('#account-create button').click();
+        await page.waitForFunction(()=>document.querySelector('#accounts-status').textContent==='Utilizador criado.');
+        await page.locator('#accounts-close').click();
+        await page.locator('#backup-import').setInputFiles({name:'PT_Test.sav',mimeType:'application/octet-stream',buffer:Buffer.alloc(512,7)});
+        await page.waitForFunction(()=>document.querySelector('#recent-saves').textContent.includes('PT_Test.sav'));
+        assert.match(await page.locator('#save-summary').textContent(),/1 gravação de campanha disponível/);
+        await page.waitForFunction(()=>document.querySelector('#server-sync-status').textContent==='Gravações sincronizadas com o servidor.');
+        await page.locator('#server-data').click();
+        await page.waitForFunction(()=>document.querySelector('#server-stage').textContent==='Pronto para jogar');
+        assert.match(await page.locator('#server-detail').textContent(),/ficheiros.*em cache.*transferidos/);
+        await page.setViewportSize({width:390,height:844});
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+        if(process.env.JA2_UI_CAPTURE_DIR) await page.screenshot({path:process.env.JA2_UI_CAPTURE_DIR+'/pt-mobile.png',fullPage:true});
+        await page.setViewportSize({width:1440,height:900});
+        if(process.env.JA2_UI_CAPTURE_DIR) await page.screenshot({path:process.env.JA2_UI_CAPTURE_DIR+'/pt-desktop.png',fullPage:true});
+        await page.locator('#language-select').selectOption('en');
+        await page.waitForFunction(()=>document.querySelector('#save-status')?.textContent==='Browser save storage is ready.');
+        assert.equal(await page.locator('#play').textContent(),'Play');
+        assert.match(await page.locator('#recent-saves').textContent(),/PT_Test.sav/);
+        await page.locator('#language-select').selectOption('pt-PT');
+        await page.waitForFunction(()=>document.querySelector('#save-status')?.textContent==='Armazenamento de gravações do navegador pronto.');
+        assert.match(await page.locator('#recent-saves').textContent(),/PT_Test.sav/);
+        assert.deepEqual(errors,[]);
+        assert.deepEqual(external,[]);
+        console.log('PT_PT_LAUNCHER_OK: login, admin, saves, progress, layout, persistent locale and English fallback');
+    }finally{await browser.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

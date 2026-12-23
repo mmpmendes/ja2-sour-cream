@@ -7,7 +7,7 @@ pid=
 trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
 mkdir "$tmp/data" "$tmp/site"
 printf '<!doctype html><head></head><body>test</body>\n' > "$tmp/site/index.html"
-touch "$tmp/site/"{style.css,launcher.mjs,backup.mjs,import.mjs,ja2.js,ja2.wasm,ja2.data,sync.mjs,devices.mjs}
+touch "$tmp/site/"{style.css,launcher.mjs,backup.mjs,import.mjs,ja2.js,ja2.wasm,ja2.data,sync.mjs,devices.mjs,i18n.mjs}
 printf 'Synthetic archive example\n' > "$tmp/data/Binarydata.slf"
 printf 'only-for-test-123\n' > "$tmp/password"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')

@@ -8,7 +8,7 @@ import tempfile
 
 root=Path(__file__).resolve().parents[2]
 engine_files={"ja2.js","ja2.wasm","ja2.data"}
-launcher_files={"index.html","style.css","import.mjs","backup.mjs","sync.mjs","devices.mjs","launcher.mjs"}
+launcher_files={"index.html","style.css","import.mjs","backup.mjs","sync.mjs","devices.mjs","launcher.mjs","i18n.mjs"}
 with tempfile.TemporaryDirectory() as tmp:
     t=Path(tmp)
     (t/"web").mkdir(); (t/"engine").mkdir()

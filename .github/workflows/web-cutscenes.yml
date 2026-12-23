@@ -71,7 +71,7 @@ jobs:
       - name: Test converter and launcher with synthetic inputs
         run: |
           python3 web/tests/test-local-cutscenes.py
-          node --test web/tests/backup.test.mjs web/tests/sync.test.mjs web/tests/import.test.mjs
+          node --test web/tests/backup.test.mjs web/tests/sync.test.mjs web/tests/import.test.mjs web/tests/i18n.test.mjs
           python3 web/tests/check-autosave-timer.py
           npm install --prefix "$RUNNER_TEMP/web-test" --save-exact playwright@1.58.2 pngjs@7.0.0
           "$RUNNER_TEMP/web-test/node_modules/.bin/playwright" install --with-deps chromium --only-shell
@@ -89,9 +89,11 @@ jobs:
           node web/tests/command-center-layout.cjs "$url"
           node web/tests/command-center-layout.cjs "$url" firefox
           node web/tests/command-center-layout.cjs "$url" webkit
+          for kind in chromium firefox webkit; do node web/tests/command-center-layout.cjs "$url" "$kind" pt-PT; done
           node web/tests/selfhost-progress-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-cache-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-devices-smoke.cjs
           node web/tests/cutscenes-smoke.cjs "$url" "$RUNNER_TEMP/splashscreen.webm"
           dotnet build web/selfhost/SourCream.SelfHost.csproj -c Release
           bash web/tests/selfhost-accounts-browser.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview"
+          bash web/tests/selfhost-accounts-browser.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview" pt-pt-launcher-smoke.cjs

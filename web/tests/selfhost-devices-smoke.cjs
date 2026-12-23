@@ -33,7 +33,7 @@ const server = createServer(async (req,res)=>{
             return res.end(req.url==='/'?html.replace('<head>',
                 '<head><meta name="sourcream-selfhost" content="enabled">'):html);
         }
-        if (/^\/(?:launcher|devices|backup|import|sync)\.mjs$/.test(req.url)) {
+        if (/^\/(?:launcher|devices|backup|import|sync|i18n)\.mjs$/.test(req.url)) {
             res.setHeader('content-type','text/javascript');
             return res.end(await readFile(path.join(launcher,req.url.slice(1))));
         }

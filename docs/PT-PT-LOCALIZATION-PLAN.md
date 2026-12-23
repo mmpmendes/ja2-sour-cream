@@ -94,3 +94,18 @@ alterar os ficheiros originais no servidor.
 - Testes linguísticos e funcionais por fase; PRs pequenos, só código,
   traduções próprias, testes e documentação; não incluir imagens de jogo,
   dados, ficheiros de voz originais nem binários.
+
+## Estado da fase 1
+
+O catálogo Web PT-PT inclui também o formulário de autenticação, os erros
+de importação e sincronização, a administração de utilizadores, a gestão
+Android e os rótulos visuais dos seletores de ficheiros. As janelas nativas
+de seleção do sistema operativo, os erros técnicos desconhecidos e o
+conteúdo dentro do motor continuam no idioma original até às fases
+correspondentes.
+
+Teste de aceitação local: browser com idioma PT-PT escolhe o idioma por
+defeito, autentica, cria conta, importa uma gravação, sincroniza, carrega
+dados, apresenta o progresso localizado e muda EN/PT-PT conservando a
+mesma gravação. Os testes de layout EN e PT-PT nos três motores ficam
+preparados no CI Linux.
