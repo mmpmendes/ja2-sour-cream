@@ -10,7 +10,9 @@ restore="${project}restore"
 volume="${project}_sourcream-state"
 restored="${restore}_sourcream-state"
 envfile="$tmp/test.env"
-compose() { docker compose -f "$repo/deploy/selfhost/compose.yaml" --env-file "$envfile" -p "$1" "${@:2}"; }
+compose_file="$repo/deploy/selfhost/compose.yaml"
+source_mode="${SC_SELFHOST_SOURCE_COMPOSE:-0}"
+compose() { docker compose -f "$compose_file" --env-file "$envfile" -p "$1" "${@:2}"; }
 cleanup() {
   set +e
   if [[ -f $envfile ]]; then
@@ -43,8 +45,10 @@ wait_health() {
   return 1
 }
 verify_api() {
-  MODE="$1" python3 - <<'PY'
-import os, urllib.request, json, hashlib, base64
+  local embedded=0
+  if [[ "$compose_file" == "$repo/compose.yaml" ]]; then embedded=1; fi
+  MODE="$1" QA_EMBEDDED_SITE="$embedded" python3 - <<'PY'
+import os, urllib.request, urllib.error, json, hashlib, base64
 from pathlib import Path
 base=os.environ['QA_URL']
 auth='Basic '+base64.b64encode(('volumeqa:'+Path(os.environ['QA_PASSWORD_FILE']).read_text().strip()).encode()).decode()
@@ -60,6 +64,17 @@ def write(data,condition,status):
     return json.loads(req('/api/saves?name=VolumeQA.sav',data,{
         'Content-Type':'application/octet-stream','Origin':base,'X-SourCream-Sync':'1',
         'X-SourCream-Save-Sha256':sha(data),**condition},status))['save']
+if os.environ['MODE']=='write' or os.environ['QA_EMBEDDED_SITE']=='1':
+    try:
+        urllib.request.urlopen(base+'/ja2.wasm',timeout=10)
+        raise AssertionError('unauthenticated engine')
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    if os.environ['QA_EMBEDDED_SITE'] == '1':
+        assert req('/ja2.wasm').startswith(b'\x00asm\x01\x00\x00\x00')
+        for path in ('/ja2.js','/ja2.data','/style.css','/launcher.mjs','/sync.mjs'):
+            assert req(path), path
+        assert b'sourcream-selfhost' in req('/')
 if os.environ['MODE']=='write':
     assert json.loads(req('/api/saves'))['saves']==[]
     assert write(b1,{'If-None-Match':'*'},201)['revision']==1
@@ -75,6 +90,15 @@ PY
 compose "$project" up -d --no-build
 wait_health || { compose "$project" logs; exit 1; }
 verify_api write
+if [[ "$source_mode" == 1 ]]; then
+  # Migrate the existing Compose project in place, removing only the staged
+  # site bind; the image's embedded engine and existing save volume take over.
+  compose_file="$repo/compose.yaml"
+  compose "$project" up -d --no-build
+  wait_health
+  verify_api read
+  echo 'SELFHOST_SOURCE_MIGRATION_OK'
+fi
 # Restart/recreate with the same volume; must retain both revisions.
 compose "$project" down
 compose "$project" up -d --no-build

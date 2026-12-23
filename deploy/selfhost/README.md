@@ -6,6 +6,15 @@ cache and synchronize saves through a private SQLite database. It does NOT
 include the original game files or contact a third-party cloud save service.
 No store credentials are needed.
 
+## Build directly from the repository
+
+The root `compose.yaml` builds the WASM engine and .NET server together.
+Set the paths in `deploy/selfhost/.env.source.example` and copy it to `.env`
+in the repository root (or use `--env-file` with an external file), then run
+`docker compose build && docker compose up -d`. No staged site path is required.
+The project name and named save volume are unchanged. See [INSTALL-PT.md](INSTALL-PT.md).
+The following prebuilt package path remains supported.
+
 ## Prepare
 
 1. Build/stage the matching Web engine using the repository's WebAssembly build

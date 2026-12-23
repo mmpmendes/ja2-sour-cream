@@ -15,6 +15,14 @@ You are invited to join us and [contribute](CONTRIBUTING.md)!
 
 [Discord - #ja2-stracciatella](https://discord.com/invite/GqrVZUM)
 
+## Sour Cream private Web server
+
+On the `web-enhancement` branch, Docker Compose can build the browser engine
+and private save server directly from source. Configure your own original game
+files and owner password using [the installation guide (PT)](deploy/selfhost/INSTALL-PT.md),
+then run `docker compose build && docker compose up -d` from the repository root.
+The original game data and credentials stay outside the build.
+
 ## How to start the game
 
 1. Install *Jagged Alliance 2* on your computer. Data files from the original game will be used by JA2 Stracciatella.

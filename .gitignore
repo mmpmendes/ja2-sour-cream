@@ -15,3 +15,7 @@ TAGS
 /compile_commands.json
 /*/CMakeUserPresets.json
 docs-generated/
+
+# Private self-host configuration in the repository root.
+/.env
+/.env.*

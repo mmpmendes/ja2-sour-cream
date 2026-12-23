@@ -5,6 +5,40 @@ cópia do jogo. O motor corre no navegador; o servidor entrega os ficheiros
 originais, mantém as gravações numa base de dados SQLite e permite continuar
 uma campanha noutro navegador ou na aplicação Android compatível.
 
+## Instalação diretamente do Git (recomendada)
+
+Com Docker Compose, o build da raiz compila o motor Web e a API na mesma
+imagem. Não precisas de instalar Rust ou CMake no anfitrião, nem de preparar
+ou copiar o site. A construção não recebe os dados originais do jogo.
+
+1. Clona e seleciona `web-enhancement`. Mantém a pasta Data e o ficheiro de
+   palavra-passe fora do checkout, como nos passos 3 e 4 abaixo. Confirma que
+   a cópia GOG contém todos os arquivos SLF, incluindo `Data.slf`,
+   `BattleSNDS.slf`, `Bigitems.slf` e `Intro.slf`.
+2. Copia `deploy/selfhost/.env.source.example` para `.env` na raiz e adapta
+   os caminhos absolutos. Para uma instalação existente podes reutilizar o
+   `server.env` privado: `ln -s "$HOME/sourcream/private/server.env" .env`
+   (apenas se `.env` ainda não existir). `SOURCREAM_SITE_DIR` já não é necessário.
+3. A partir da raiz do repositório, executa:
+
+```bash
+docker compose build
+docker compose up -d
+docker compose ps
+curl -i http://127.0.0.1:8085/healthz
+```
+
+A primeira compilação demora mais; a imagem de ferramentas fica em cache.
+`SC_WEB_JOBS` permite ajustar o paralelismo (por omissão 1). O nome do projeto
+continua a ser `sourcream`, preservando o volume `sourcream_sourcream-state`
+numa migração da instalação documentada abaixo. Não uses `down -v`.
+Para atualizar, faz backup das gravações, `git pull --ff-only` e repete os
+dois comandos. Para recuar, volta ao commit anterior e volta a compilar, ou
+usa a imagem/pacote anterior sem alterar o volume (confirma compatibilidade
+da base de dados antes de recuar). O proxy HTTPS continua separado.
+
+Os passos seguintes documentam a opção de utilizar o pacote Web pré-compilado.
+
 ## 1. O que precisas
 
 - Um servidor Linux com Docker e o plugin Docker Compose:
