@@ -102,7 +102,11 @@ static void GetRGBDistribution();
 void InitializeVideoManager(const VideoScaleQuality quality, const int32_t targetFPS)
 {
 	ScaleQuality = quality;
+#ifndef __EMSCRIPTEN__
 	g_window_flags |= SDL_WINDOW_RESIZABLE;
+#endif
+	// The Web launcher sizes the canvas with CSS; keep its backing
+	// framebuffer independent of browser orientation and viewport sizing.
 
 	g_game_window = SDL_CreateWindow(APPLICATION_NAME,
 					SCREEN_WIDTH, SCREEN_HEIGHT,
@@ -145,6 +149,7 @@ void InitializeVideoManager(const VideoScaleQuality quality, const int32_t targe
 
 	if (ScaleQuality == VideoScaleQuality::PERFECT)
 	{
+#ifndef __EMSCRIPTEN__
 		if (!IsDesktopLargeEnough())
 		{
 			// Pixel-perfect mode cannot handle scaling down, and will
@@ -153,9 +158,18 @@ void InitializeVideoManager(const VideoScaleQuality quality, const int32_t targe
 			throw std::runtime_error("Game resolution must not be larger than desktop size. "
 				"Please reduce game resolution or choose another scaling mode.");
 		}
+#endif
 		SDL_SetWindowMinimumSize(g_game_window, SCREEN_WIDTH, SCREEN_HEIGHT);
 		SDL_SetTextureScaleMode(ScreenTexture, SDL_SCALEMODE_NEAREST);
+#ifdef __EMSCRIPTEN__
+		// The browser owns the canvas size and can shrink below the logical
+		// 640x480 framebuffer after rotation or fullscreen transitions. Integer
+		// presentation then crops the game instead of scaling it down. Keep
+		// nearest-neighbor pixels, but fit the entire logical frame.
+		SDL_SetRenderLogicalPresentation(GameRenderer, SCREEN_WIDTH, SCREEN_HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+#else
 		SDL_SetRenderLogicalPresentation(GameRenderer, SCREEN_WIDTH, SCREEN_HEIGHT, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+#endif
 	}
 	else if (ScaleQuality == VideoScaleQuality::NEAR_PERFECT)
 	{

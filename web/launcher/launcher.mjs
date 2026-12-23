@@ -30,9 +30,15 @@ fullscreenGame.addEventListener('click', async () => {
         if (document.fullscreenElement === gameStage) await document.exitFullscreen();
         else await gameStage.requestFullscreen();
     } catch { /* Fullscreen can be blocked by browser policies. */ }
-    if (!canvas.hidden) canvas.focus({preventScroll: true});
+    if (!canvas.hidden) {
+        canvas.focus({preventScroll: true});
+        frameActiveGame();
+    }
 });
-document.addEventListener('fullscreenchange', updateFullscreen);
+document.addEventListener('fullscreenchange', () => {
+    updateFullscreen();
+    if (!document.fullscreenElement && document.activeElement === canvas) frameActiveGame();
+});
 
 let ready = false;
 let selected = false;

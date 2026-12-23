@@ -26,5 +26,6 @@ for _ in {1..100}; do if curl -sf "$ASPNETCORE_URLS/healthz" >/dev/null 2>&1; th
 curl -sf "$ASPNETCORE_URLS/healthz" >/dev/null || { cat "$qa/server.log"; exit 1; }
 export SOURCREAM_TEST_USERNAME="$SOURCREAM_USERNAME" SOURCREAM_TEST_PASSWORD_FILE="$qa/password"
 test_name="${3:-selfhost-accounts-browser.cjs}"
-case "$test_name" in selfhost-accounts-browser.cjs|pt-pt-launcher-smoke.cjs) ;; *) echo "Invalid browser test" >&2; exit 2;; esac
+case "$test_name" in selfhost-accounts-browser.cjs|pt-pt-launcher-smoke.cjs) ;;
+    fullscreen-real-smoke.cjs) test "${SOURCREAM_REAL_GAME:-0}" = 1 || { echo "Requires explicit real-data QA opt-in" >&2; exit 2; } ;; *) echo "Invalid browser test" >&2; exit 2;; esac
 node "$repo/web/tests/$test_name" "$ASPNETCORE_URLS/"

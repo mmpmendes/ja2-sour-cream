@@ -154,7 +154,7 @@ progress::-moz-progress-bar { background: #c59b57; }
 .game-stage { display: block; min-width: 0; }
 .game-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
 .game-label { display: none; color: var(--muted); margin-right: auto; }
-canvas { display: block; max-width: 100%; height: auto; background: #000; touch-action: none; margin-inline: auto; }
+canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 4 / 3; background: #000; touch-action: none; margin-inline: auto; }
 .game-active .masthead { display: none; }
 .game-active .game-stage { margin-bottom: 1rem; order: -1; background: #0d100e; border: 1px solid #8b7854; padding: .35rem; }
 main:has(.game-stage canvas:not([hidden])) { display: flex; flex-direction: column; }

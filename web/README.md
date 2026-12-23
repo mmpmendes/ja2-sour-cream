@@ -74,6 +74,31 @@ NODE_PATH=/tmp/sc11-probe-test/node_modules node web/tests/real-audio-smoke.cjs 
 
 **Verified locally in Chromium 159:** the original GOG data opened the main menu and produced continuous non-silent Web Audio callbacks past the initial ring buffer. The optional smoke test counts buffers without retaining audio, blocks non-loopback requests and does not modify the original files. The browser-frame harness also verifies that the refill still runs during a paused frame, but not after quitting. The full WASM is 10,140,348 bytes, below the Pages per-file limit. Browser suspension/resume, speech, campaign and save persistence are not yet verified.
 
+## Real mobile rotation and fullscreen regression
+
+The browser can resize the SDL backing canvas below the logical 640×480 game
+frame on orientation changes. The Web launcher owns the CSS display size and
+keeps the original backing framebuffer instead of resizing through SDL on each
+viewport change. Web pixel-perfect mode uses nearest-neighbor sampling with
+letterbox presentation as a fallback; native pixel-perfect mode is unchanged.
+The launcher retains a 4:3 canvas and reframes
+it after exiting fullscreen.
+
+For optional real-data QA, use the built self-host server DLL, an already
+staged Web site and an English-edition original Data directory. The harness
+creates a disposable localhost server and profile, does not modify original
+data, and compares the complete rendered setup frame before and after
+rotation, fullscreen, Cancel and exit. Example (Playwright installed):
+
+```bash
+SOURCREAM_REAL_GAME=1 JA2_ORIGINAL_GAME_DIR=/path/to/Data \
+  bash web/tests/selfhost-accounts-browser.sh \
+  /path/to/SourCream.SelfHost.dll /path/to/staged-site fullscreen-real-smoke.cjs
+```
+
+The CI layout test separately exercises the real launcher fullscreen entry
+and exit handlers without requiring original game assets.
+
 ## Browser saves and periodic autosave
 
 The launcher mounts only the browser profile at `/ja2-profile` in IndexedDB and
