@@ -209,6 +209,22 @@ class ConfigurationModel : ViewModel() {
 
     val vanillaGameDir = MutableLiveData<String?>()
     val vanillaGameVersion = MutableLiveData(VanillaVersion.DEFAULT)
+    val gameUiLanguage = MutableLiveData(GameUiLanguage.DEFAULT)
+
+    // The launcher remembers the choice even if the player changes it before importing Data.
+    // The native config is updated only when launching the game.
+    fun restoreGameUiLanguage(context: Context) {
+        val stored = context.getSharedPreferences("game-interface", Context.MODE_PRIVATE)
+            .getString("language", null)
+        gameUiLanguage.value = GameUiLanguage.preferred(stored, gameUiLanguage.value)
+    }
+
+    fun selectGameUiLanguage(context: Context, language: GameUiLanguage) {
+        if (gameUiLanguage.value == language) return
+        gameUiLanguage.value = language
+        context.getSharedPreferences("game-interface", Context.MODE_PRIVATE)
+            .edit().putString("language", language.tag).apply()
+    }
     val saveGameDir = MutableLiveData<String?>()
     val resolution = MutableLiveData(Resolution.DEFAULT)
     val scalingQuality = MutableLiveData(ScalingQuality.DEFAULT)

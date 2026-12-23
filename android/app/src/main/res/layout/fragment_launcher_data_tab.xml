@@ -114,6 +114,41 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/gameUiLanguageTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="@string/game_ui_language_title"
+                    android:textAppearance="@style/TextAppearance.AppCompat.Medium" />
+                <TextView
+                    android:id="@+id/gameUiLanguageText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="@string/game_ui_language_info" />
+                <Spinner
+                    android:id="@+id/gameUiLanguageSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/game_ui_language_title" />
+                <TextView
+                    android:id="@+id/gameUiLanguageUnsupported"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/game_ui_language_unsupported"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="20dp"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:orientation="vertical">
+
+                <TextView
                     android:id="@+id/saveGameDirInfoTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
