@@ -5,7 +5,7 @@ Estado: proposta de implementação aprovada por Márcio em 23/12/2026, depois d
 ## Identidade e objetivo
 
 - Marca principal: JAGGED ALLIANCE 2; placa de identificação âmbar: **NOME DE CÓDIGO: SOUR CREAM** / **CODENAME: SOUR CREAM**. A referência é a designação de uma operação, não um produto concorrente. Preservar package ID, nome técnico do repositório, protocolo, formato do save e credenciais existentes. Nenhum recurso proprietário do jogo adicionado.
-- Visual coeso com launcher Web: fundo verde-negro `#171D16`, painel oliveira `#282F23`, moldura `#7A8068`, texto marfim `#E7E5D2`, secundário `#B7BDA7`, âmbar `#E1B46C`; hierarquia tipo terminal, superfícies foscas, linhas duplas e etiquetas monoespaçadas só em cabeçalhos. Evitar cartões com arredondamentos excessivos e visual SaaS. Sem animações decorativas obrigatórias.
+- Visual coeso com launcher Web: fundo carvão `#181713`, painel metal escuro `#292822`, moldura bronze `#8B7854`, texto marfim `#EEE6D4`, secundário `#B9B2A2`, âmbar `#E2B86E` e botões secundários aço azulado `#414B4B`, inspirados nos ecrãs estratégicos e menus do JA2; hierarquia tipo terminal, superfícies foscas, linhas duplas e etiquetas monoespaçadas só em cabeçalhos. Evitar cartões com arredondamentos excessivos e visual SaaS. Sem animações decorativas obrigatórias.
 - A ação principal «Jogar» deve ser óbvia em texto, sem depender de reconhecer o ícone FAB; nenhum comportamento de arranque/sincronização novo sem teste equivalente.
 
 ## Layout proposto (native Android, sem WebView)
@@ -31,3 +31,11 @@ Estado: proposta de implementação aprovada por Márcio em 23/12/2026, depois d
 - Emulador: jogo inicia a partir de dados locais licenciados e gravação de QA; sair regressa ao launcher sem perder configurações; não substituir APK normal do Pixel nem usar dados reais para fixtures. Confirmar que idioma do motor é independente do idioma dos ficheiros originais, e que o seletor só surge quando suportado.
 - Pixel 8 físico: agrupar num único teste com APK QA independente, abrir/importar dados, diálogo e controles, rotacionar, multi-toque, uma gravação criada no próprio Pixel sincronizada para servidor QA e aberta em Web, reentrada e desconexão segura. Nenhuma credencial em screenshots/logs, nenhum save real apagado.
 - PRs só com código, recursos originais nossos, testes e docs; checks Linux/MinGW/Android/lint e Web quando aplicável; macOS permanece desativado. Deploy só após validação e decisão de Márcio.
+
+## Evidência do protótipo visual (23/12/2026)
+
+- Variante x86_64 QA independente, API 37, com libs nativas já verificadas do PR #81: compilação de recursos/Kotlin/Java e APK local concluídas. Não é uma build do novo motor PT-PT.
+- Ecrãs Dados/Opções/Jogo/Registos, seletor PT-PT e formulário de sincronização verificados com toque no emulador. Dados do jogo importados pela SAF, abertura do menu real e saída normal para o launcher. Após atualização da variante, dados e idioma continuaram selecionados.
+- 360dp retrato e fonte 1,3; horizontal (800×360dp, fonte 1,3) com cabeçalho adaptável sem recriar a Activity, área de conteúdo de 142dp e botões fixos mínimos de 48dp. Parâmetros do emulador repostos. A UI de jogo não mudou.
+- Paleta final inspirada no mapa estratégico e nos botões do jogo; texto/botões principais com contraste mínimo de 4,5:1. Fotos de execução permanecem locais, sem dados pessoais.
+- Faltam CI com motor recompilado, integração do seletor de idioma do motor e validação física agrupada no Pixel. Não publicar nem instalar no dispositivo normal antes de validar.

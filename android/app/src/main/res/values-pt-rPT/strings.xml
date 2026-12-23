@@ -104,4 +104,8 @@
     <string name="sdl_start_error_title">Erro SDL</string>
     <string name="sdl_start_error">Ocorreu um erro ao iniciar o jogo. Tenta novamente ou reinstala a aplicação. Erro: %1$s</string>
     <string name="exit_action">Sair</string>
+    <string name="field_command_title">CENTRO DE OPERAÇÕES DE ARULCO</string>
+    <string name="field_play">Jogar</string>
+    <string name="field_operations">01 / OPERAÇÕES</string>
+    <string name="field_dossiers">02 / DOSSIERS DE CAMPANHA</string>
 </resources>

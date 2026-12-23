@@ -106,4 +106,8 @@
     <string name="sdl_start_error_title">SDL error</string>
     <string name="sdl_start_error">An error occurred while starting the game. Please try again or reinstall the app. Error: %1$s</string>
     <string name="exit_action">Exit</string>
+    <string name="field_command_title">ARULCO FIELD COMMAND</string>
+    <string name="field_play">Play</string>
+    <string name="field_operations">01 / OPERATIONS</string>
+    <string name="field_dossiers">02 / CAMPAIGN DOSSIERS</string>
 </resources>

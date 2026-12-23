@@ -1,6 +1,9 @@
 package io.github.ja2stracciatella
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.view.Gravity
+import android.view.ViewGroup
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -51,6 +54,7 @@ class LauncherActivity : AppCompatActivity() {
         configurationModel = ViewModelProvider(this)[ConfigurationModel::class.java]
         binding = ActivityLauncherBinding.inflate(layoutInflater)
         val view = binding.root
+        applyFieldHeader(resources.configuration)
 
         if (!configurationModel.launcherConfigurationLoaded) {
             loadJA2Json()
@@ -83,6 +87,33 @@ class LauncherActivity : AppCompatActivity() {
         binding.saveSync.setOnClickListener { showSaveSync() }
         configurationModel.syncStatus.observe(this) { status ->
             if (status != null) binding.saveSync.contentDescription = getString(R.string.sync_title) + ": " + getString(status)
+        }
+    }
+
+    // The launcher already handles orientation/screenSize without recreation.
+    // Adapt the existing header in place, keeping tab, import and sync state intact.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::binding.isInitialized) applyFieldHeader(newConfig)
+    }
+
+    private fun applyFieldHeader(config: Configuration) {
+        val compact = config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenWidthDp >= 600
+        fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+        binding.fieldHeader.orientation = if (compact) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        binding.fieldHeader.gravity = if (compact) Gravity.CENTER_VERTICAL else Gravity.START
+        binding.fieldHeader.setPaddingRelative(dp(16), dp(if (compact) 4 else 10), dp(16), dp(if (compact) 4 else 8))
+        binding.fieldTitleGroup.layoutParams = LinearLayout.LayoutParams(
+            if (compact) 0 else ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (compact) 1f else 0f
+        )
+        binding.title.textSize = if (compact) 22f else 28f
+        binding.fieldCodename.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginStart = dp(if (compact) 8 else 0)
+            topMargin = dp(if (compact) 0 else 4)
         }
     }
 
