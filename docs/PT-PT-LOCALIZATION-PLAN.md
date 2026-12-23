@@ -17,6 +17,10 @@ Bobby Ray, Android, WebM e os formatos .sav/.scsaves.
 
 ## Inventário e sequência
 
+**Prioridade confirmada:** concluir e validar o launcher Web antes de integrar
+as restantes interfaces. A tradução Android segue num ramo próprio baseado
+em `android-enhancement`, para não incluir alterações Android no PR Web.
+
 ### 1. Launcher Web, incluindo autenticação (primeira entrega)
 
 - Ecrã de entrada, opções de idioma e sessão, área de administração,
@@ -109,3 +113,8 @@ defeito, autentica, cria conta, importa uma gravação, sincroniza, carrega
 dados, apresenta o progresso localizado e muda EN/PT-PT conservando a
 mesma gravação. Os testes de layout EN e PT-PT nos três motores ficam
 preparados no CI Linux.
+
+A validação adicional em Chrome cobre também a escolha explícita antes do
+login e a persistência sem parâmetro no URL, redefinição de palavra-passe,
+ativação/desativação de utilizadores, emissão e revogação de tokens Android
+com dados sintéticos e saída da sessão mantendo o idioma.
