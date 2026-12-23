@@ -179,7 +179,7 @@ Estados permitidos neste documento: `por iniciar`, `em investigação`, `em impl
 
 ## SC-09 — Identidade Sour Cream
 
-**Incremento Android (23-12-2026):** localização PT-PT, idioma persistente e designação de código no launcher; ver [implementação e evidência](ANDROID_PT_PT_LOCALIZATION.md). O redesenho e a validação física ficam para os incrementos seguintes.
+**Incremento Android (23-12-2026):** localização PT-PT, idioma persistente e designação de código no launcher; ver [implementação e evidência](ANDROID_PT_PT_LOCALIZATION.md). O [redesenho Arulco Field Command](ANDROID-FIELD-COMMAND-PLAN.md) e o seletor independente do motor foram integrados localmente e validados no emulador de interface; a build nativa e validação física ficam pendentes.
 
 **Resultado esperado:** nome e apresentação coerentes sem perder saves, configuração ou associação correta ao projeto de origem. Começar em `README.md`, `CMakeLists.txt`, `src/game/GameVersion.cc`, `src/launcher`, `assets/icons` e documentação de distribuição.
 

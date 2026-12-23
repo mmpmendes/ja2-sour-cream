@@ -1,6 +1,6 @@
 # SC-09 / Android — Interface em português de Portugal
 
-**Estado:** implementação da localização Android (não inclui a localização do motor nem a nova direção artística). Base: android-enhancement 38a6f7a9 (PR #81).
+**Estado:** localização do launcher Android, port do motor e integração com o redesenho [Arulco Field Command](ANDROID-FIELD-COMMAND-PLAN.md). Base: android-enhancement 38a6f7a9 (PR #81).
 
 ## Comportamento e compatibilidade
 
@@ -30,4 +30,4 @@
 
 - Patch comum de 33 ficheiros aplicado sem conflitos à base Android: Rust, C++, nove catálogos PT-PT e dois testes independentes. Nenhum ficheiro Web ou workflow alterado. O teste de catálogos validou 2136 posições, 1863 traduções, marcadores de formato, atalhos e glifos; o teste C++ de composição/codificação de glifos também passou.
 - Recursos Java/Kotlin e 16 testes JVM passaram, incluindo a paridade dos 109 recursos de interface, os três valores exatos do contrato nativo, fallback de identificadores inválidos, seleção independente e preservação dos campos de configuração.
-- Os testes em emulador acima correspondem ao launcher Android antes desta integração do motor. Não houve nova compilação C++/Rust integral para Android, nem validação da campanha PT-PT ou do novo seletor no APK. Exigem a build nativa CI e uma sessão Android real; não substituir as bibliotecas em produção por bibliotecas QA da base anterior.
+- Os testes em emulador acima correspondem ao launcher Android antes desta integração do motor. A integração com o redesenho foi validada com 18 testes JVM e o novo seletor no APK de interface QA, incluindo persistência, fallback e conservação da edição dos dados. Ainda não houve nova compilação C++/Rust integral para Android nem validação da campanha PT-PT no motor Android. Exigem a build nativa CI e uma sessão Android real; não substituir as bibliotecas em produção por bibliotecas QA da base anterior.
