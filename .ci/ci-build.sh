@@ -15,6 +15,14 @@ set -x
 echo "CI_REF: $CI_REF"
 echo "CI_TARGET: $CI_TARGET"
 
+if [[ "$CI_TARGET" == linux || "$CI_TARGET" == linux-mingw64 || "$CI_TARGET" == android ]]; then
+  ci_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  source "$ci_dir/ci-cache.sh"
+  cache_state="$(mktemp -d)"
+  trap 'rm -rf -- "$cache_state"' EXIT
+  sc_prepare_compiler_cache "$ci_dir" "$cache_state"
+fi
+
 echo "## check environment ##"
 if [[ "${CI_REF}" == "refs/heads/nightly" ]]; then
   echo "-- NIGHTLY --"
@@ -125,6 +133,6 @@ fi
 echo "## sccache statistics"
 command -v sccache &&
   sccache -s ||
-  echo "sccache not installed"
+  echo "sccache unavailable or disabled for this job"
 
 echo "## done ##"
