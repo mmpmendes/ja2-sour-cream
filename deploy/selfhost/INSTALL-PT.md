@@ -157,6 +157,24 @@ O primeiro acesso descarrega a cópia do jogo; os seguintes reutilizam a
 cache verificada desse navegador, desde que esteja disponível. Não é preciso
 voltar a fazer login na loja.
 
+## Atualizações rápidas da interface
+
+O Compose de código-fonte separa o motor WASM, o launcher HTML/CSS/JavaScript
+e o backend .NET. A primeira compilação depois desta mudança ainda cria a
+nova camada do motor. Nas seguintes, quando apenas o launcher muda, o Docker
+reutiliza o motor e o backend existentes; alterações ao backend só recompilam
+o .NET. Continua a utilizar os mesmos três comandos na raiz do repositório:
+
+```bash
+git pull
+docker compose build
+docker compose up -d
+```
+
+Não uses `--no-cache` nem elimines a cache do Docker se pretendes beneficiar
+desta otimização. Os dados originais e o volume de gravações continuam
+independentes da imagem.
+
 ## Contas de utilizador e migração
 
 O nome e a palavra-passe configurados no servidor passam a autenticar a

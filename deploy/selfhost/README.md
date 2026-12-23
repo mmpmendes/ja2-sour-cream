@@ -12,6 +12,11 @@ The root `compose.yaml` builds the WASM engine and .NET server together.
 Set the paths in `deploy/selfhost/.env.source.example` and copy it to `.env`
 in the repository root (or use `--env-file` with an external file), then run
 `docker compose build && docker compose up -d`. No staged site path is required.
+The image stages the Web engine, static launcher and .NET backend separately.
+After the first build with the split Dockerfile, launcher-only edits reuse
+the engine and API compilation layers; API edits reuse the Web engine. Normal
+Compose commands remain unchanged. Preserve the Docker build cache for faster
+updates.
 The project name and named save volume are unchanged. See [INSTALL-PT.md](INSTALL-PT.md).
 The following prebuilt package path remains supported.
 
