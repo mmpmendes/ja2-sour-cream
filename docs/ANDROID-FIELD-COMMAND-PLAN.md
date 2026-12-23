@@ -39,3 +39,8 @@ Estado: proposta de implementação aprovada por Márcio em 23/12/2026, depois d
 - 360dp retrato e fonte 1,3; horizontal (800×360dp, fonte 1,3) com cabeçalho adaptável sem recriar a Activity, área de conteúdo de 142dp e botões fixos mínimos de 48dp. Parâmetros do emulador repostos. A UI de jogo não mudou.
 - Paleta final inspirada no mapa estratégico e nos botões do jogo; texto/botões principais com contraste mínimo de 4,5:1. Fotos de execução permanecem locais, sem dados pessoais.
 - Faltam CI com motor recompilado, integração do seletor de idioma do motor e validação física agrupada no Pixel. Não publicar nem instalar no dispositivo normal antes de validar.
+
+Após integrar a localização comum do motor e o seletor independente:
+- 18/18 testes JVM (localização, contratos de idioma, importação, sync, layout e contraste) passaram. Catálogos e glifos C++ também validados; 10 testes de resiliência CI verdes, com fallback sccache e mirror SDL3 do #87 portados para Android, sem desativar builds nativos.
+- APK QA apenas de interface, com motor anterior: idioma PT-PT do jogo selecionável e preservado após reinício, edição inglesa continua selecionada; ao mudar para outra edição original, a escolha da interface do jogo é desativada com explicação, recuperando a preferência anterior ao voltar à edição inglesa. A preferência QA foi reposta no modo original para não iniciar este motor anterior com configuração nova.
+- A build nativa Android integral, o lançamento do motor PT-PT neste APK e o teste real no Pixel ainda não estão validados. O APK de interface não pode ser tratado como release.
