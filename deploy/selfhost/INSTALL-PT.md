@@ -148,7 +148,7 @@ curl -i http://127.0.0.1:8085/healthz
 O build compila apenas o pequeno servidor ASP.NET Core/.NET 10; o motor Web
 já veio compilado no pacote. Precisa de internet para obter imagens Docker e
 dependências NuGet. O health check deve responder com HTTP **204**. O volume
-`sourcream_sourcream-state` guarda as gravações e os tokens de dispositivo.
+`sourcream_sourcream-state` guarda as contas, sessões, gravações e tokens de dispositivo.
 Os dados originais, o site e o ficheiro da palavra-passe ficam em leitura.
 
 Abre `http://127.0.0.1:8085` **no próprio servidor** e autentica-te. Clica em
@@ -156,6 +156,58 @@ Abre `http://127.0.0.1:8085` **no próprio servidor** e autentica-te. Clica em
 O primeiro acesso descarrega a cópia do jogo; os seguintes reutilizam a
 cache verificada desse navegador, desde que esteja disponível. Não é preciso
 voltar a fazer login na loja.
+
+## Atualizações rápidas da interface
+
+O Compose de código-fonte separa o motor WASM, o launcher HTML/CSS/JavaScript
+e o backend .NET. A primeira compilação depois desta mudança ainda cria a
+nova camada do motor. Nas seguintes, quando apenas o launcher muda, o Docker
+reutiliza o motor e o backend existentes; alterações ao backend só recompilam
+o .NET. Continua a utilizar os mesmos três comandos na raiz do repositório:
+
+```bash
+git pull
+docker compose build
+docker compose up -d
+```
+
+Não uses `--no-cache` nem elimines a cache do Docker se pretendes beneficiar
+desta otimização. Os dados originais e o volume de gravações continuam
+independentes da imagem.
+
+## Contas de utilizador e migração
+
+O nome e a palavra-passe configurados no servidor passam a autenticar a
+conta de administrador inicial. Os saves antigos e os tokens Android existentes
+continuam na conta do administrador, sem alterar a base original.
+
+No terminal Web, abre **Manage users** para criar utilizadores com uma
+palavra-passe própria (mínimo 12 caracteres), desativar contas e redefinir
+palavras-passe. Estas operações revogam as sessões afetadas; desativar uma conta
+não elimina as gravações. Não existe registo público. O administrador pode
+alterar a sua própria palavra-passe no ficheiro privado e recriar o contentor;
+as sessões anteriores são invalidadas. Os novos utilizadores e as suas
+palavras-passe não são definidos no .env.
+
+As contas e os hashes de palavra-passe estão em `/state/accounts.sqlite3`.
+Cada conta secundária tem uma base de saves em
+`/state/account-saves/<id>/saves.sqlite3`; a base do administrador continua
+em `/state/saves.sqlite3`. O volume existente preserva também as sessões
+revogáveis entre recriações da imagem. O login pode manter a sessão durante
+30 dias; a opção normal expira após 12 horas.
+
+Para um restauro completo guarda o volume inteiro, o .env e o ficheiro
+privado da palavra-passe do administrador. Mantém os backups confidenciais.
+Nunca uses `docker compose down -v` durante uma atualização. Num computador
+partilhado, usa perfis de navegador diferentes: o isolamento dentro da
+aplicação não protege os dados locais de alguém com acesso ao perfil do
+browser. Termina a sessão quando terminares de jogar. A autenticação do
+Android permanece associada à conta de administrador; o emparelhamento
+multiutilizador de Android fica para uma fase posterior.
+
+O login local por HTTP só é permitido em loopback enquanto o
+`SOURCREAM_PUBLIC_ORIGIN` estiver vazio. Para o Cloudflare Tunnel ou outro
+proxy, define a origem HTTPS pública exata antes de entrares.
 
 ## 6. HTTPS e acesso a partir de outros dispositivos
 
@@ -196,8 +248,7 @@ o endereço HTTPS que aparece no navegador.
 A aplicação exige autenticação própria, incluindo nos ficheiros do jogo.
 Não suprimas o cabeçalho Authorization, nem uses uma cache CDN partilhada.
 Visita `https://<o-teu-dominio>` a partir do Chrome e confirma o login e o
-carregamento. Uma requisição sem autenticação à raiz ou ao manifesto deve
-responder 401; só /healthz é público e não revela detalhes.
+carregamento. Uma requisição sem autenticação à raiz apresenta a página de login. O manifesto, os ficheiros do jogo e as APIs protegidas respondem 401. O CSS do login e /healthz são públicos, sem dados de jogo.
 
 ## 7. Gravações Web e Android
 

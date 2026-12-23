@@ -15,7 +15,7 @@ export ASPNETCORE_URLS="http://127.0.0.1:$port"
 export SOURCREAM_GAME_PATH="$tmp/data" SOURCREAM_WEB_ROOT="$tmp/site"
 export SOURCREAM_USERNAME=qa SOURCREAM_PASSWORD_FILE="$tmp/password"
 mkdir "$tmp/state"
-export SOURCREAM_STATE_PATH="$tmp/state" SOURCREAM_PUBLIC_ORIGIN=
+export SOURCREAM_STATE_PATH="$tmp/state" SOURCREAM_PUBLIC_ORIGIN= SOURCREAM_LEGACY_BASIC=1
 if env -u SOURCREAM_PASSWORD_FILE dotnet "$dll"; then echo 'Missing credential did not fail'; exit 1; fi
 ln -s "$tmp/password" "$tmp/data/link.slf"
 if dotnet "$dll"; then echo 'Symlink did not fail'; exit 1; fi

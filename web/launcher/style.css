@@ -111,3 +111,12 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #a7ae
 #recent-saves li { display: grid; gap: .1rem; padding: .5rem .3rem; border-bottom: 1px solid #59634e; }
 #recent-saves li span { overflow-wrap: anywhere; color: var(--ink); font-weight: 650; }
 #recent-saves time { color: var(--muted); font: .78rem ui-monospace, monospace; }
+.auth-shell { max-width: 46rem; }
+.auth-shell .masthead { margin-bottom: 1.5rem; }
+.auth-panel { max-width: 31rem; margin: auto; }
+.auth-panel input { width: 100%; }
+#accounts-dialog,#reauth-dialog { width: min(94vw, 36rem); }
+#account-list { display:grid; gap:.7rem; list-style:none; padding:0; margin:0; }
+#account-list li { display:grid; gap:.5rem; border-top:1px solid #59634e; padding:.7rem 0; }
+#account-list form { display:flex; flex-wrap:wrap; gap:.5rem; }
+#account-list input { flex:1 1 12rem; }

@@ -47,6 +47,12 @@ const saveStatus = document.querySelector('#save-status');
 const retry = document.querySelector('#save-retry');
 const autosave = document.querySelector('#autosave-minutes');
 const profileDir = '/ja2-profile';
+const accountId = document.querySelector('meta[name="sourcream-account"]')?.content || null;
+const accountName = document.querySelector('meta[name="sourcream-name"]')?.content || '';
+const accountAdmin = document.querySelector('meta[name="sourcream-admin"]')?.content === 'true';
+const separateProfile = Boolean(accountId && accountId !== 'owner');
+const storageDir = separateProfile ? profileDir + '-' + accountId : profileDir;
+const profileLockName = separateProfile ? 'sour-cream-profile:' + accountId : 'sour-cream-profile';
 const saveDir = profileDir + '/SavedGames';
 const exportSaves = document.querySelector('#backup-export');
 const importSaves = document.querySelector('#backup-import');
@@ -56,7 +62,7 @@ const backupStatus = document.querySelector('#backup-status');
 let backupBusy = false;
 const useServer = document.querySelector('#server-data');
 const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhost"][content="enabled"]'));
-if (allowServer) setupDeviceManager();
+if (allowServer && (!accountId || accountId === "owner")) setupDeviceManager();
 const localSupported = 'webkitdirectory' in choose;
 if (allowServer) {
     document.title = 'Sour Cream | Private game server';
@@ -84,6 +90,138 @@ const cacheMessages = {
     unavailable: 'Game cache unavailable or busy. Loading directly from the server.',
     'read-only': 'Could not write game cache (storage may be full). Loading directly when needed.',
 };
+
+async function accountFetch(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (accountId) headers.set('X-SourCream-Account', accountId);
+    const response = await fetch(url,{...options,headers});
+    if (accountId && response.status === 401) offerReauth();
+    if (accountId && response.status === 409 && new URL(url,location.href).pathname.startsWith('/api/saves')) offerReauth(false,true);
+    return response;
+}
+let reauthOffered = false;
+let accountMismatch = false;
+function offerReauth(force = false, mismatch = false) {
+    if (!accountId || (reauthOffered && !force && !mismatch)) return;
+    if (mismatch) accountMismatch = true;
+    const close = document.querySelector('#reauth-close');
+    close.textContent = accountMismatch ? 'Return to command' : 'Keep playing locally';
+    reauthOffered = true;
+    const dialog = document.querySelector('#reauth-dialog');
+    if (dialog.open) return;
+    const show = () => { if (!dialog.open) dialog.showModal(); };
+    if (document.fullscreenElement) document.exitFullscreen().then(show,show);
+    else show();
+}
+function setupAccounts() {
+    if (!accountId) return;
+    const panel = document.querySelector('#account-panel');
+    const status = document.querySelector('#account-status');
+    const reauth = document.querySelector('#reauth-dialog');
+    const reauthForm = document.querySelector('#reauth-form');
+    const reauthStatus = document.querySelector('#reauth-status');
+    const reauthPassword = document.querySelector('#reauth-password');
+    document.querySelector('#account-name').textContent = accountName + (accountAdmin ? ' · Administrator' : ' · Personnel');
+    document.querySelector('#reauth-user').value = accountName;
+    panel.hidden = false;
+    document.querySelector('#reauth-open').addEventListener('click',()=>offerReauth(true));
+    document.querySelector('#reauth-close').addEventListener('click',()=>{
+        if (accountMismatch) {
+            if (window.confirm('Another account is signed in. Return to command? Unsaved game progress will be lost.')) {
+                window.removeEventListener('beforeunload', confirmLeaving);
+                location.reload();
+            }
+        } else reauth.close();
+    });
+    reauth.addEventListener('cancel',e=>{if(accountMismatch)e.preventDefault();});
+    async function verifySession() {
+        if (document.visibilityState !== 'visible') return;
+        try {
+            const response=await fetch('/api/auth/session',{credentials:'same-origin',cache:'no-store'});
+            if(response.status===401) offerReauth();
+            else if(response.ok && (await response.json()).id!==accountId) offerReauth(false,true);
+        } catch { /* Offline play remains available under the original local profile. */ }
+    }
+    window.addEventListener('focus',verifySession);
+    document.addEventListener('visibilitychange',verifySession);
+    reauth.addEventListener('close',()=>{reauthPassword.value='';if(!canvas.hidden)canvas.focus({preventScroll:true});});
+    reauthForm.addEventListener('submit',async e=>{
+        e.preventDefault();
+        const button=reauthForm.querySelector('button[type=submit]');
+        button.disabled=true;
+        try {
+            const response=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json','X-SourCream-Sync':'1'},
+                body:JSON.stringify({username:document.querySelector('#reauth-user').value,password:reauthPassword.value,
+                    remember:document.querySelector('#reauth-remember').checked,expectedAccount:accountId})});
+            reauthPassword.value='';
+            if (!response.ok) {
+                reauthStatus.textContent=response.status===409?'Sign in as the account that opened this game.':response.status===429?'Too many attempts. Try later.':'Could not sign in.';
+                return;
+            }
+            reauthOffered=false;
+            accountMismatch=false;
+            reauth.close();
+            status.textContent='Session restored.';
+            queueServerSync(true);
+        } catch { reauthStatus.textContent='Connection unavailable. Retry.'; }
+        finally {button.disabled=false;}
+    });
+    async function signOut(all) {
+        if (started || syncing || pendingSave || syncBusy || backupBusy) {
+            status.textContent='Return to command and finish saving before signing out.';
+            return;
+        }
+        if (all && !window.confirm('Sign out all browser sessions for this account?')) return;
+        try {
+            const response=await accountFetch(all?'/api/auth/revoke-all':'/api/auth/logout',{
+                method:'POST',credentials:'same-origin',headers:{'X-SourCream-Sync':'1'}});
+            if(!response.ok) throw new Error();
+            location.replace('/');
+        } catch {status.textContent='Could not sign out. Retry.';}
+    }
+    document.querySelector('#account-logout').addEventListener('click',()=>signOut(false));
+    document.querySelector('#account-revoke').addEventListener('click',()=>signOut(true));
+    if (!accountAdmin) return;
+    const open = document.querySelector('#manage-accounts'), dialog = document.querySelector('#accounts-dialog');
+    const list = document.querySelector('#account-list'), feedback = document.querySelector('#accounts-status');
+    const create = document.querySelector('#account-create'), password = document.querySelector('#new-password');
+    open.hidden=false;
+    async function request(url, method='GET', value) {
+        const response=await accountFetch(url,{method,credentials:'same-origin',cache:'no-store',
+            headers:{'Content-Type':'application/json','X-SourCream-Sync':'1'},...(value!==undefined?{body:JSON.stringify(value)}:{})});
+        if(!response.ok) throw new Error(response.status===409?'That username already exists.':response.status===507?'User limit reached.':'Could not complete the request.');
+        return response.status===204?null:response.json();
+    }
+    async function refresh() {
+        const {users}=await request('/api/accounts');
+        list.replaceChildren(...users.map(user=>{
+            const li=document.createElement('li'), label=document.createElement('strong');
+            label.textContent=user.username+(user.admin?' · Administrator':user.active?' · Active':' · Disabled');
+            li.append(label);
+            if(user.admin) return li;
+            const toggle=document.createElement('button');
+            toggle.type='button';toggle.textContent=user.active?'Disable':'Enable';
+            toggle.addEventListener('click',async()=>{try{await request('/api/accounts/'+encodeURIComponent(user.id),'PUT',{active:!user.active});await refresh();}catch(e){feedback.textContent=e.message;}});
+            const reset=document.createElement('form'), field=document.createElement('input'), button=document.createElement('button');
+            field.type='password';field.minLength=12;field.maxLength=1024;field.required=true;field.autocomplete='new-password';field.placeholder='New password';field.setAttribute('aria-label','New password for '+user.username);
+            button.type='submit';button.textContent='Reset password';
+            reset.append(field,button);
+            reset.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await request('/api/accounts/'+encodeURIComponent(user.id),'PUT',{password:field.value});field.value='';feedback.textContent='Password reset. Sessions revoked.';}catch(error){feedback.textContent=error.message;}finally{field.value='';button.disabled=false;}});
+            li.append(toggle,reset);return li;
+        }));
+    }
+    open.addEventListener('click',async()=>{dialog.showModal();try{await refresh();}catch(e){feedback.textContent=e.message;}});
+    document.querySelector('#accounts-close').addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('close',()=>{password.value='';list.replaceChildren();});
+    create.addEventListener('submit',async e=>{
+        e.preventDefault();const button=create.querySelector('button');button.disabled=true;
+        try{await request('/api/accounts','POST',{username:document.querySelector('#new-username').value,password:password.value});
+            create.reset();feedback.textContent='User created.';await refresh();}
+        catch(e){feedback.textContent=e.message;}finally{password.value='';button.disabled=false;}
+    });
+}
+setupAccounts();
 
 let dataBusy = false;
 let remote = null;
@@ -128,7 +266,7 @@ async function loadFromServer() {
     cancel.hidden = false;
     updateControls();
     try {
-        await importRemote(Module.FS, {signal: controller.signal, report: reportDownload,
+        await importRemote(Module.FS, {signal: controller.signal, report: reportDownload, request:accountId ? accountFetch : fetch,
             useCache: cacheEnabled.checked, onCache: state => {cacheStatus.textContent = cacheMessages[state];}});
         selected = true;
         say('Server game data verified. Select Play to start.');
@@ -182,7 +320,7 @@ function refreshGameSaveIndicator() {
 }
 const saveIndicatorObserver = new MutationObserver(refreshGameSaveIndicator);
 for (const node of [saveStatus, syncStatus]) saveIndicatorObserver.observe(node, {childList:true, characterData:true, subtree:true});
-const syncKey = 'sour-cream-save-revisions-v1';
+const syncKey = 'sour-cream-save-revisions-v1' + (separateProfile ? ':' + accountId : '');
 let syncMetadata = new Map();
 let syncBusy = false;
 let syncQueued = false;
@@ -262,6 +400,7 @@ async function runServerSync() {
             return fs.isFile(stat.mode) ? [{name,size:stat.size}] : [];
         });
         const result = await syncSaves({
+            fetcher: accountId ? accountFetch : fetch,
             snapshot,
             pull:syncPull,
             read: async file => {
@@ -312,6 +451,10 @@ function updateControls() {
     rawExport.disabled = rawName.disabled || !rawName.value;
     importSaves.disabled = !ready || !persistent || started || aborted || backupBusy || dataBusy || syncPull;
     play.disabled = !selected || started || aborted || backupBusy || dataBusy || syncPull;
+    if (accountId) {
+        document.querySelector('#account-logout').disabled = started || syncBusy || backupBusy;
+        document.querySelector('#account-revoke').disabled = started || syncBusy || backupBusy;
+    }
 }
 
 function savedFiles(fs) {
@@ -465,7 +608,7 @@ function profileLock() {
     // Keep at most one writer per origin, for the lifetime of the tab.
     return new Promise(resolve => {
         if (!navigator.locks) return resolve(false);
-        navigator.locks.request('sour-cream-profile', {ifAvailable: true}, async lock => {
+        navigator.locks.request(profileLockName, {ifAvailable: true}, async lock => {
             resolve(Boolean(lock));
             if (lock) await new Promise(() => {});
         }).catch(() => resolve(false));
@@ -480,14 +623,18 @@ async function restoreProfile() {
     const fs = Module.FS;
     let mounted = false;
     try {
-        fs.mkdirTree(profileDir);
-        fs.mount(fs.filesystems.IDBFS, {}, profileDir);
+        fs.mkdirTree(storageDir);
+        fs.mount(fs.filesystems.IDBFS, {}, storageDir);
         mounted = true;
         await new Promise((resolve, reject) => fs.syncfs(true, err => err ? reject(err) : resolve()));
+        if (separateProfile) {
+            if (fs.analyzePath(profileDir).exists) fs.rmdir(profileDir);
+            fs.symlink(storageDir, profileDir);
+        }
         persistent = true;
         saveStatus.textContent = 'Browser save storage is ready.';
     } catch (error) {
-        if (mounted) fs.unmount(profileDir);
+        if (mounted) fs.unmount(storageDir);
         saveStatus.textContent = 'Could not open browser save storage. This session is temporary.';
     }
 }
