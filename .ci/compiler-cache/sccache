@@ -27,7 +27,9 @@ if (( result == 0 )); then
 fi
 # Only known infrastructure diagnostics may trigger fallback. Ordinary
 # compiler errors keep their original result and are never retried.
-if grep -Eq '^sccache: error: (Timed out waiting for server startup|Server startup failed:|failed to connect to server|Failed to connect to server)' "$log"; then
+if grep -Eq '^sccache: error: (Timed out waiting for server startup|Server startup failed:|failed to connect to server|Failed to connect to server)' "$log" ||
+   { grep -Fxq 'sccache: error: failed to execute compile' "$log" &&
+     grep -Eq '^sccache: caused by: (Connection reset by peer|Broken pipe|Connection refused)( \(os error [0-9]+\))?$' "$log"; }; then
     printf '%s\n' '::warning::sccache unavailable; compiling directly for the rest of this job.' >&2
     touch "$disabled"
     rm -f -- "$log"

@@ -38,6 +38,16 @@ if [[ "$FAKE_MODE" == startup_fail ]]; then
     echo 'sccache: error: Timed out waiting for server startup. Maybe the remote service is unreachable?' >&2
     exit 2
 fi
+if [[ "$FAKE_MODE" == connection_reset ]]; then
+    echo 'sccache: error: failed to execute compile' >&2
+    echo 'sccache: caused by: Connection reset by peer (os error 104)' >&2
+    exit 2
+fi
+if [[ "$FAKE_MODE" == unrelated_cache_error ]]; then
+    echo 'sccache: error: failed to execute compile' >&2
+    echo 'sccache: caused by: Compiler not supported' >&2
+    exit 2
+fi
 [[ "$SCCACHE_IGNORE_SERVER_IO_ERROR" == 1 ]] || exit 99
 exec "$@"
 """
@@ -100,6 +110,19 @@ done
         self.assertEqual(len(self.lines("compiler.log")), 2)
         self.assertIn("compiling directly", result.stderr)
         self.assertTrue((self.root / "disabled").exists())
+
+    def test_connection_reset_compiles_directly_for_remaining_commands(self):
+        result = self.build("connection_reset", count=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.lines("cache.log")), 2)
+        self.assertEqual(len(self.lines("compiler.log")), 2)
+        self.assertTrue((self.root / "disabled").exists())
+
+    def test_generic_cache_error_does_not_trigger_fallback(self):
+        result = self.build("unrelated_cache_error")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "compiler.log").exists())
+        self.assertFalse((self.root / "disabled").exists())
 
     def test_real_compiler_error_is_not_retried_or_ignored(self):
         result = self.build("healthy", source="bad")
