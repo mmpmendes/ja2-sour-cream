@@ -179,6 +179,8 @@ Estados permitidos neste documento: `por iniciar`, `em investigação`, `em impl
 
 ## SC-09 — Identidade Sour Cream
 
+**Incremento Android (23-12-2026):** localização PT-PT, idioma persistente e designação de código no launcher; ver [implementação e evidência](ANDROID_PT_PT_LOCALIZATION.md). O redesenho e a validação física ficam para os incrementos seguintes.
+
 **Resultado esperado:** nome e apresentação coerentes sem perder saves, configuração ou associação correta ao projeto de origem. Começar em `README.md`, `CMakeLists.txt`, `src/game/GameVersion.cc`, `src/launcher`, `assets/icons` e documentação de distribuição.
 
 1. **SC-09.1 — Inventário de nomes.** Separar nomes públicos (janela, launcher, pacote, documentação) de identificadores técnicos (executáveis, diretórios de configuração, saves, API, nomes de biblioteca).

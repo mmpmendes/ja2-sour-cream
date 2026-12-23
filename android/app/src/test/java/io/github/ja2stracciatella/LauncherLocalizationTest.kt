@@ -87,6 +87,8 @@ class LauncherLocalizationTest {
     @Test fun localizedDecimalInputRemainsJsonNumber() {
         val setting = GameSetting(listOf("decimal"), "Decimal", null, GameSettingType.DECIMAL,
             JsonPrimitive(1.0), 0.25, 4.0, null)
+        assertEquals("0,25 – 4", setting.rangeText(','))
+        assertEquals("0.25 – 4", setting.rangeText())
         assertEquals("1,15", setting.displayLauncherValue(JsonPrimitive(1.15), ','))
         assertEquals(JsonPrimitive(1.15), setting.parseLauncherInput("1,15", ','))
         assertEquals(JsonPrimitive(1.15), setting.parseLauncherInput("1.15", '.'))

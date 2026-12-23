@@ -64,14 +64,14 @@ class GameSetting(
 
     // A text describing the allowed values, or null if any value of the type is allowed.
     // Ranges that only reflect the storage type (e.g. int32) are not meaningful to players and are omitted.
-    fun rangeText(): String? {
+    fun rangeText(decimalSeparator: Char = '.'): String? {
         if (minimum != null && maximum != null && Pair(minimum, maximum) in storageTypeRanges) {
             return null
         }
         return when {
-            minimum != null && maximum != null -> "${formatLimit(minimum)} – ${formatLimit(maximum)}"
-            minimum != null -> "≥ ${formatLimit(minimum)}"
-            maximum != null -> "≤ ${formatLimit(maximum)}"
+            minimum != null && maximum != null -> "${formatLimit(minimum, decimalSeparator)} – ${formatLimit(maximum, decimalSeparator)}"
+            minimum != null -> "≥ ${formatLimit(minimum, decimalSeparator)}"
+            maximum != null -> "≤ ${formatLimit(maximum, decimalSeparator)}"
             else -> null
         }
     }
@@ -80,8 +80,8 @@ class GameSetting(
         return (minimum == null || value >= minimum) && (maximum == null || value <= maximum)
     }
 
-    private fun formatLimit(limit: Double): String {
-        return if (limit % 1.0 == 0.0) limit.toLong().toString() else limit.toString()
+    private fun formatLimit(limit: Double, decimalSeparator: Char): String {
+        return if (limit % 1.0 == 0.0) limit.toLong().toString() else limit.toString().replace('.', decimalSeparator)
     }
 
     fun isSameValue(a: JsonPrimitive, b: JsonPrimitive): Boolean {
