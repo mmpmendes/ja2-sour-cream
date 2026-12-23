@@ -25,6 +25,11 @@ jobs:
         run: python3 -B .ci/test-native-scope.py
       - name: Test compiler cache resilience
         run: python3 -B .ci/test-ci-resilience.py
+      - name: Verify Portuguese game interface catalogs and glyphs
+        run: |
+          python3 -B .ci/test-pt-pt-catalogs.py
+          c++ -std=c++20 -Isrc/sgp .ci/test-pt-glyphs.cpp -o /tmp/test-pt-glyphs
+          /tmp/test-pt-glyphs
       - name: Classify complete PR diff
         id: scope
         env:

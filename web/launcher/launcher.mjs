@@ -47,6 +47,17 @@ let cacheRecoveryAttempted = false;
 const saveStatus = document.querySelector('#save-status');
 const retry = document.querySelector('#save-retry');
 const autosave = document.querySelector('#autosave-minutes');
+const engineLanguage = document.querySelector('#engine-language');
+const engineLanguageKey = 'sour-cream-engine-language-v1';
+try {
+    const savedEngineLanguage = localStorage.getItem(engineLanguageKey);
+    if (savedEngineLanguage === 'pt-PT' || savedEngineLanguage === 'original')
+        engineLanguage.value = savedEngineLanguage;
+} catch { /* Optional local persistence */ }
+engineLanguage.addEventListener('change', () => {
+    try { localStorage.setItem(engineLanguageKey, engineLanguage.value); }
+    catch { /* Optional local persistence */ }
+});
 initI18n(() => !started && !dataBusy && !backupBusy && !syncing && !pendingSave && !syncBusy);
 const profileDir = '/ja2-profile';
 const accountId = document.querySelector('meta[name="sourcream-account"]')?.content || null;
@@ -441,6 +452,7 @@ window.addEventListener('online', () => queueServerSync(true));
 function updateControls() {
     const loadingUnavailable = !ready || started || aborted || backupBusy || dataBusy;
     document.querySelector('#language-select').disabled = started || dataBusy || backupBusy || syncing || pendingSave || syncBusy;
+    engineLanguage.disabled = started;
     choose.disabled = !localSupported || loadingUnavailable;
     useServer.disabled = !allowServer || loadingUnavailable;
     retryDownload.disabled = useServer.disabled;
@@ -873,7 +885,8 @@ play.addEventListener('click', () => {
     if (fromServer) setText(stageLabel, 'Starting the game…');
     try {
         // One explicit gesture after file selection so the browser can unlock audio.
-        const result = Module.callMain(['-gamedir', gameRoot]);
+        const args = ['-gamedir', gameRoot, '-ui-language', engineLanguage.value === 'pt-PT' ? 'pt-PT' : 'original'];
+        const result = Module.callMain(args);
         if (aborted) return;
         if (result !== 0) {
             showFailure(lastError || 'The engine could not start. Reload and verify the original game data.');
