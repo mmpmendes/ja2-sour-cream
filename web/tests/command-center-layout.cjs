@@ -87,6 +87,20 @@ const path = require('node:path');
             assert.ok(Math.abs(rect.width / rect.height - 4/3) < 0.02, JSON.stringify(rect));
             assert.ok(rect.y >= 0 && rect.y + rect.height <= height + 1, JSON.stringify(rect));
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+            // Exercise the real launcher fullscreen handler in Chromium:
+            // leaving fullscreen must restore focus and frame the canvas,
+            // not keep the scroll offset of a now-hidden viewport.
+            if (kind === 'chromium' && touch && width > height) {
+                await page.locator('#fullscreen-game').click();
+                await page.waitForFunction(() => document.fullscreenElement?.id === 'game-stage');
+                await page.locator('#fullscreen-game').click();
+                await page.waitForFunction(() => {
+                    const c = document.querySelector('#canvas');
+                    const r = c.getBoundingClientRect();
+                    return !document.fullscreenElement && document.activeElement === c &&
+                        r.top >= -1 && r.bottom <= innerHeight + 1;
+                });
+            }
             assert.deepEqual(errors, []);
             if (process.env.JA2_UI_CAPTURE_DIR) {
                 await page.screenshot({path:path.join(process.env.JA2_UI_CAPTURE_DIR, kind+'-'+width+'-stage.png')});
