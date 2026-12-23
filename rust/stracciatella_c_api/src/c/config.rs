@@ -5,8 +5,8 @@
 use std::ptr;
 
 use stracciatella::config::{
-    find_stracciatella_home, Cli, EngineOptions, EngineOptionsError, Ja2Json, Resolution,
-    ScalingQuality, UiLanguage, VanillaVersion,
+    Cli, EngineOptions, EngineOptionsError, Ja2Json, Resolution, ScalingQuality, UiLanguage,
+    VanillaVersion, find_stracciatella_home,
 };
 
 use crate::c::common::*;
@@ -404,6 +404,7 @@ mod tests {
   "res": "100x100",
   "brightness": -1.0,
   "resversion": "ENGLISH",
+  "ui_language": "original",
   "fullscreen": false,
   "scaling": "PERFECT",
   "debug": false,
