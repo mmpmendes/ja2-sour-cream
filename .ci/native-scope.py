@@ -31,7 +31,10 @@ WEB_FILES = frozenset({
     ".github/workflows/selfhost-ci.yml",
     ".github/workflows/selfhost-source-ci.yml",
 })
-DOC_FILES = frozenset({"README.md", "CONTRIBUTING.md", "COMPILATION.md"})
+DOC_FILES = frozenset({
+    "README.md", "CONTRIBUTING.md", "COMPILATION.md",
+    "docs/PT-PT-LOCALIZATION-PLAN.md",
+})
 SHA = re.compile(r"[a-fA-F0-9]{40}\Z")
 
 

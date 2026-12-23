@@ -23,7 +23,7 @@ if [[ "$CI_TARGET" == "linux" ]]; then
     linux-set-gcc-version "$GCC_VER"
 
     # sccache for compilation caching
-    linux-install-sccache
+    linux-install-sccache || echo "::warning::Optional sccache installation failed; build will continue."
 
     # Rust via Rustup
     unix-install-rustup
@@ -37,7 +37,7 @@ elif [[ "$CI_TARGET" == "linux-mingw64" ]]; then
     linux-install-via-apt-get build-essential mingw-w64 g++-mingw-w64-x86-64-posix
 
     # sccache for compilation caching
-    linux-install-sccache
+    linux-install-sccache || echo "::warning::Optional sccache installation failed; build will continue."
 
     # Rust via Rustup
     unix-install-rustup x86_64-pc-windows-gnu
@@ -95,7 +95,7 @@ elif [[ "$CI_TARGET" == "android" ]]; then
     linux-install-via-apt-get ninja-build
 
     # sccache for compilation caching
-    linux-install-sccache
+    linux-install-sccache || echo "::warning::Optional sccache installation failed; build will continue."
 
     # Rust via Rustup
     unix-install-rustup armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
@@ -119,7 +119,7 @@ cargo clippy -- -V
 cargo fmt -- -V
 which cmake
 cmake --version
-sccache -V
+sccache -V || echo "::warning::Optional sccache is unavailable."
 which gcloud
 gcloud version
 if [[ "$CI_TARGET" == "linux" ]]; then
