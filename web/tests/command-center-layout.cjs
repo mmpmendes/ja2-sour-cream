@@ -49,6 +49,9 @@ const path = require('node:path');
             const normal = await visual(exportSave);
             assert.equal(inactive.background,'none');
             assert.ok(normal.background.startsWith('linear-gradient'));
+            assert.ok(normal.background.includes('repeating-linear-gradient'));
+            assert.equal(await exportSave.evaluate(e=>getComputedStyle(e).borderTopWidth),'3px');
+            assert.ok(await page.locator('.localized-file-button').first().evaluate(e=>e.getBoundingClientRect().height >=44));
             assert.ok(normal.height >= 44);
             if (!touch) {
                 await page.locator('#save-export-name').focus();
@@ -77,6 +80,8 @@ const path = require('node:path');
                 document.querySelector('#fullscreen-game').hidden=false;
                 document.querySelector('#game-save-indicator').hidden=false;
                 canvas.focus({preventScroll:true});
+                // Match frameActiveGame() after the launcher-to-stage transition.
+                canvas.scrollIntoView({block:'center',inline:'nearest'});
             });
             const rect = await page.locator('#canvas').boundingBox();
             assert.ok(Math.abs(rect.width / rect.height - 4/3) < 0.02, JSON.stringify(rect));

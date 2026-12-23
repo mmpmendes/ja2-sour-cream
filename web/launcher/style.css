@@ -38,69 +38,78 @@ p { overflow-wrap: anywhere; }
 .launch-actions,.button-row { display: flex; gap: .6rem; flex-wrap: wrap; }
 .launch-actions button { flex: 1 1 12rem; }
 button,input,select { font: inherit; max-width: 100%; min-width: 0; }
-/* Stamped metal controls: pale raised edges, dark recesses, and brass
-   reserved for the principal action, inspired by JA2's original panels. */
+/* Original-game-inspired recessed caps set into a stepped, aged metal
+   frame. All texture is procedural CSS, independent of the game assets. */
 button, .localized-file-button {
-  color: var(--ink);
-  background: linear-gradient(180deg,#59696b 0%,#465457 9%,#39474a 88%,#303b3c 100%);
-  border: 2px solid;
-  border-color: #9caaa8 #283333 #222b2c #859492;
-  box-shadow: inset 0 0 0 1px #526061, 0 2px 0 #100e0b;
+  --cap: #34372d;
+  --cap-dark: #20231c;
+  --edge-light: #a3997c;
+  --edge-dark: #423c2d;
+  --edge-inner: #85785d;
+  --label: #e4dcc0;
+  color: var(--label);
+  background-color: var(--cap-dark);
+  background-image: linear-gradient(180deg,var(--cap) 0%,transparent 36%,#0002 100%), repeating-linear-gradient(135deg,#d9c8a208 0 1px,transparent 1px 3px);
+  border: 3px solid;
+  border-color: var(--edge-light) var(--edge-dark) var(--edge-dark) var(--edge-light);
+  box-shadow: inset 0 0 0 1px #11120e, inset 0 0 0 2px var(--edge-inner),
+              inset 0 -4px 0 #10120e66, 0 0 0 1px #12110d, 0 3px 0 #100e0b;
   border-radius: 0;
-  text-shadow: 0 1px #1a2324;
-  font-weight: 700;
+  text-shadow: 1px 1px #0e100c;
+  font: 800 .85rem/1.3 system-ui,sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .035em;
 }
-button { min-height: 2.75rem; padding: .5rem .85rem; cursor: pointer; }
+button { min-height: 2.75rem; padding: .65rem .85rem; cursor: pointer; overflow-wrap: anywhere; }
+button.primary {
+  --cap: #68512d;
+  --cap-dark: #392b18;
+  --edge-light: #c6a265;
+  --edge-dark: #654624;
+  --edge-inner: #a17d47;
+  --label: #ffe2a6;
+  min-height: 3.25rem;
+  font-size: 1.03rem;
+  letter-spacing: .075em;
+}
+/* Only a ready launch (or the next required import) gets the brass frame. */
+.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled) {
+  --cap: #34372d;
+  --cap-dark: #20231c;
+  --edge-light: #a3997c;
+  --edge-dark: #423c2d;
+  --edge-inner: #85785d;
+  --label: #e4dcc0;
+  font-size: .85rem;
+  letter-spacing: .035em;
+}
+/* Caution actions use oxidized copper, not the same color as a launch.
+   The label always remains explicit; color is not the only signal. */
+:is(#account-revoke,#server-cache-clear,#server-cancel,#android-device-list button) {
+  --cap: #53392d;
+  --cap-dark: #34221d;
+  --edge-light: #b28a70;
+  --edge-dark: #59382d;
+  --edge-inner: #967059;
+  --label: #f3d9c2;
+}
 button:hover:not(:disabled), .localized-file-control:has(input:not(:disabled)):hover .localized-file-button {
-  background: linear-gradient(180deg,#748688 0%,#586b6e 9%,#48595b 88%,#39494c 100%);
-  border-top-color: #c5d0ca;
-  border-left-color: #a4b4b1;
+  background-image: linear-gradient(180deg,#c7bc8f20 0%,var(--cap) 100%), repeating-linear-gradient(135deg,#d9c8a208 0 1px,transparent 1px 3px);
+  border-top-color: #d3c09d;
+  border-left-color: #d3c09d;
 }
 button:active:not(:disabled), .localized-file-control:has(input:not(:disabled)):active .localized-file-button {
-  background: #354143;
-  border-color: #242d2f #778583 #879491 #242d2f;
-  box-shadow: inset 0 2px 4px #101617, inset 2px 0 3px #101617;
+  background-image: none;
+  border-color: var(--edge-dark) var(--edge-light) var(--edge-light) var(--edge-dark);
+  box-shadow: inset 0 0 0 1px #100e0b, inset 0 3px 6px #100e0b, 0 0 0 1px #12110d;
 }
-button.primary {
-  min-height: 3rem;
-  background: linear-gradient(180deg,#e1bc7d 0%,#d1a45d 10%,#b78945 88%,#a97937 100%);
-  color: #181713;
-  border-color: #f0d7a4 #795a31 #674b26 #d6b77c;
-  box-shadow: inset 0 0 0 1px #c19a5d, 0 2px 0 #100e0b;
-  text-shadow: 0 1px #e6bd77;
-  font-size: 1.02rem;
-  text-transform: uppercase;
-  letter-spacing: .07em;
+#account-panel .button-row, .panel-body .button-row:has(#save-export) {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: stretch;
 }
-button.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg,#f3d09a 0%,#e0b66f 10%,#c89b55 88%,#b58945 100%);
-  border-top-color: #fff0c7;
-  border-left-color: #f0d199;
-}
-button.primary:active:not(:disabled) {
-  background: #bd914e;
-  border-color: #694c29 #d9b677 #ead09e #755529;
-  box-shadow: inset 0 2px 5px #765226, inset 2px 0 3px #765226;
-}
-/* Once the dataset is ready, the launch action alone is brass. The
-   download action remains accessible but no longer competes for attention. */
-.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled) {
-  background: linear-gradient(180deg,#59696b 0%,#465457 9%,#39474a 88%,#303b3c 100%);
-  color: var(--ink);
-  border-color: #9caaa8 #283333 #222b2c #859492;
-  box-shadow: inset 0 0 0 1px #526061, 0 2px 0 #100e0b;
-  text-shadow: 0 1px #1a2324;
-  font-size: .95rem;
-  letter-spacing: .01em;
-  text-transform: none;
-}
-.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled):hover {
-  background: linear-gradient(180deg,#748688 0%,#586b6e 9%,#48595b 88%,#39494c 100%);
-}
-.launch-actions:has(#play:not(:disabled)) #server-data:not(:disabled):active {
-  background: #354143;
-  border-color: #242d2f #778583 #879491 #242d2f;
-  box-shadow: inset 0 2px 4px #101617, inset 2px 0 3px #101617;
+@media (max-width: 500px) {
+  #account-panel .button-row, .panel-body .button-row:has(#save-export) { grid-template-columns: 1fr; }
 }
 #play::before {
   content: "";
@@ -121,12 +130,12 @@ button:disabled, button.primary:disabled {
   text-shadow: none;
   cursor: not-allowed;
 }
-button.primary:disabled { background: #443b2c; border-color: #776442; color: #cbbb99; }
+button.primary:disabled { background: #302c23; border-color: #544c38; color: #a79a7f; }
 input:disabled, select:disabled { opacity: .53; cursor: not-allowed; }
 button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible { outline: 2px solid #f4cf90; outline-offset: 3px; }
 input,select { border: 1px solid #74644a; background: #111511; color: var(--ink); padding: .45rem; }
 input[type=file] { width: 100%; font-size: .82rem; }
-input::file-selector-button { font: inherit; font-weight: 700; border: 2px solid; border-color: #9caaa8 #283333 #222b2c #859492; background: linear-gradient(180deg,#59696b,#39474a); color: var(--ink); padding: .4rem; margin-right: .4rem; cursor: pointer; }
+input::file-selector-button { font: 800 .8rem/1.3 system-ui,sans-serif; text-transform: uppercase; border: 3px solid; border-color: #a3997c #423c2d #423c2d #a3997c; background: #34372d; color: #e4dcc0; padding: .5rem; margin-right: .4rem; cursor: pointer; }
 input[type=checkbox] { accent-color: #bd985a; }
 .field { display: grid; gap: .35rem; min-width: 0; }
 .local-data { padding-top: .75rem; border-top: 1px dashed #76674c; }
@@ -182,7 +191,7 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 /* The transfer readout takes priority over decorative briefing content. */
 .command-column:has(#server-progress:not([hidden])) #server-progress { order: -1; }
-#game-save-indicator.attention { background: #76552d; color: #fff1ca; border-color: #dfab66; }
+#game-save-indicator.attention { --cap: #68512d; --cap-dark: #392b18; --edge-light: #dfab66; --edge-dark: #654624; --edge-inner: #a17d47; --label: #fff1ca; }
 #field-log:focus { outline: 2px solid #e7b66e; outline-offset: 3px; }
 @media (max-width: 500px) {
   .game-active .game-label { display: none; }
@@ -206,7 +215,7 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
 .language-field label { color:var(--muted); }
 .language-field select { min-width:9rem; }
 .localized-file-control { position:relative; display:flex; align-items:center; gap:.55rem; min-width:0; min-height:2.9rem; padding:.35rem; border:1px solid #74644a; background:#111511; font-size:.82rem; }
-.localized-file-button { flex:0 0 auto; padding:.4rem .55rem; }
+.localized-file-button { flex:0 1 auto; padding:.6rem .55rem; min-height:2.75rem; display:grid; place-items:center; font-size:.78rem; text-align:center; }
 .localized-file-name { min-width:0; overflow-wrap:anywhere; }
 .localized-file-control .localized-file-input { opacity:0; position:absolute; inset:0; width:100%; height:100%; cursor:pointer; padding:0; }
 .localized-file-control:has(input:disabled) { opacity:.53; }
