@@ -78,7 +78,7 @@ const allowServer = Boolean(document.querySelector('meta[name="sourcream-selfhos
 if (allowServer && (!accountId || accountId === "owner")) setupDeviceManager();
 const localSupported = 'webkitdirectory' in choose;
 if (allowServer) {
-    document.title = t('Sour Cream | Private game server');
+    document.title = t('Jagged Alliance 2 | Private game server');
     setText(document.querySelector('#deployment-mode'), 'Private game server. Saves are stored locally first and synchronized with your private server.');
     setText(document.querySelector('#data-explanation'), 'Load game data from the private server, or select a local Data folder. Original game data selected locally is never uploaded.');
 }

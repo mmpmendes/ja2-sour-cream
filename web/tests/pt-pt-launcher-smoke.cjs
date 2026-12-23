@@ -19,10 +19,14 @@ const fs = require('node:fs/promises');
         await page.goto(base.href);
         await page.waitForFunction(()=>document.documentElement.lang==='pt-PT');
         assert.equal(await page.locator('#login h2').textContent(),'Identifica-te');
+        assert.equal(await page.locator('.identity h1').textContent(),'JAGGED ALLIANCE 2');
+        assert.equal(await page.locator('.codename').textContent(),'NOME DE CÓDIGO: SOUR CREAM');
+        assert.match(await page.title(), /^Jagged Alliance 2 \|/);
         // Explicit locale takes precedence over a Portuguese browser, and
         // survives navigation without the query string.
         await page.locator('#language-select').selectOption('en');
         await page.waitForFunction(()=>document.querySelector('#login h2')?.textContent==='Identify yourself');
+        assert.equal(await page.locator('.codename').textContent(),'CODENAME: SOUR CREAM');
         await page.goto(base.href);
         await page.waitForFunction(()=>document.querySelector('#login h2')?.textContent==='Identify yourself');
         await page.locator('#language-select').selectOption('pt-PT');
