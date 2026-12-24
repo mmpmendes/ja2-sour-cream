@@ -96,8 +96,34 @@ SOURCREAM_REAL_GAME=1 JA2_ORIGINAL_GAME_DIR=/path/to/Data \
   /path/to/SourCream.SelfHost.dll /path/to/staged-site fullscreen-real-smoke.cjs
 ```
 
-The CI layout test separately exercises the real launcher fullscreen entry
-and exit handlers without requiring original game assets.
+The CI viewport regression (`web/tests/game-stage-viewport.cjs`) exercises the
+real launcher fullscreen entry/exit handlers in Chromium and windowed layout
+in Chromium, Firefox and WebKit
+without requiring original game assets. A synthetic 640×480 framebuffer has
+contrasting markers on the bottom edge; the test checks the actual viewport
+screenshot, hit testing, aspect ratio and visible bounds at desktop, portrait,
+short landscape and split-screen dimensions, including enlarged text and
+resizing while fullscreen. The launcher allocates the toolbar its natural height
+and fits the canvas in the remaining grid row rather than subtracting a fixed
+height. Thus a wrapped toolbar cannot push the bottom of the game off screen.
+
+The optional real-game regression also compares the lower control region and
+checks rotation, short landscape, entering/exiting fullscreen and a resize while
+fullscreen. It can run without the private API using a local staged preview and
+original Data folder (the browser imports the folder locally; it is not uploaded):
+
+```bash
+SOURCREAM_REAL_GAME=1 JA2_ORIGINAL_GAME_DIR=/path/to/Data \
+  node web/tests/fullscreen-real-smoke.cjs http://127.0.0.1:8752/
+```
+
+Set `JA2_QA_SAVE=/path/to/disposable-test.sav` to also load a disposable QA
+save, compare the campaign frame and its lower controls in windowed/fullscreen
+mode, and confirm the imported bytes are unchanged.
+
+This test uses a fresh browser profile, blocks external requests and does not
+modify original files. Keep the optional real-game test on a licensed local data
+copy; the regular CI test intentionally does not use any original game data.
 
 ## Browser saves and periodic autosave
 

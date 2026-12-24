@@ -156,13 +156,19 @@ progress::-moz-progress-bar { background: #c59b57; }
 .game-label { display: none; color: var(--muted); margin-right: auto; }
 canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 4 / 3; background: #000; touch-action: none; margin-inline: auto; }
 .game-active .masthead { display: none; }
-.game-active .game-stage { margin-bottom: 1rem; order: -1; background: #0d100e; border: 1px solid #8b7854; padding: .35rem; }
+/* The toolbar may wrap at any width, language or browser text scale. Give it
+   its natural height and fit the whole 4:3 frame to the actual remaining row. */
+.game-active .game-stage { display: grid; grid-template-rows: auto minmax(0, 1fr); flex: none;
+  height: calc(100dvh - 2rem); margin-bottom: 1rem; order: -1;
+  background: #0d100e; border: 1px solid #8b7854; padding: .35rem; }
+.game-viewport { display: grid; place-items: center; min-width: 0; min-height: 0; container-type: size; }
+.game-viewport:has(canvas[hidden]) { display: none; }
 main:has(.game-stage canvas:not([hidden])) { display: flex; flex-direction: column; }
 .game-active .game-toolbar { padding: .1rem .25rem .4rem; }
 .game-active .game-label { display: inline; }
-.game-active canvas { width: min(100%, calc((100dvh - 5.5rem) * 4 / 3), 1280px); height: auto; image-rendering: pixelated; }
-.game-stage:fullscreen { display: flex; flex-direction: column; justify-content: center; border: none; background: #080a09; }
-.game-stage:fullscreen canvas { width: min(100%, calc((100dvh - 4.5rem) * 4 / 3)); }
+.game-active canvas { width: min(100cqw, calc(100cqh * 4 / 3), 1280px); height: auto; max-width: 100%; image-rendering: pixelated; }
+.game-active .game-stage:fullscreen { height: 100dvh; width: 100%; border: none; margin: 0; background: #080a09; }
+.game-stage:fullscreen canvas { width: min(100cqw, calc(100cqh * 4 / 3)); }
 [hidden] { display: none !important; }
 dialog { background: #292822; color: var(--ink); border: 2px solid #8b7854; box-shadow: 0 12px 40px #000a; padding: 1rem; max-width: min(94vw,58rem); max-height: 92dvh; overflow: auto; }
 dialog::backdrop { background: #100f0cd9; }
@@ -182,11 +188,16 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
   footer { flex-wrap: wrap; }
 }
 @media (pointer: coarse) and (orientation: landscape) {
-  canvas { max-width: min(100%, calc((100dvh - 1rem) * 4 / 3)); }
   .game-active main { padding: .25rem; }
-  .game-active .game-stage { padding: .15rem; }
-  .game-active canvas { width: min(100%, calc((100dvh - 3.8rem) * 4 / 3)); }
+  .game-active .game-stage { height: calc(100dvh - .5rem); padding: .15rem; }
   .game-active .game-toolbar button { min-height: 2.5rem; padding-block: .2rem; }
+}
+/* Short screens prioritize the game. Keep touch targets, but drop the
+   decorative label and extra horizontal padding before the toolbar wraps. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .game-active .game-label { display: none; }
+  .game-active .game-toolbar { justify-content: center; gap: .35rem; }
+  .game-active .game-toolbar button { font-size: .78rem; padding-inline: .5rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 /* The transfer readout takes priority over decorative briefing content. */

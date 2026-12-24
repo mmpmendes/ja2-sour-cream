@@ -718,12 +718,14 @@ function frameActiveGame() {
     frameGame = requestAnimationFrame(() => {
         frameGame = requestAnimationFrame(() => {
             if (!canvas.hidden && document.activeElement === canvas && !movieDialog.open) {
-                canvas.scrollIntoView({block: 'center', inline: 'nearest'});
+                if (!document.fullscreenElement) gameStage.scrollIntoView({block: 'nearest', inline: 'nearest'});
             }
         });
     });
 }
 landscape.addEventListener('change', frameActiveGame);
+window.addEventListener('resize', frameActiveGame);
+window.visualViewport?.addEventListener('resize', frameActiveGame);
 
 
 function say(message) { setText(status, message); }

@@ -90,6 +90,7 @@ jobs:
           node web/tests/command-center-layout.cjs "$url" firefox
           node web/tests/command-center-layout.cjs "$url" webkit
           for kind in chromium firefox webkit; do node web/tests/command-center-layout.cjs "$url" "$kind" pt-PT; done
+          for kind in chromium firefox webkit; do node web/tests/game-stage-viewport.cjs "$url" "$kind"; done
           node web/tests/selfhost-progress-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-cache-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-devices-smoke.cjs

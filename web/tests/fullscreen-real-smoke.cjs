@@ -2,13 +2,14 @@
 // with SOURCREAM_REAL_GAME=1. Never attach to a production server or profile.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const path = require('node:path');
 const { chromium } = require('playwright');
 
 (async () => {
     const base = new URL(process.argv[2]);
     assert.equal(base.hostname, '127.0.0.1');
     assert.equal(process.env.SOURCREAM_REAL_GAME, '1');
-    const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE || undefined});
+    const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE || undefined, args:['--mute-audio']});
     try {
         const ctx = await browser.newContext({
             locale: 'pt-PT', viewport: {width: 412, height: 915},
@@ -22,17 +23,37 @@ const { chromium } = require('playwright');
         });
         await ctx.route(/^https?:/, r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
         await page.goto(base.href);
-        await page.locator('#username').fill(process.env.SOURCREAM_TEST_USERNAME);
-        await page.locator('#password').fill((await fs.readFile(process.env.SOURCREAM_TEST_PASSWORD_FILE, 'utf8')).trim());
-        await page.locator('#login button').click();
+        const selfHosted = Boolean(process.env.SOURCREAM_TEST_PASSWORD_FILE);
+        if (selfHosted) {
+            await page.locator('#username').fill(process.env.SOURCREAM_TEST_USERNAME);
+            await page.locator('#password').fill((await fs.readFile(process.env.SOURCREAM_TEST_PASSWORD_FILE, 'utf8')).trim());
+            await page.locator('#login button').click();
+        }
         await page.waitForFunction(() => document.querySelector('#save-status')?.textContent === 'Armazenamento de gravações do navegador pronto.', null, {timeout: 60000});
         await page.locator('#engine-language').selectOption('pt-PT');
-        await page.locator('#server-cache').uncheck();
-        await page.locator('#server-data').click();
+        // Optional disposable QA save, never a production profile or user's
+        // only save. Verify byte preservation and test the actual campaign UI.
+        const qaSave = process.env.JA2_QA_SAVE;
+        let savedName;
+        let savedBytes;
+        if (qaSave) {
+            savedName = path.basename(qaSave);
+            savedBytes = await fs.readFile(qaSave);
+            await page.locator('#backup-import').setInputFiles(path.resolve(qaSave));
+            await page.waitForFunction(name=>document.querySelector('#recent-saves')?.textContent.includes(name), savedName, {timeout:60000});
+        }
+
+        if (selfHosted) {
+            await page.locator('#server-cache').uncheck();
+            await page.locator('#server-data').click();
+        } else {
+            assert.ok(process.env.JA2_ORIGINAL_GAME_DIR, 'Set original local Data directory');
+            await page.locator('#game-directory').setInputFiles(path.resolve(process.env.JA2_ORIGINAL_GAME_DIR));
+        }
         await page.waitForFunction(() => !document.querySelector('#play').disabled, null, {timeout: 240000});
         await page.locator('#autosave-minutes').selectOption('0');
         await page.locator('#play').click();
-        await page.waitForFunction(() => document.querySelector('#server-stage')?.textContent === 'Jogo iniciado.', null, {timeout: 90000});
+        await page.waitForFunction(() => document.querySelector('#status')?.textContent.startsWith('Motor iniciado') || document.querySelector('#server-stage')?.textContent === 'Jogo iniciado.', null, {timeout: 90000});
         // Wait for the opening movie fallback/main menu as in actual campaign QA.
         await page.waitForTimeout(22000);
         const canvas = page.locator('#canvas');
@@ -69,24 +90,37 @@ const { chromium } = require('playwright');
                 return Array.from(g.getImageData(0,0,80,60).data);
             }, png.toString('base64'));
         };
-        const distance = (a,b) => a.reduce((sum,x,i) => sum + (i%4 === 3 ? 0 : Math.abs(x-b[i])),0) / (80*60*3*255);
+        const distance = (a,b,rows=60) => a.slice(-80*rows*4).reduce((sum,x,i) => sum + (i%4 === 3 ? 0 : Math.abs(x-b[b.length-80*rows*4+i])),0) / (80*rows*3*255);
         const menu = await sample('menu');
         await tap(320,290); // New game opens initial settings, not a saved campaign.
         await page.waitForTimeout(1200);
         const baseline = await sample('setup-portrait');
         assert.ok(distance(menu,baseline)>0.05, 'New game setup opened');
         const check = async tag => {
-            const d = distance(baseline,await sample(tag));
-            console.log(tag, 'normalized frame difference:', d);
+            const frame = await sample(tag);
+            const d = distance(baseline,frame);
+            const bottom = distance(baseline,frame,10);
+            console.log(tag, 'normalized frame difference:', d, 'bottom:', bottom);
             assert.ok(d<0.035, tag+' should preserve the full setup image, including OK and Cancel');
+            assert.ok(bottom<0.07, tag+' should preserve the bottom control region: '+bottom);
         };
+        for (const [width,height] of [[915,412],[844,320],[740,280],[640,320]]) {
+            await page.setViewportSize({width,height});
+            await page.waitForTimeout(800);
+            await check('setup-window-'+width+'x'+height);
+            await page.locator('#fullscreen-game').click();
+            await page.waitForFunction(() => document.fullscreenElement?.id === 'game-stage');
+            await page.waitForTimeout(800);
+            await check('setup-fullscreen-'+width+'x'+height);
+            await page.locator('#fullscreen-game').click();
+            await page.waitForFunction(() => !document.fullscreenElement);
+            await check('setup-exit-'+width+'x'+height);
+        }
         await page.setViewportSize({width:915,height:412});
-        await page.waitForTimeout(1000);
-        await check('setup-landscape');
         await page.locator('#fullscreen-game').click();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game-stage');
-        await page.waitForTimeout(1000);
-        await check('setup-fullscreen');
+        await page.setViewportSize({width:844,height:320});
+        await check('setup-fullscreen-resize');
         await tap(440,438); // The bottom-right Cancel action must still be reachable.
         await page.waitForTimeout(900);
         assert.ok(distance(menu,await sample('menu-fullscreen'))<0.035, 'Cancel returned to the main menu');
@@ -99,6 +133,34 @@ const { chromium } = require('playwright');
         await page.setViewportSize({width:1280,height:940});
         await page.waitForTimeout(800);
         await check('setup-desktop');
+        if (qaSave) {
+            await tap(440,438);
+            await page.waitForTimeout(800);
+            await tap(320,326); // Load Game.
+            await tap(330,64); // First and only disposable save.
+            await tap(215,452); // Load.
+            await page.waitForTimeout(2500);
+            const campaign = await sample('campaign-desktop');
+            assert.ok(distance(campaign,baseline)>0.05, 'Campaign screen loaded');
+            await page.setViewportSize({width:915,height:412});
+            const validateCampaign = async tag => {
+                const frame = await sample(tag);
+                assert.ok(distance(campaign,frame)<0.095, tag+' should preserve the campaign frame');
+                assert.ok(distance(campaign,frame,10)<0.12, tag+' should preserve bottom controls');
+            };
+            await validateCampaign('campaign-windowed');
+            await page.locator('#fullscreen-game').click();
+            await page.waitForFunction(()=>document.fullscreenElement?.id==='game-stage');
+            await validateCampaign('campaign-fullscreen');
+            await page.setViewportSize({width:740,height:280});
+            await validateCampaign('campaign-fullscreen-short');
+            await page.locator('#fullscreen-game').click();
+            await page.waitForFunction(()=>!document.fullscreenElement);
+            await validateCampaign('campaign-exit');
+            const after = await page.evaluate(name=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/'+name)),savedName);
+            assert.deepEqual(Buffer.from(after),savedBytes,'Imported QA save must remain unchanged');
+            console.log('REAL_CAMPAIGN_VIEWPORT_OK: loaded save, full campaign frame and bottom controls preserved');
+        }
         assert.deepEqual(errors,[]);
         console.log('REAL_FULLSCREEN_OK: portrait, rotation, fullscreen, Cancel, exit and desktop fit');
     } finally { await browser.close(); }
