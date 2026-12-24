@@ -184,7 +184,7 @@ static async Task Start()
     {
         var account=(AccountStore.Account)http.Items["account"]!;
         return account.Id==AccountStore.OwnerId ? saves : accounts.GetStore(account);
-    });
+    }, accounts.CurrentBrowserSession);
     accounts.Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0

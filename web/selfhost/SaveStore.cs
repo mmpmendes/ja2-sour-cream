@@ -52,14 +52,14 @@ sealed partial class SaveStore
             """).ExecuteNonQuery();
     }
 
-    public void Map(WebApplication app, Func<HttpContext,SaveStore> select)
+    public void Map(WebApplication app, Func<HttpContext,SaveStore> select, Func<HttpContext,bool> currentBrowserSession)
     {
         app.MapGet("/api/saves", (HttpContext http) => select(http).List());
         app.MapGet("/api/saves/{id}", (HttpContext http,string id) => select(http).Get(http,id));
-        app.MapPut("/api/saves", (Delegate)((HttpContext http) => select(http).Put(http)));
+        app.MapPut("/api/saves", (Delegate)((HttpContext http) => select(http).Put(http,currentBrowserSession)));
         // Browser user accounts do not yet pair Android devices. Preserve
         // existing Android tokens and management in the bootstrap owner store.
-        MapDevices(app);
+        MapDevices(app,currentBrowserSession);
     }
 
     IResult List()
@@ -96,7 +96,7 @@ sealed partial class SaveStore
         return Results.File((byte[])r[6], "application/octet-stream");
     }
 
-    async Task<IResult> Put(HttpContext http)
+    async Task<IResult> Put(HttpContext http, Func<HttpContext,bool> currentBrowserSession)
     {
         var request = http.Request;
         if (!AllowWrite(request)) return Results.StatusCode(403);
@@ -140,9 +140,12 @@ sealed partial class SaveStore
 
         using var c = Open();
         using var tx = c.BeginTransaction(deferred: false);
-        // An upload may have started before its device was revoked.
-        if (http.Items.TryGetValue(DeviceDigestKey, out var deviceDigest) &&
-            !RegisteredDevice(c, tx, (byte[])deviceDigest!)) return Results.Unauthorized();
+        // An upload may have started before its device or browser session was revoked.
+        if (http.Items.TryGetValue(DeviceDigestKey, out var deviceDigest))
+        {
+            if (!RegisteredDevice(c, tx, (byte[])deviceDigest!)) return Results.Unauthorized();
+        }
+        else if (!currentBrowserSession(http)) return Results.Unauthorized();
         Save? current;
         using (var q = Cmd(c, tx, """
             SELECT s.id,s.name,length(h.data),h.sha256,h.revision,h.updated
