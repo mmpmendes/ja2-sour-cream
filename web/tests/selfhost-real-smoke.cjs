@@ -123,7 +123,7 @@ const {createHash} = require('node:crypto');
         await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='Browser save storage is ready.');
         assert.deepEqual(await page.evaluate(name=>Array.from(Module.FS.readFile('/ja2-profile/SavedGames/'+name)),saves[0]),savedBytes);
         const warmStart=Date.now();
-        await page.locator('#server-data').click();
+        // Cached server data is prepared automatically on the next launch.
         await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:180000});
         const warm=await page.locator('#server-bar').evaluate(e=>({value:e.value,max:e.max}));
         assert.deepEqual(warm,progress);

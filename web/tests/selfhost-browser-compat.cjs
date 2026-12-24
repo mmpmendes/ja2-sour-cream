@@ -38,8 +38,8 @@ const playwright = require('playwright');
         await page.goto(url.href);
         await page.waitForFunction(()=>!document.querySelector('#server-data').disabled,null,{timeout:60000});
     }
-    async function load(){
-        await page.locator('#server-data').click();
+    async function load(automatic=false){
+        if(!automatic)await page.locator('#server-data').click();
         await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:240000});
         const progress=await page.locator('#server-bar').evaluate(e=>({value:e.value,max:e.max}));
         assert.ok(progress.max>0);assert.equal(progress.value,progress.max);
@@ -58,9 +58,9 @@ const playwright = require('playwright');
         await page.waitForTimeout(5000);
         if(output)await page.locator('#canvas').screenshot({path:path.join(output,kind+'-menu.png')});
         await context.close();context=null;files=0;bytes=0;
-        await open();
         const again=Date.now();
-        assert.equal(await load(),total);
+        await open();
+        assert.equal(await load(true),total);
         const warm={files,bytes,seconds:(Date.now()-again)/1000};
         const warmStatus=await page.locator('#server-cache-status').textContent();
         assert.deepEqual(errors,[]);

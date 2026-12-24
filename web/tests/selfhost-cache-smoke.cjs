@@ -13,7 +13,7 @@ const assets = new Map([
     ['a', {path:'Binarydata.slf', bytes:Buffer.alloc(131072, 42)}],
     ['b', {path:'maps.slf', bytes:Buffer.alloc(98304, 17)}],
 ]);
-let version=1, authorized=true, failSecond=false, slowSecond=false, downloads=[], manifests=0;
+let version=1, buildId='000000000001', authorized=true, failSecond=false, slowSecond=false, downloads=[], manifests=0;
 const staticTypes = new Map([
     ['/style.css','text/css'], ['/launcher.mjs','text/javascript'], ['/i18n.mjs','text/javascript'],
     ['/backup.mjs','text/javascript'], ['/sync.mjs','text/javascript'], ['/devices.mjs','text/javascript'], ['/import.mjs','text/javascript'],
@@ -30,7 +30,7 @@ const server = createServer(async (req,res)=>{
             manifests++;
             res.setHeader('Content-Type','application/json');
             const files=[...assets].map(([id,a])=>({id,path:a.path,size:a.bytes.length,sha256:digest(a.bytes)}));
-            res.end(JSON.stringify({version:String(version),totalBytes:files.reduce((s,f)=>s+f.size,0),files}));return;
+            res.end(JSON.stringify({version:String(version),buildId,totalBytes:files.reduce((s,f)=>s+f.size,0),files}));return;
         }
         const id=req.url.split('/').at(-1);
         if(req.url.startsWith('/api/game/files/')&&assets.has(id)){
@@ -77,9 +77,9 @@ const server = createServer(async (req,res)=>{
         await reload();
     }
     async function reload(){
+        downloads=[];
         await page.goto(base);
         await page.waitForFunction(()=>!document.querySelector('#server-data').disabled);
-        downloads=[];
     }
     async function close(){await context.close();context=null;}
     async function load(expected){
@@ -102,7 +102,7 @@ const server = createServer(async (req,res)=>{
             const root=await navigator.storage.getDirectory();
             try{
                 const dir=await root.getDirectoryHandle(n);
-                const keys=[];for await(const key of dir.keys())keys.push(key);
+                const keys=[];for await(const key of dir.keys())if(/^[0-9a-f]{64}$/.test(key))keys.push(key);
                 return keys.sort();
             }catch(e){if(e.name==='NotFoundError')return [];throw e;}
         },cacheName);
@@ -113,6 +113,7 @@ const server = createServer(async (req,res)=>{
     }
     try{
         await open();
+        await page.locator('#server-auto').uncheck();
         await page.waitForFunction(()=>document.querySelector('#save-status').textContent==='Browser save storage is ready.');
         await page.locator('#backup-import').setInputFiles({name:'CacheQA.sav',mimeType:'application/octet-stream',buffer:save});
         await page.waitForFunction(()=>document.querySelector('#backup-status').textContent.startsWith('Imported 1'));
@@ -153,6 +154,7 @@ const server = createServer(async (req,res)=>{
         assert.deepEqual(await cacheKeys(),[...assets.values()].map(a=>digest(a.bytes)).sort());
         // Opt-out never reads or modifies cached entries.
         await reload();await page.locator('#server-cache').uncheck();await load(['a','b']);
+        await page.locator('#server-cache').check();
         assert.deepEqual(await cacheKeys(),[...assets.values()].map(a=>digest(a.bytes)).sort());
         // Clear only the game cache, retain unrelated OPFS and IDBFS data.
         await page.evaluate(async()=>{await (await navigator.storage.getDirectory()).getDirectoryHandle('unrelated',{create:true});});
@@ -232,7 +234,97 @@ const server = createServer(async (req,res)=>{
         await load(['a','b']);
         assert.match(await page.locator('#server-cache-status').textContent(),/unavailable/);
         await checkSave();
+        // Restore normal browser APIs, enable automatic loading, and verify
+        // hash work independently from the network and the game FS contents.
+        await close();await open(()=>{
+            window.gameHashCalls=0;
+            const digest=crypto.subtle.digest.bind(crypto.subtle);
+            crypto.subtle.digest=(algorithm,buffer)=>{
+                if([131072,98304].includes(buffer.byteLength))window.gameHashCalls++;
+                return digest(algorithm,buffer);
+            };
+        });
+        await page.locator('#server-cache-clear').click();
+        await page.waitForFunction(()=>document.querySelector('#server-cache-status').textContent.startsWith('Game cache cleared'));
+        await page.locator('#server-auto').check();
+        await load(['a','b']);
+        async function automatic(expectedHashes,expectedDownloads=[]){
+            const before=manifests;
+            await reload();
+            await page.waitForFunction(()=>!document.querySelector('#play').disabled);
+            assert.equal(manifests,before+1);
+            assert.deepEqual(downloads,expectedDownloads);
+            assert.equal(await page.evaluate(()=>window.gameHashCalls),expectedHashes);
+            await checkSave();
+        }
+        await automatic(0);
+        // Existing caches created before source preference are auto-discovered.
+        await page.evaluate(()=>localStorage.removeItem('sour-cream-server-source-v1'));
+        await automatic(0);
+        // A new server build with unchanged Data must verify, not download.
+        buildId='000000000002';await automatic(2);await automatic(0);
+        await page.evaluate(async n=>{
+            const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle(n);
+            const handle=await dir.getFileHandle('verification-v1.json');
+            const records=JSON.parse(await (await handle.getFile()).text());
+            for(const record of Object.values(records))record.verifiedAt-=8*24*60*60*1000;
+            const stream=await handle.createWritable();await stream.write(JSON.stringify(records));await stream.close();
+        },cacheName);
+        await automatic(2);await automatic(0);
+        // A changed file timestamp triggers an immediate check, even during
+        // the seven-day window; only the corrupt asset is downloaded.
+        await page.evaluate(async({n,hash,size})=>{
+            const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle(n);
+            const handle=await dir.getFileHandle(hash);
+            const stream=await handle.createWritable();
+            await stream.write(new Uint8Array(size));await stream.close();
+        },{n:cacheName,hash:digest(assets.get('a').bytes),size:assets.get('a').bytes.length});
+        await automatic(2,['a']);await automatic(0);
+        // An explicit check still always hashes, even before the interval.
+        const before=await page.evaluate(()=>window.gameHashCalls);
+        await page.locator('#server-data').click();
+        await page.waitForFunction(()=>!document.querySelector('#play').disabled);
+        assert.equal(await page.evaluate(()=>window.gameHashCalls),before+2);
+        // The manifest still must authorize every automatic load.
+        authorized=false;await reload();
+        assert.equal(await page.locator('#play').isDisabled(),true);
+        assert.equal(await page.locator('#server-stage').textContent(),'Download failed.');
+        assert.deepEqual(downloads,[]);
+        authorized=true;
+        await automatic(0);
+        await page.locator('#server-auto').uncheck();
+        await reload();
+        assert.equal(await page.locator('#play').isDisabled(),true);
+        assert.deepEqual(downloads,[]);
+        // The compatible blob cache has the same verification schedule.
+        await page.locator('#server-cache-clear').click();
+        await page.waitForFunction(()=>document.querySelector('#server-cache-status').textContent.startsWith('Game cache cleared'));
+        await page.locator('#server-auto').check();
+        await close();await open(()=>{
+            Object.defineProperty(navigator.storage,'getDirectory',{value:undefined});
+            window.gameHashCalls=0;
+            const digest=crypto.subtle.digest.bind(crypto.subtle);
+            crypto.subtle.digest=(algorithm,buffer)=>{
+                if([131072,98304].includes(buffer.byteLength))window.gameHashCalls++;
+                return digest(algorithm,buffer);
+            };
+        });
+        await load(['a','b']);
+        await automatic(0);
+        buildId='000000000003';await automatic(2);await automatic(0);
+        await page.evaluate(async()=>{
+            const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('sourcream-game-blobs-v1',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+            await new Promise((resolve,reject)=>{
+                const tx=db.transaction('files','readwrite');
+                const cursor=tx.objectStore('files').openCursor();
+                cursor.onsuccess=()=>{const c=cursor.result;if(c){const record=c.value;record.verifiedAt-=8*24*60*60*1000;c.update(record);c.continue();}};
+                tx.oncomplete=resolve;tx.onabort=reject;
+            });
+            db.close();
+        });
+        await automatic(2);await automatic(0);
         assert.deepEqual(errors,[]);
+        console.log('AUTOMATIC_CACHE_OK: prior preference, legacy discovery, build change, seven-day interval, manual verification, auth and opt-out');
         console.log('BROWSER_GAME_CACHE_OK: restart, delta, corrupt repair, auth, lock, opt-out, clear, cancel/retry, quota and write error, compatible cache fallback, cache recovery of a failed local save, unavailable, save isolation');
     }finally{
         if(context)await close();

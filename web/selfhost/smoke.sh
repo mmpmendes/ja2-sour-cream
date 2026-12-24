@@ -41,6 +41,7 @@ id=$(python3 - "$tmp/manifest" "$tmp/data/Binarydata.slf" <<'PY'
 import hashlib,json,pathlib,re,sys
 m=json.loads(pathlib.Path(sys.argv[1]).read_bytes()); data=pathlib.Path(sys.argv[2]).read_bytes()
 f,=m['files']
+assert re.fullmatch('[a-f0-9]{12}',m['buildId'])
 assert re.fullmatch('[a-f0-9]{64}',m['version']) and re.fullmatch('[a-f0-9]{64}',f['id'])
 assert f['path']=='Binarydata.slf' and f['size']==m['totalBytes']==len(data)
 assert f['sha256']==hashlib.sha256(data).hexdigest()
