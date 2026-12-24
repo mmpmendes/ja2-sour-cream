@@ -103,9 +103,12 @@ without requiring original game assets. A synthetic 640×480 framebuffer has
 contrasting markers on the bottom edge; the test checks the actual viewport
 screenshot, hit testing, aspect ratio and visible bounds at desktop, portrait,
 short landscape and split-screen dimensions, including enlarged text and
-resizing while fullscreen. The launcher allocates the toolbar its natural height
-and fits the canvas in the remaining grid row rather than subtracting a fixed
-height. Thus a wrapped toolbar cannot push the bottom of the game off screen.
+resizing while fullscreen. The launcher overlays a compact vertical rail of
+accessible icon controls in the upper-right corner, without allocating space
+from the game viewport. The arrow collapses the controls to the right, with a
+short animation and a reduced-motion alternative. The browser remembers the
+choice. The regression checks that hiding and showing the rail leaves the game
+rectangle and lower controls unchanged.
 
 The optional real-game regression also compares the lower control region and
 checks rotation, short landscape, entering/exiting fullscreen and a resize while
@@ -202,3 +205,13 @@ The Web CI checks all three browser engines on Linux; WebKit is an engine
 compatibility test, not a physical iOS/Safari-device test.
 
 Actual deployment and private server configuration are unchanged.
+
+### Installed build identifier (self-hosted)
+
+The sign-in page displays a small, copyable 12-hex build ID. It is calculated
+from the exact served launcher, WebAssembly resources, and published API assembly
+and dependency manifests, not from personal data, accounts, credentials or save
+files. Identical artifacts have the same ID across container restarts; a CSS-only
+launcher rebuild changes it. Docker deliberately excludes the Git tree, so this
+is a deployed-content fingerprint rather than an unverified Git commit claim.
+No additional install step or environment variable is required.

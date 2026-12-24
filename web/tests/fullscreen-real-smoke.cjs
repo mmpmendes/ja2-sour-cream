@@ -121,6 +121,17 @@ const { chromium } = require('playwright');
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game-stage');
         await page.setViewportSize({width:844,height:320});
         await check('setup-fullscreen-resize');
+        const rail = page.locator('#game-toolbar-toggle');
+        const openRect = await canvas.boundingBox();
+        await rail.click();
+        await page.waitForFunction(()=>document.querySelector('#game-toolbar-actions').inert && getComputedStyle(document.querySelector('#game-toolbar-actions')).visibility==='hidden');
+        assert.equal(await rail.getAttribute('aria-expanded'),'false');
+        assert.deepEqual(await canvas.boundingBox(),openRect,'Hiding game controls cannot move or resize the framebuffer');
+        await check('setup-fullscreen-collapsed');
+        await rail.click();
+        await page.waitForFunction(()=>!document.querySelector('#game-toolbar-actions').inert);
+        await check('setup-fullscreen-expanded');
+
         await tap(440,438); // The bottom-right Cancel action must still be reachable.
         await page.waitForTimeout(900);
         assert.ok(distance(menu,await sample('menu-fullscreen'))<0.035, 'Cancel returned to the main menu');
@@ -154,6 +165,14 @@ const { chromium } = require('playwright');
             await validateCampaign('campaign-fullscreen');
             await page.setViewportSize({width:740,height:280});
             await validateCampaign('campaign-fullscreen-short');
+            const campaignRect = await canvas.boundingBox();
+            await rail.click();
+            await page.waitForFunction(()=>document.querySelector('#game-toolbar-actions').inert && getComputedStyle(document.querySelector('#game-toolbar-actions')).visibility==='hidden');
+            assert.deepEqual(await canvas.boundingBox(),campaignRect);
+            await validateCampaign('campaign-fullscreen-collapsed');
+            await rail.click();
+            await page.waitForFunction(()=>!document.querySelector('#game-toolbar-actions').inert);
+
             await page.locator('#fullscreen-game').click();
             await page.waitForFunction(()=>!document.fullscreenElement);
             await validateCampaign('campaign-exit');

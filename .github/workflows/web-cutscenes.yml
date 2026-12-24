@@ -97,4 +97,5 @@ jobs:
           node web/tests/cutscenes-smoke.cjs "$url" "$RUNNER_TEMP/splashscreen.webm"
           dotnet build web/selfhost/SourCream.SelfHost.csproj -c Release
           bash web/tests/selfhost-accounts-browser.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview"
+          bash web/tests/selfhost-build-identity.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview"
           bash web/tests/selfhost-accounts-browser.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview" pt-pt-launcher-smoke.cjs

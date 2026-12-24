@@ -36,16 +36,17 @@ const playwright = require('playwright');
                         const c = document.querySelector('#canvas');
                         const r = c.getBoundingClientRect();
                         const t = document.querySelector('.game-toolbar').getBoundingClientRect();
+                        const stage = document.querySelector('#game-stage').getBoundingClientRect();
                         const v = window.visualViewport;
                         const fits = r.left >= -1 && r.top >= -1 && r.right <= innerWidth+1 && r.bottom <= innerHeight+1 &&
                             (!v || (r.bottom <= v.offsetTop + v.height + 1 && r.right <= v.offsetLeft + v.width + 1));
                         const points = [0.25,0.75].map(x => ({x:r.left+r.width*x, y:r.top+r.height*0.983}));
                         return {rect:{x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}, viewport:{width:innerWidth,height:innerHeight},
-                            toolbar:t.height, toolbarBottom:t.bottom, toolbarTop:t.top, fits, points,
+                            rail:{top:t.top,bottom:t.bottom,right:t.right,stageTop:stage.top,stageBottom:stage.bottom,stageRight:stage.right}, fits, points,
                             hits:points.map(p=>document.elementFromPoint(p.x,p.y)?.id)};
                     });
                     assert.ok(f.fits, label+' clipped: '+JSON.stringify(f));
-                    assert.ok(f.toolbarTop >= -1 && f.toolbarBottom <= f.rect.y + 1, label+' toolbar hidden or overlapping the game: '+JSON.stringify(f));
+                    assert.ok(f.rail.top >= f.rail.stageTop-1 && f.rail.bottom <= f.rail.stageBottom+1 && f.rail.right <= f.rail.stageRight+1, label+' rail exceeds stage: '+JSON.stringify(f));
                     assert.ok(Math.abs(f.rect.width/f.rect.height-4/3)<0.02, label+' aspect ratio');
                     assert.deepEqual(f.hits,['canvas','canvas'],label+' bottom edge is not interactive');
                     // A viewport screenshot (not a locator screenshot, which can auto-scroll)
@@ -59,6 +60,35 @@ const playwright = require('playwright');
                     }, {data:png.toString('base64'), points:f.points});
                     assert.deepEqual(pixels,[[0,255,0,255],[255,0,255,255]],label+' bottom markers were cropped');
                     console.log('GAME_STAGE_FIT_OK', kind, locale, touch, label, f.rect);
+                    return f.rect;
+                };
+                const railToggle = page.locator('#game-toolbar-toggle');
+                const railActions = page.locator('#game-toolbar-actions');
+                const collapseAndRestore = async(label) => {
+                    const before = await check(label+' expanded');
+                    assert.equal(await railToggle.getAttribute('aria-expanded'), 'true');
+                    await railToggle.click();
+                    await page.waitForFunction(()=>document.querySelector('#game-toolbar-actions').inert && getComputedStyle(document.querySelector('#game-toolbar-actions')).visibility==='hidden');
+                    assert.equal(await railToggle.getAttribute('aria-expanded'), 'false');
+                    assert.equal(await railToggle.getAttribute('title'), locale==='pt-PT'?'Mostrar comandos do jogo':'Show game controls');
+                    assert.equal(await page.evaluate(()=>localStorage.getItem('sour-cream-game-rail-collapsed-v1')), '1');
+                    // A hidden save warning remains announced by the toggle.
+                    await page.evaluate(async () => {
+                        const {setText} = await import('./i18n.mjs');
+                        setText(document.querySelector('#save-status'), 'Browser save storage is unavailable or in use in another tab. This session is temporary.');
+                    });
+                    await page.waitForFunction(()=>document.querySelector('.game-toolbar').dataset.saveState==='warning');
+                    assert.ok((await railToggle.getAttribute('aria-label')).includes(locale==='pt-PT'?'Gravações: verifica o registo':'Saves: check log'));
+                    const after = await check(label+' collapsed');
+                    assert.deepEqual(after,before,label+' collapsing must not resize or move the game');
+                    await railToggle.click();
+                    await page.waitForFunction(()=>!document.querySelector('#game-toolbar-actions').inert && getComputedStyle(document.querySelector('#game-toolbar-actions')).visibility==='visible');
+                    assert.equal(await railToggle.getAttribute('aria-expanded'), 'true');
+                    assert.equal(await railActions.locator('button:visible').count(),3);
+                    assert.equal(await page.evaluate(()=>localStorage.getItem('sour-cream-game-rail-collapsed-v1')), '0');
+                    await page.locator('#canvas').focus({preventScroll:true});
+                    await check(label+' restored');
+                    console.log('GAME_RAIL_OK',kind,locale,touch,label);
                 };
                 for (const [width,height] of sizes) {
                     await page.setViewportSize({width,height});
@@ -74,7 +104,22 @@ const playwright = require('playwright');
                         await check(width+'x'+height+' exit');
                     }
                 }
-                // Text scaling can wrap the toolbar even at unchanged width.
+                // Collapse with the game filling the available height; the rail
+                // must never change the canvas rectangle or hide the bottom.
+                await page.setViewportSize({width:740,height:280});
+                await collapseAndRestore('740x280 windowed rail');
+                await page.emulateMedia({reducedMotion:'reduce'});
+                assert.equal(await railActions.evaluate(e=>getComputedStyle(e).transitionDuration),'0s');
+                await collapseAndRestore('740x280 reduced-motion rail');
+                await page.emulateMedia({reducedMotion:null});
+                if (kind==='chromium' && await page.evaluate(()=>document.fullscreenEnabled)) {
+                    await page.locator('#fullscreen-game').click();
+                    await page.waitForFunction(()=>document.fullscreenElement?.id==='game-stage');
+                    await collapseAndRestore('740x280 fullscreen rail');
+                    await page.locator('#fullscreen-game').click();
+                    await page.waitForFunction(()=>!document.fullscreenElement);
+                }
+                // The rail has icons and accessible labels, not text-dependent sizing.
                 await page.setViewportSize({width:640,height:320});
                 await page.evaluate(()=>document.documentElement.style.fontSize='20px');
                 await check('640x320 enlarged text');

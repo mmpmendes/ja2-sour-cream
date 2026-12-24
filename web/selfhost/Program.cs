@@ -36,6 +36,28 @@ static async Task Start()
         RequirePlainPath(file);
         filesByUrl.Add("/" + asset, file.FullName);
     }
+    // Identify the actual deployed application, including launcher-only changes,
+    // without depending on Git metadata (excluded from source Docker builds),
+    // original game data, server state, accounts, or credentials.
+    using var buildHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    void HashBuildFile(string logicalName, string filePath)
+    {
+        buildHash.AppendData(Encoding.UTF8.GetBytes(logicalName + "\0"));
+        using var stream = File.OpenRead(filePath);
+        buildHash.AppendData(SHA256.HashData(stream));
+    }
+    foreach (var asset in filesByUrl.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        HashBuildFile("web:" + asset.Key, asset.Value);
+    var serverAssembly = typeof(AccountStore).Assembly.Location;
+    HashBuildFile("api:SourCream.SelfHost.dll", serverAssembly);
+    foreach (var name in new[] { "SourCream.SelfHost.deps.json", "SourCream.SelfHost.runtimeconfig.json" })
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, name);
+        if (File.Exists(path)) HashBuildFile("api:" + name, path);
+    }
+    var buildId = Hex(buildHash.GetHashAndReset())[..12];
+    var loginPage = AccountStore.LoginPage.Replace("__SC_BUILD_ID__", buildId, StringComparison.Ordinal);
+
     var indexFile = filesByUrl["/index.html"];
     var index = File.ReadAllText(indexFile);
     const string head = "</head>";
@@ -127,7 +149,7 @@ static async Task Start()
             {
                 if (!legacyBasic && get && (path == "/" || path == "/index.html"))
                 {
-                    await Results.Content(AccountStore.LoginPage,"text/html; charset=utf-8").ExecuteAsync(http);
+                    await Results.Content(loginPage,"text/html; charset=utf-8").ExecuteAsync(http);
                     return;
                 }
                 if (legacyBasic) http.Response.Headers.WWWAuthenticate = "Basic realm=\"Sour Cream\", charset=\"UTF-8\"";
