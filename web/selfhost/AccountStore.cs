@@ -104,6 +104,11 @@ sealed class AccountStore
         return r.Read() ? ReadAccount(r) : null;
     }
 
+    // A request may have been authenticated before its body arrived. Recheck
+    // the actual session immediately before sensitive writes.
+    public bool CurrentBrowserSession(HttpContext http) => http.Items["legacy-basic"] is true ||
+        http.Items["account"] is Account account && Authenticate(http)?.Id == account.Id;
+
     public void Map(WebApplication app)
     {
         app.MapPost("/api/auth/login", (Delegate)Login);
@@ -194,6 +199,7 @@ sealed class AccountStore
         if (input is null || !ValidUser(input.Username) || !ValidPassword(input.Password)) return Results.BadRequest();
         var account = new Account(Guid.NewGuid().ToString("N"), input.Username!,false,true);
         var hash = hasher.HashPassword(account,input.Password!);
+        if (!CurrentBrowserSession(http)) return Results.Unauthorized();
         using var c = Open();
         using var tx = c.BeginTransaction(deferred:false);
         if ((long)Cmd(c,tx,"SELECT count(*) FROM account").ExecuteScalar()! >= MaxAccounts) return Results.StatusCode(507);
@@ -215,6 +221,7 @@ sealed class AccountStore
         var account = FindById(id);
         if (account == null) return Results.NotFound();
         var hash = input.Password == null ? null : hasher.HashPassword(account,input.Password);
+        if (!CurrentBrowserSession(http)) return Results.Unauthorized();
         using var c = Open();
         using var tx = c.BeginTransaction(deferred:false);
         if (hash != null) Cmd(c,tx,"UPDATE account SET password=$hash WHERE id=$id",("$hash",hash),("$id",id)).ExecuteNonQuery();
@@ -312,7 +319,7 @@ sealed class AccountStore
         <label class="check"><input id="remember" type="checkbox"> Keep me signed in for 30 days</label>
         <button class="primary" type="submit">Access command</button><p id="result" role="status"></p></form></section>
         <p class="auth-build"><span>Installed build</span> <code id="build-id">__SC_BUILD_ID__</code></p></main>
-        <script type="module">
+        <script type="module" nonce="__SC_LOGIN_NONCE__">
         import {initI18n,setText} from "/i18n.mjs";
         initI18n();
         document.querySelector('#login').addEventListener('submit',async e=>{

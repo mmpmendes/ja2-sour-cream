@@ -41,10 +41,18 @@ sealed partial class SaveStore
         return q.ExecuteScalar() is not null;
     }
 
-    void MapDevices(WebApplication app)
+    // Device management always belongs to the bootstrap owner. Enforce this
+    // at each endpoint independently of the spelling of the request path.
+    static bool CanManageDevices(HttpContext http) =>
+        http.Items["account"] is AccountStore.Account { Id: AccountStore.OwnerId, Admin: true } &&
+        (http.Items["legacy-basic"] is true || http.Request.Headers["X-SourCream-Account"] == AccountStore.OwnerId) &&
+        !http.Items.ContainsKey(DeviceDigestKey);
+
+    void MapDevices(WebApplication app, Func<HttpContext,bool> currentBrowserSession)
     {
-        app.MapGet("/api/devices", () =>
+        app.MapGet("/api/devices", (HttpContext http) =>
         {
+            if (!CanManageDevices(http)) return Results.StatusCode(403);
             using var c = Open();
             using var q = Cmd(c, null, "SELECT id,name,created FROM device ORDER BY created,id");
             using var r = q.ExecuteReader();
@@ -52,21 +60,22 @@ sealed partial class SaveStore
             while (r.Read()) devices.Add(new Device(r.GetString(0), r.GetString(1), r.GetString(2)));
             return Results.Json(new { devices });
         });
-        app.MapPost("/api/devices", (Delegate)PairDevice);
+        app.MapPost("/api/devices", (Delegate)((HttpContext http) => PairDevice(http,currentBrowserSession)));
         app.MapDelete("/api/devices/{id}", (HttpContext http, string id) =>
         {
-            if (!AllowWrite(http.Request)) return Results.StatusCode(403);
+            if (!CanManageDevices(http) || !AllowWrite(http.Request)) return Results.StatusCode(403);
             if (id.Length != 32 || !LowerHex(id)) return Results.NotFound();
+            if (!currentBrowserSession(http)) return Results.Unauthorized();
             using var c = Open();
             using var q = Cmd(c, null, "DELETE FROM device WHERE id=$id", ("$id", id));
             return q.ExecuteNonQuery() == 1 ? Results.NoContent() : Results.NotFound();
         });
     }
 
-    async Task<IResult> PairDevice(HttpContext http)
+    async Task<IResult> PairDevice(HttpContext http, Func<HttpContext,bool> currentBrowserSession)
     {
         var request = http.Request;
-        if (!AllowWrite(request)) return Results.StatusCode(403);
+        if (!CanManageDevices(http) || !AllowWrite(request)) return Results.StatusCode(403);
         if (!request.HasJsonContentType()) return Results.StatusCode(415);
         const int maxBody = 1024;
         if (request.ContentLength > maxBody) return Results.StatusCode(413);
@@ -87,6 +96,7 @@ sealed partial class SaveStore
         catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { return Results.BadRequest(); }
         if (name.Length == 0 || Encoding.UTF8.GetByteCount(name) > 80) return Results.BadRequest();
         var key = name.ToLowerInvariant();
+        if (!currentBrowserSession(http)) return Results.Unauthorized();
         using var c = Open();
         using var tx = c.BeginTransaction(deferred: false);
         using var duplicate = Cmd(c, tx, "SELECT 1 FROM device WHERE key=$key", ("$key", key));

@@ -4,6 +4,7 @@ Usage: python3 accounts-smoke.py /absolute/path/SourCream.SelfHost.dll
 import base64
 import hashlib
 import http.cookiejar
+import http.client
 import json
 import os
 from pathlib import Path
@@ -97,6 +98,17 @@ with tempfile.TemporaryDirectory() as td:
         owner,alice,bob,other=opener(),opener(),opener(),opener()
         code,body,h=req(other,"/")
         assert code==200 and b"Identify yourself" in body and not h.get("WWW-Authenticate")
+        import re
+        assert h.get("X-Frame-Options")=="DENY"
+        assert h.get("Cross-Origin-Resource-Policy")=="same-origin"
+        csp=h.get("Content-Security-Policy", "")
+        assert "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
+        assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp
+        nonce=re.search(rb'<script type="module" nonce="([A-Za-z0-9+/=]+)"',body).group(1).decode()
+        assert "'nonce-"+nonce+"'" in csp
+        _,body2,h2=req(other,"/")
+        assert nonce.encode() not in body2 and "'nonce-"+nonce+"'" not in h2.get("Content-Security-Policy", "")
+
         assert req(other,"/ja2.wasm")[0]==401
         assert req(other,"/api/saves")[0]==401
         basic="Basic "+base64.b64encode(("owner:"+OWNER).encode()).decode()
@@ -135,15 +147,47 @@ with tempfile.TemporaryDirectory() as td:
         assert put(bob,aid,"cross.sav",b)[0]==409
         assert req(bob,"/api/accounts",h={"X-SourCream-Account":bid})[0]==403
         assert req(alice,"/api/devices",h={"X-SourCream-Account":aid})[0]==403
+        # Authorization follows endpoint routing, not request casing or a
+        # trailing slash. A non-owner must never obtain device capabilities.
+        for path in ("/api/devices", "/API/DEVICES", "/Api/Devices/", "/api/DEVICES"):
+            assert req(alice,path,h=auth_headers(aid))[0]==403
+            assert req(alice,path,"POST",{"name":"Unauthorized fixture"},auth_headers(aid))[0]==403
+            assert req(alice,path.rstrip("/")+"/"+"b"*32,"DELETE",h=auth_headers(aid))[0]==403
+            assert req(owner,path,h=auth_headers("owner"))[0]==200
+        for path in ("/api/saves", "/API/SAVES", "/Api/Saves/"):
+            assert req(alice,path,h=auth_headers("owner"))[0]==409
+            assert req(alice,path,h=auth_headers(aid))[0]==200
+        for path in ("/API/DEVICES", "/Api/Devices/"):
+            assert req(other,path,h={"Authorization":BEARER})[0]==401
+        assert len(json.loads(req(owner,"/api/devices",h=auth_headers("owner"))[1])["devices"])==1
+
         assert login(alice,"Bob",BOB,expected=aid)[0]==409
         assert json.loads(saves(alice,aid)[1])["saves"][0]["id"]==ida
-        assert req(owner,"/api/accounts/"+aid,"PUT",{"active":False},auth_headers("owner"))[0]==204
+        # A browser upload admitted before account deactivation must not
+        # write after the operator has revoked that session.
+        jar=next(handler.cookiejar for handler in alice.handlers if isinstance(handler, urllib.request.HTTPCookieProcessor))
+        delayed=b"Q"*512
+        conn=http.client.HTTPConnection("127.0.0.1",port,timeout=10)
+        try:
+            conn.putrequest("PUT","/api/saves?name=revocation-fixture.sav")
+            for k,v in dict(auth_headers(aid), **{"Content-Type":"application/octet-stream",
+                "Content-Length":str(len(delayed)),"If-None-Match":"*",
+                "X-SourCream-Save-Sha256":hashlib.sha256(delayed).hexdigest(),
+                "Cookie":"; ".join(f"{cookie.name}={cookie.value}" for cookie in jar)}).items():
+                conn.putheader(k,v)
+            conn.endheaders();conn.send(delayed[:128]);time.sleep(.4)
+            assert req(owner,"/api/accounts/"+aid,"PUT",{"active":False},auth_headers("owner"))[0]==204
+            conn.send(delayed[128:]);response=conn.getresponse()
+            assert response.status==401, "Revoked session completed an in-flight write"
+            response.read()
+        finally:conn.close()
         assert saves(alice,aid)[0]==401
         assert login(alice,"Alice",ALICE)[0]==401
         assert req(owner,"/api/accounts/"+aid,"PUT",{"active":True,"password":"new-alice-pass-123"},auth_headers("owner"))[0]==204
         assert login(alice,"Alice",ALICE)[0]==401
         assert login(alice,"Alice","new-alice-pass-123")[0]==200
         assert req(alice,"/api/saves/"+ida,h={"X-SourCream-Account":aid})[1]==a
+        assert all(save["name"]!="revocation-fixture.sav" for save in json.loads(saves(alice,aid)[1])["saves"])
         assert req(alice,"/api/auth/logout","POST",h=auth_headers(aid,origin="https://evil.invalid"))[0]==403
         assert req(alice,"/api/auth/logout","POST",h=auth_headers(aid))[0]==204
         assert saves(alice,aid)[0]==401
