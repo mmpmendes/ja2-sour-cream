@@ -97,6 +97,17 @@ with tempfile.TemporaryDirectory() as td:
         owner,alice,bob,other=opener(),opener(),opener(),opener()
         code,body,h=req(other,"/")
         assert code==200 and b"Identify yourself" in body and not h.get("WWW-Authenticate")
+        import re
+        assert h.get("X-Frame-Options")=="DENY"
+        assert h.get("Cross-Origin-Resource-Policy")=="same-origin"
+        csp=h.get("Content-Security-Policy", "")
+        assert "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
+        assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp
+        nonce=re.search(rb'<script type="module" nonce="([A-Za-z0-9+/=]+)"',body).group(1).decode()
+        assert "'nonce-"+nonce+"'" in csp
+        _,body2,h2=req(other,"/")
+        assert nonce.encode() not in body2 and "'nonce-"+nonce+"'" not in h2.get("Content-Security-Policy", "")
+
         assert req(other,"/ja2.wasm")[0]==401
         assert req(other,"/api/saves")[0]==401
         basic="Basic "+base64.b64encode(("owner:"+OWNER).encode()).decode()

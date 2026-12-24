@@ -312,7 +312,7 @@ sealed class AccountStore
         <label class="check"><input id="remember" type="checkbox"> Keep me signed in for 30 days</label>
         <button class="primary" type="submit">Access command</button><p id="result" role="status"></p></form></section>
         <p class="auth-build"><span>Installed build</span> <code id="build-id">__SC_BUILD_ID__</code></p></main>
-        <script type="module">
+        <script type="module" nonce="__SC_LOGIN_NONCE__">
         import {initI18n,setText} from "/i18n.mjs";
         initI18n();
         document.querySelector('#login').addEventListener('submit',async e=>{

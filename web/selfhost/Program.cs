@@ -131,9 +131,11 @@ static async Task Start()
     await using var app = builder.Build();
     app.Use(async (http, next) =>
     {
-        http.Response.Headers.CacheControl = "private, no-store";
-        http.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        http.Response.Headers["Referrer-Policy"] = "no-referrer";
+        // Each login response gets a fresh script nonce. The WebAssembly
+        // launcher only needs same-origin scripts and WASM compilation, plus
+        // local blob media, never arbitrary inline JavaScript or framing.
+        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+        SetSecurityHeaders(http.Response.Headers, nonce);
         try
         {
             var path = http.Request.Path.Value ?? "";
@@ -149,7 +151,7 @@ static async Task Start()
             {
                 if (!legacyBasic && get && (path == "/" || path == "/index.html"))
                 {
-                    await Results.Content(loginPage,"text/html; charset=utf-8").ExecuteAsync(http);
+                    await Results.Content(loginPage.Replace("__SC_LOGIN_NONCE__",nonce,StringComparison.Ordinal),"text/html; charset=utf-8").ExecuteAsync(http);
                     return;
                 }
                 if (legacyBasic) http.Response.Headers.WWWAuthenticate = "Basic realm=\"Sour Cream\", charset=\"UTF-8\"";
@@ -174,7 +176,7 @@ static async Task Start()
         catch (Exception)
         {
             if (http.Response.HasStarted) http.Abort();
-            else { http.Response.Clear(); http.Response.Headers.CacheControl = "private, no-store"; http.Response.StatusCode = 500; }
+            else { http.Response.Clear(); SetSecurityHeaders(http.Response.Headers, nonce); http.Response.StatusCode = 500; }
         }
     });
 
@@ -241,6 +243,21 @@ static async Task Start()
     }
 
     await app.RunAsync();
+}
+
+static void SetSecurityHeaders(IHeaderDictionary headers, string nonce)
+{
+    headers.CacheControl = "private, no-store";
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["Referrer-Policy"] = "no-referrer";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Cross-Origin-Resource-Policy"] = "same-origin";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+    headers["Content-Security-Policy"] = "default-src 'self'; "
+        + $"script-src 'self' 'wasm-unsafe-eval' 'nonce-{nonce}'; "
+        + "style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
+        + "media-src 'self' blob: data:; worker-src 'self' blob:; "
+        + "object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'";
 }
 
 static string Required(string name) =>

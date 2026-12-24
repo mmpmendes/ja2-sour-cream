@@ -19,7 +19,7 @@ const { chromium } = require('playwright');
         const errors = [];
         page.on('pageerror', e => errors.push(e.message));
         page.on('console', m => {
-            if (/unrecoverable error|Game has been terminated|Invalid character given|unexpected WASM exception/i.test(m.text())) errors.push(m.text());
+            if (/unrecoverable error|Game has been terminated|Invalid character given|unexpected WASM exception|content security policy|violates the following.*directive/i.test(m.text())) errors.push(m.text());
         });
         await ctx.route(/^https?:/, r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
         await page.goto(base.href);
