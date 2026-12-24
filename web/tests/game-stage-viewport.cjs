@@ -30,7 +30,7 @@ const playwright = require('playwright');
                 });
                 const sizes = touch ? [[390,844],[915,412],[844,320],[740,280],[360,280],[390,640],[390,500]] :
                     [[1440,900],[1366,600],[1024,450],[640,320],[390,280],[1024,768]];
-                const check = async (label) => {
+                const check = async (label, capture = () => page.screenshot({scale:'css'})) => {
                     await page.waitForTimeout(300);
                     const f = await page.evaluate(() => {
                         const c = document.querySelector('#canvas');
@@ -51,7 +51,7 @@ const playwright = require('playwright');
                     assert.deepEqual(f.hits,['canvas','canvas'],label+' bottom edge is not interactive');
                     // A viewport screenshot (not a locator screenshot, which can auto-scroll)
                     // proves the bottom markers are actually visible in the composited page.
-                    const png = await page.screenshot({scale:'css'});
+                    const png = await capture();
                     const pixels = await page.evaluate(async ({data, points}) => {
                         const i = new Image(); i.src='data:image/png;base64,'+data; await i.decode();
                         const c = document.createElement('canvas'); c.width=i.width; c.height=i.height;
@@ -126,11 +126,33 @@ const playwright = require('playwright');
                 if (kind === 'chromium' && await page.evaluate(()=>document.fullscreenEnabled)) {
                     await page.locator('#fullscreen-game').click();
                     await page.waitForFunction(()=>document.fullscreenElement?.id==='game-stage');
-                    await page.setViewportSize({width:740,height:280});
-                    await check('740x280 fullscreen resize enlarged text');
-                    await page.locator('#fullscreen-game').click();
-                    await page.waitForFunction(()=>!document.fullscreenElement);
-                    await check('740x280 fullscreen exit enlarged text');
+                    // Headless shell forbids resizing a native fullscreen window.
+                    // Emulate the screen metrics instead, the same browser-level
+                    // resize event a rotation produces, and capture the actual
+                    // resized viewport (Playwright's stored size is still 640x320).
+                    const cdp = await context.newCDPSession(page);
+                    const width=740, height=280, deviceScaleFactor=touch?2:1;
+                    try {
+                        await cdp.send('Emulation.setDeviceMetricsOverride', {
+                            width,height,screenWidth:width,screenHeight:height,deviceScaleFactor,mobile:touch
+                        });
+                        await page.waitForFunction(({width,height})=>innerWidth===width && innerHeight===height &&
+                            document.fullscreenElement?.id==='game-stage',{width,height});
+                        await check('740x280 fullscreen resize enlarged text', async()=>{
+                            const {data} = await cdp.send('Page.captureScreenshot', {format:'png',captureBeyondViewport:true,
+                                clip:{x:0,y:0,width,height,scale:1/deviceScaleFactor}});
+                            const png=Buffer.from(data,'base64');
+                            assert.equal(png.readUInt32BE(16),width);
+                            assert.equal(png.readUInt32BE(20),height);
+                            return png;
+                        });
+                        await page.locator('#fullscreen-game').click();
+                        await page.waitForFunction(()=>!document.fullscreenElement);
+                        // Re-synchronize Playwright's own viewport bookkeeping
+                        // once the native shell is no longer fullscreen.
+                        await page.setViewportSize({width,height});
+                        await check('740x280 fullscreen exit enlarged text');
+                    } finally { await cdp.detach(); }
                 }
                 await context.close();
             }
