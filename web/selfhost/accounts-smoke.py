@@ -135,6 +135,20 @@ with tempfile.TemporaryDirectory() as td:
         assert put(bob,aid,"cross.sav",b)[0]==409
         assert req(bob,"/api/accounts",h={"X-SourCream-Account":bid})[0]==403
         assert req(alice,"/api/devices",h={"X-SourCream-Account":aid})[0]==403
+        # Authorization follows endpoint routing, not request casing or a
+        # trailing slash. A non-owner must never obtain device capabilities.
+        for path in ("/api/devices", "/API/DEVICES", "/Api/Devices/", "/api/DEVICES"):
+            assert req(alice,path,h=auth_headers(aid))[0]==403
+            assert req(alice,path,"POST",{"name":"Unauthorized fixture"},auth_headers(aid))[0]==403
+            assert req(alice,path.rstrip("/")+"/"+"b"*32,"DELETE",h=auth_headers(aid))[0]==403
+            assert req(owner,path,h=auth_headers("owner"))[0]==200
+        for path in ("/api/saves", "/API/SAVES", "/Api/Saves/"):
+            assert req(alice,path,h=auth_headers("owner"))[0]==409
+            assert req(alice,path,h=auth_headers(aid))[0]==200
+        for path in ("/API/DEVICES", "/Api/Devices/"):
+            assert req(other,path,h={"Authorization":BEARER})[0]==401
+        assert len(json.loads(req(owner,"/api/devices",h=auth_headers("owner"))[1])["devices"])==1
+
         assert login(alice,"Bob",BOB,expected=aid)[0]==409
         assert json.loads(saves(alice,aid)[1])["saves"][0]["id"]==ida
         assert req(owner,"/api/accounts/"+aid,"PUT",{"active":False},auth_headers("owner"))[0]==204

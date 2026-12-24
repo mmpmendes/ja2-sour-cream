@@ -41,10 +41,18 @@ sealed partial class SaveStore
         return q.ExecuteScalar() is not null;
     }
 
+    // Device management always belongs to the bootstrap owner. Enforce this
+    // at each endpoint independently of the spelling of the request path.
+    static bool CanManageDevices(HttpContext http) =>
+        http.Items["account"] is AccountStore.Account { Id: AccountStore.OwnerId, Admin: true } &&
+        (http.Items["legacy-basic"] is true || http.Request.Headers["X-SourCream-Account"] == AccountStore.OwnerId) &&
+        !http.Items.ContainsKey(DeviceDigestKey);
+
     void MapDevices(WebApplication app)
     {
-        app.MapGet("/api/devices", () =>
+        app.MapGet("/api/devices", (HttpContext http) =>
         {
+            if (!CanManageDevices(http)) return Results.StatusCode(403);
             using var c = Open();
             using var q = Cmd(c, null, "SELECT id,name,created FROM device ORDER BY created,id");
             using var r = q.ExecuteReader();
@@ -55,7 +63,7 @@ sealed partial class SaveStore
         app.MapPost("/api/devices", (Delegate)PairDevice);
         app.MapDelete("/api/devices/{id}", (HttpContext http, string id) =>
         {
-            if (!AllowWrite(http.Request)) return Results.StatusCode(403);
+            if (!CanManageDevices(http) || !AllowWrite(http.Request)) return Results.StatusCode(403);
             if (id.Length != 32 || !LowerHex(id)) return Results.NotFound();
             using var c = Open();
             using var q = Cmd(c, null, "DELETE FROM device WHERE id=$id", ("$id", id));
@@ -66,7 +74,7 @@ sealed partial class SaveStore
     async Task<IResult> PairDevice(HttpContext http)
     {
         var request = http.Request;
-        if (!AllowWrite(request)) return Results.StatusCode(403);
+        if (!CanManageDevices(http) || !AllowWrite(request)) return Results.StatusCode(403);
         if (!request.HasJsonContentType()) return Results.StatusCode(415);
         const int maxBody = 1024;
         if (request.ContentLength > maxBody) return Results.StatusCode(413);

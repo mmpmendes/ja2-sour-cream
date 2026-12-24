@@ -158,11 +158,14 @@ static async Task Start()
             }
             // An old open tab must never sync into a newly signed-in account.
             // Device tokens remain limited to the owner save routes.
-            if (!device && !basic && (path.StartsWith("/api/saves",StringComparison.Ordinal) ||
-                path.StartsWith("/api/devices",StringComparison.Ordinal)) &&
+            // Routing is case-insensitive. Match complete path segments with the
+            // same semantics, then enforce device ownership at the endpoint too.
+            var savesPath = http.Request.Path.StartsWithSegments("/api/saves", StringComparison.OrdinalIgnoreCase);
+            var devicesPath = http.Request.Path.StartsWithSegments("/api/devices", StringComparison.OrdinalIgnoreCase);
+            if (!device && !basic && (savesPath || devicesPath) &&
                 http.Request.Headers["X-SourCream-Account"] != account.Id)
             { http.Response.StatusCode = 409; return; }
-            if (path.StartsWith("/api/devices",StringComparison.Ordinal) && account.Id != AccountStore.OwnerId)
+            if (devicesPath && account.Id != AccountStore.OwnerId)
             { http.Response.StatusCode = 403; return; }
             http.Items["account"] = account;
             if (basic) http.Items["legacy-basic"] = true;
