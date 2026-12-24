@@ -12,6 +12,7 @@ const fs = require('node:fs/promises');
         const page=await browser.newPage({locale:'pt-PT',viewport:{width:1440,height:900}});
         const errors=[], external=[];
         page.on('pageerror',e=>errors.push(e.message));
+        page.on('console',m=>{if(/content security policy|violates the following.*directive/i.test(m.text())) errors.push(m.text());});
         await page.route(/^https?:/,r=>{
             if(new URL(r.request().url()).origin===base.origin)return r.continue();
             external.push(r.request().url());return r.abort();

@@ -14,6 +14,8 @@ const fs = require('node:fs/promises');
         const page=await context.newPage();
         const errors=[], unexpected=[];
         context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+        context.on('page',p=>p.on('console',m=>{if(/content security policy|violates the following.*directive/i.test(m.text())) errors.push(m.text());}));
+        page.on('console',m=>{if(/content security policy|violates the following.*directive/i.test(m.text())) errors.push(m.text());});
         page.on('pageerror',e=>errors.push(e.message));
         await context.route(/^https?:/, r=>{
             if(new URL(r.request().url()).origin===base.origin)return r.continue();
