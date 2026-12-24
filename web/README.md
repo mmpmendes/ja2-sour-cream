@@ -96,8 +96,37 @@ SOURCREAM_REAL_GAME=1 JA2_ORIGINAL_GAME_DIR=/path/to/Data \
   /path/to/SourCream.SelfHost.dll /path/to/staged-site fullscreen-real-smoke.cjs
 ```
 
-The CI layout test separately exercises the real launcher fullscreen entry
-and exit handlers without requiring original game assets.
+The CI viewport regression (`web/tests/game-stage-viewport.cjs`) exercises the
+real launcher fullscreen entry/exit handlers in Chromium and windowed layout
+in Chromium, Firefox and WebKit
+without requiring original game assets. A synthetic 640×480 framebuffer has
+contrasting markers on the bottom edge; the test checks the actual viewport
+screenshot, hit testing, aspect ratio and visible bounds at desktop, portrait,
+short landscape and split-screen dimensions, including enlarged text and
+resizing while fullscreen. The launcher overlays a compact vertical rail of
+accessible icon controls in the upper-right corner, without allocating space
+from the game viewport. The arrow collapses the controls to the right, with a
+short animation and a reduced-motion alternative. The browser remembers the
+choice. The regression checks that hiding and showing the rail leaves the game
+rectangle and lower controls unchanged.
+
+The optional real-game regression also compares the lower control region and
+checks rotation, short landscape, entering/exiting fullscreen and a resize while
+fullscreen. It can run without the private API using a local staged preview and
+original Data folder (the browser imports the folder locally; it is not uploaded):
+
+```bash
+SOURCREAM_REAL_GAME=1 JA2_ORIGINAL_GAME_DIR=/path/to/Data \
+  node web/tests/fullscreen-real-smoke.cjs http://127.0.0.1:8752/
+```
+
+Set `JA2_QA_SAVE=/path/to/disposable-test.sav` to also load a disposable QA
+save, compare the campaign frame and its lower controls in windowed/fullscreen
+mode, and confirm the imported bytes are unchanged.
+
+This test uses a fresh browser profile, blocks external requests and does not
+modify original files. Keep the optional real-game test on a licensed local data
+copy; the regular CI test intentionally does not use any original game data.
 
 ## Browser saves and periodic autosave
 
@@ -176,3 +205,13 @@ The Web CI checks all three browser engines on Linux; WebKit is an engine
 compatibility test, not a physical iOS/Safari-device test.
 
 Actual deployment and private server configuration are unchanged.
+
+### Installed build identifier (self-hosted)
+
+The sign-in page displays a small, copyable 12-hex build ID. It is calculated
+from the exact served launcher, WebAssembly resources, and published API assembly
+and dependency manifests, not from personal data, accounts, credentials or save
+files. Identical artifacts have the same ID across container restarts; a CSS-only
+launcher rebuild changes it. Docker deliberately excludes the Git tree, so this
+is a deployed-content fingerprint rather than an unverified Git commit claim.
+No additional install step or environment variable is required.

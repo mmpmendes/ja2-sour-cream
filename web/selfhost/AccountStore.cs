@@ -310,7 +310,8 @@ sealed class AccountStore
         <label for="username">Username</label><input id="username" autocomplete="username" required maxlength="64">
         <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" maxlength="1024" required>
         <label class="check"><input id="remember" type="checkbox"> Keep me signed in for 30 days</label>
-        <button class="primary" type="submit">Access command</button><p id="result" role="status"></p></form></section></main>
+        <button class="primary" type="submit">Access command</button><p id="result" role="status"></p></form></section>
+        <p class="auth-build"><span>Installed build</span> <code id="build-id">__SC_BUILD_ID__</code></p></main>
         <script type="module">
         import {initI18n,setText} from "/i18n.mjs";
         initI18n();

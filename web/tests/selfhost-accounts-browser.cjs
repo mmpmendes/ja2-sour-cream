@@ -19,8 +19,13 @@ const fs = require('node:fs/promises');
             if(new URL(r.request().url()).origin===base.origin)return r.continue();
             unexpected.push(r.request().url());return r.abort();
         });
+        let buildId;
         async function login(p,user,pw) {
             await p.goto(base.href);
+            const displayedBuild = await p.locator('#build-id').textContent();
+            assert.match(displayedBuild,/^[a-f0-9]{12}$/i);
+            if (buildId) assert.equal(displayedBuild,buildId,'Build ID remains constant across accounts');
+            buildId=displayedBuild;
             await p.locator('#username').fill(user);
             await p.locator('#password').fill(pw);
             await p.locator('#login button').click();

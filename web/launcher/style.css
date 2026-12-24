@@ -152,17 +152,64 @@ progress::-webkit-progress-bar { background: #111511; }
 progress::-webkit-progress-value { background: repeating-linear-gradient(90deg,#c59b57 0 9px,#ac8041 9px 11px); }
 progress::-moz-progress-bar { background: #c59b57; }
 .game-stage { display: block; min-width: 0; }
-.game-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
-.game-label { display: none; color: var(--muted); margin-right: auto; }
+.game-toolbar { display: flex; justify-content: flex-end; }
+.game-toolbar-actions { display: flex; gap: .35rem; }
+.game-toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
+.game-toolbar button svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.game-toolbar .game-rail-toggle { display: none; }
+.game-fullscreen-exit, #fullscreen-game[aria-pressed="true"] .game-fullscreen-enter { display: none; }
+#fullscreen-game[aria-pressed="true"] .game-fullscreen-exit { display: block; }
 canvas { display: block; max-width: 100%; height: auto; aspect-ratio: 4 / 3; background: #000; touch-action: none; margin-inline: auto; }
 .game-active .masthead { display: none; }
-.game-active .game-stage { margin-bottom: 1rem; order: -1; background: #0d100e; border: 1px solid #8b7854; padding: .35rem; }
+/* Keep the viewport independent of the rail, regardless of its state or language. */
+.game-active .game-stage { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); flex: none;
+  height: calc(100dvh - 2rem); margin-bottom: 1rem; order: -1; overflow: clip;
+  background: #0d100e; border: 1px solid #8b7854; padding: .35rem; }
+.game-viewport { display: grid; place-items: center; min-width: 0; min-height: 0; container-type: size; }
+.game-viewport:has(canvas[hidden]) { display: none; }
 main:has(.game-stage canvas:not([hidden])) { display: flex; flex-direction: column; }
-.game-active .game-toolbar { padding: .1rem .25rem .4rem; }
-.game-active .game-label { display: inline; }
-.game-active canvas { width: min(100%, calc((100dvh - 5.5rem) * 4 / 3), 1280px); height: auto; image-rendering: pixelated; }
-.game-stage:fullscreen { display: flex; flex-direction: column; justify-content: center; border: none; background: #080a09; }
-.game-stage:fullscreen canvas { width: min(100%, calc((100dvh - 4.5rem) * 4 / 3)); }
+.game-active .game-toolbar { position: absolute; z-index: 3; top: .35rem; right: .35rem; display: flex;
+  flex-direction: column; align-items: flex-end; gap: .25rem; pointer-events: none; }
+.game-active .game-toolbar-actions { display: flex; flex-direction: column; align-items: center; gap: .3rem;
+  transform: translateX(0); opacity: 1; visibility: visible;
+  transition: transform 230ms cubic-bezier(.22,.7,.25,1), opacity 170ms ease, visibility 0s; }
+.game-active .game-toolbar[data-collapsed="true"] .game-toolbar-actions {
+  transform: translateX(calc(100% + .5rem)); opacity: 0; visibility: hidden;
+  transition: transform 230ms cubic-bezier(.22,.7,.25,1), opacity 170ms ease, visibility 0s 230ms; }
+.game-active .game-toolbar button { position: relative; width: 44px; height: 44px; min-height: 44px;
+  padding: 0; border-width: 2px; pointer-events: auto; }
+.game-active .game-toolbar .game-rail-toggle { display: inline-flex; width: 44px; height: 30px; min-height: 30px;
+  color: #d7c6a1; background: transparent; border: 0; box-shadow: none; }
+.game-active .game-rail-toggle::before { content: ''; position: absolute; width: 23px; height: 23px;
+  top: 50%; left: 50%; transform: translate(-50%, -50%); background: #20231dcc; border: 1px solid #8b7854; }
+.game-active .game-rail-toggle svg { position: relative; width: 16px; height: 16px; transition: transform 230ms ease; }
+.game-toolbar[data-collapsed="true"] .game-rail-toggle svg { transform: rotate(180deg); }
+.game-active .game-icon-label { position: absolute; width: 1px; height: 1px; padding: 0;
+  margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.game-active .game-toolbar[data-collapsed="true"] .game-toolbar-actions button { pointer-events: none; }
+.game-active .game-toolbar[data-save-state="warning"] .game-rail-toggle::after,
+.game-active .game-toolbar[data-save-state="busy"] .game-rail-toggle::after,
+.game-active #game-save-indicator.attention::after,
+.game-active #game-save-indicator.working::after { content: ''; position: absolute; top: 3px; right: 3px;
+  width: 7px; height: 7px; border-radius: 50%; background: #f0ad5d; box-shadow: 0 0 0 1px #171713; }
+.game-active .game-toolbar[data-save-state="busy"] .game-rail-toggle::after,
+.game-active #game-save-indicator.working::after { background: #c0d29a; }
+.game-active canvas { width: min(100cqw, calc(100cqh * 4 / 3), 1280px); height: auto; max-width: 100%; image-rendering: pixelated; }
+.game-active .game-stage:fullscreen { height: 100dvh; width: 100%; border: none; margin: 0; background: #080a09; }
+.game-stage:fullscreen canvas { width: min(100cqw, calc(100cqh * 4 / 3)); }
+@media (pointer: coarse) {
+  .game-active .game-toolbar .game-rail-toggle { width: 44px; height: 44px; min-height: 44px; }
+}
+@media (max-height: 220px) {
+  .game-active .game-toolbar { gap: .15rem; }
+  .game-active .game-toolbar-actions { gap: .15rem; }
+  .game-active .game-toolbar button { width: 36px; height: 36px; min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-active .game-toolbar-actions, .game-active .game-toolbar[data-collapsed="true"] .game-toolbar-actions,
+  .game-active .game-rail-toggle svg { transition: none; }
+}
 [hidden] { display: none !important; }
 dialog { background: #292822; color: var(--ink); border: 2px solid #8b7854; box-shadow: 0 12px 40px #000a; padding: 1rem; max-width: min(94vw,58rem); max-height: 92dvh; overflow: auto; }
 dialog::backdrop { background: #100f0cd9; }
@@ -182,22 +229,15 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
   footer { flex-wrap: wrap; }
 }
 @media (pointer: coarse) and (orientation: landscape) {
-  canvas { max-width: min(100%, calc((100dvh - 1rem) * 4 / 3)); }
   .game-active main { padding: .25rem; }
-  .game-active .game-stage { padding: .15rem; }
-  .game-active canvas { width: min(100%, calc((100dvh - 3.8rem) * 4 / 3)); }
-  .game-active .game-toolbar button { min-height: 2.5rem; padding-block: .2rem; }
+  .game-active .game-stage { height: calc(100dvh - .5rem); padding: .15rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 /* The transfer readout takes priority over decorative briefing content. */
 .command-column:has(#server-progress:not([hidden])) #server-progress { order: -1; }
 #game-save-indicator.attention { --cap: #68512d; --cap-dark: #392b18; --edge-light: #dfab66; --edge-dark: #654624; --edge-inner: #a17d47; --label: #fff1ca; }
 #field-log:focus { outline: 2px solid #e7b66e; outline-offset: 3px; }
-@media (max-width: 500px) {
-  .game-active .game-label { display: none; }
-  .game-active .game-toolbar { justify-content: center; }
-  .game-active .game-toolbar button { font-size: .82rem; padding-inline: .5rem; }
-}
+
 #recent-saves { list-style: none; margin: 0; padding: 0; border-top: 1px solid #63573f; }
 #recent-saves li { display: grid; gap: .1rem; padding: .5rem .3rem; border-bottom: 1px solid #63573f; }
 #recent-saves li span { overflow-wrap: anywhere; color: var(--ink); font-weight: 650; }
@@ -205,7 +245,10 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
 .auth-shell { max-width: 46rem; }
 .auth-shell .masthead { margin-bottom: 1.5rem; }
 .auth-panel { max-width: 31rem; margin: auto; }
-.auth-panel input { width: 100%; }
+.auth-panel input:not([type="checkbox"]) { width: 100%; }
+.auth-panel .check input { flex: 0 0 auto; }
+.auth-build { max-width: 31rem; margin: .65rem auto 0; text-align: right; color: #b9b2a2; font: .68rem/1.5 ui-monospace, monospace; letter-spacing: .035em; }
+.auth-build code { color: #d3c7b1; user-select: all; }
 #accounts-dialog,#reauth-dialog { width: min(94vw, 36rem); }
 #account-list { display:grid; gap:.7rem; list-style:none; padding:0; margin:0; }
 #account-list li { display:grid; gap:.5rem; border-top:1px solid #63573f; padding:.7rem 0; }

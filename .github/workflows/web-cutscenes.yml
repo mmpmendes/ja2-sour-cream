@@ -90,10 +90,12 @@ jobs:
           node web/tests/command-center-layout.cjs "$url" firefox
           node web/tests/command-center-layout.cjs "$url" webkit
           for kind in chromium firefox webkit; do node web/tests/command-center-layout.cjs "$url" "$kind" pt-PT; done
+          for kind in chromium firefox webkit; do node web/tests/game-stage-viewport.cjs "$url" "$kind"; done
           node web/tests/selfhost-progress-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-cache-smoke.cjs "$RUNNER_TEMP/web-preview"
           node web/tests/selfhost-devices-smoke.cjs
           node web/tests/cutscenes-smoke.cjs "$url" "$RUNNER_TEMP/splashscreen.webm"
           dotnet build web/selfhost/SourCream.SelfHost.csproj -c Release
           bash web/tests/selfhost-accounts-browser.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview"
+          bash web/tests/selfhost-build-identity.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview"
           bash web/tests/selfhost-accounts-browser.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll" "$RUNNER_TEMP/web-preview" pt-pt-launcher-smoke.cjs

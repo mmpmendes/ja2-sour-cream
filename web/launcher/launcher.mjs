@@ -11,6 +11,42 @@ const canvas = document.querySelector('#canvas');
 const reload = document.querySelector('#reload');
 const gameStage = document.querySelector('#game-stage');
 const fullscreenGame = document.querySelector('#fullscreen-game');
+const gameToolbar = document.querySelector('.game-toolbar');
+const gameToolbarToggle = document.querySelector('#game-toolbar-toggle');
+const gameToolbarActions = document.querySelector('#game-toolbar-actions');
+const railPreferenceKey = 'sour-cream-game-rail-collapsed-v1';
+let preferredRailCollapsed = false;
+try { preferredRailCollapsed = localStorage.getItem(railPreferenceKey) === '1'; }
+catch { /* The preference is optional. */ }
+function setIconLabel(button, label) {
+    setText(button.querySelector('.game-icon-label'), label);
+    button.title = t(label);
+}
+function updateRailLabel() {
+    const collapsed = gameToolbar.dataset.collapsed === 'true';
+    const label = collapsed ? 'Show game controls' : 'Hide game controls';
+    setIconLabel(gameToolbarToggle, label);
+    const saveState = gameToolbar.dataset.saveState;
+    const saveLabel = saveState === 'warning' ? 'Saves: check log' : saveState === 'busy' ? 'Saves: working' : '';
+    gameToolbarToggle.setAttribute('aria-label', t(label) + (collapsed && saveLabel ? '. ' + t(saveLabel) : ''));
+}
+function setRailCollapsed(collapsed, remember = false) {
+    gameToolbar.dataset.collapsed = String(collapsed);
+    gameToolbarToggle.setAttribute('aria-expanded', String(!collapsed));
+    gameToolbarActions.inert = collapsed;
+    updateRailLabel();
+    if (remember) {
+        preferredRailCollapsed = collapsed;
+        try { localStorage.setItem(railPreferenceKey, collapsed ? '1' : '0'); }
+        catch { /* The preference is optional. */ }
+    }
+}
+gameToolbarToggle.addEventListener('click', event => {
+    const collapsed = gameToolbar.dataset.collapsed !== 'true';
+    setRailCollapsed(collapsed, true);
+    if (collapsed && event.detail > 0 && !canvas.hidden) canvas.focus({preventScroll: true});
+});
+
 const saveSummary = document.querySelector('#save-summary');
 const recentSaves = document.querySelector('#recent-saves');
 let lastRecentKey = '';
@@ -23,7 +59,9 @@ gameSaveIndicator.addEventListener('click', async () => {
     document.querySelector('#field-log').scrollIntoView({block: 'center'});
 });
 function updateFullscreen() {
-    setText(fullscreenGame, document.fullscreenElement === gameStage ? 'Exit fullscreen' : 'Fullscreen');
+    const active = document.fullscreenElement === gameStage;
+    setIconLabel(fullscreenGame, active ? 'Exit fullscreen' : 'Fullscreen');
+    fullscreenGame.setAttribute('aria-pressed', String(active));
 }
 fullscreenGame.addEventListener('click', async () => {
     try {
@@ -330,7 +368,10 @@ function refreshGameSaveIndicator() {
     const remoteStatus = rawText(syncStatus);
     const warning = /temporary|cannot|failed|not stored|lost|will lose|unavailable|offline|conflict|newer or additional|kept locally|outside the server/i.test(local + ' ' + remoteStatus);
     const busy = /saving to|synchronizing saves|retrying/i.test(local + ' ' + remoteStatus);
-    setText(gameSaveIndicator, warning ? 'Saves: check log' : busy ? 'Saves: working' : 'Save status');
+    setIconLabel(gameSaveIndicator, warning ? 'Saves: check log' : busy ? 'Saves: working' : 'Save status');
+    gameToolbar.dataset.saveState = warning ? 'warning' : busy ? 'busy' : 'ready';
+    updateRailLabel();
+    gameSaveIndicator.classList.toggle('working', busy && !warning);
     gameSaveIndicator.classList.toggle('attention', warning);
     gameSaveIndicator.title = [local, remoteStatus].filter(Boolean).map(t).join(' ');
     gameSaveIndicator.setAttribute('aria-label', t('Save status.') + ' ' + gameSaveIndicator.title + ' ' + t('Open field log.'));
@@ -718,12 +759,14 @@ function frameActiveGame() {
     frameGame = requestAnimationFrame(() => {
         frameGame = requestAnimationFrame(() => {
             if (!canvas.hidden && document.activeElement === canvas && !movieDialog.open) {
-                canvas.scrollIntoView({block: 'center', inline: 'nearest'});
+                if (!document.fullscreenElement) gameStage.scrollIntoView({block: 'nearest', inline: 'nearest'});
             }
         });
     });
 }
 landscape.addEventListener('change', frameActiveGame);
+window.addEventListener('resize', frameActiveGame);
+window.visualViewport?.addEventListener('resize', frameActiveGame);
 
 
 function say(message) { setText(status, message); }
@@ -737,6 +780,7 @@ function showFailure(message) {
     document.body.classList.remove('game-active');
     fullscreenGame.hidden = true;
     gameSaveIndicator.hidden = true;
+    setRailCollapsed(false); // The recovery action must stay reachable.
     if (document.fullscreenElement === gameStage) document.exitFullscreen().catch(() => {});
     reload.hidden = false;
     say(message);
@@ -883,6 +927,8 @@ play.addEventListener('click', () => {
     document.body.classList.add('game-active');
     fullscreenGame.hidden = !document.fullscreenEnabled || !gameStage.requestFullscreen;
     gameSaveIndicator.hidden = false;
+    setRailCollapsed(preferredRailCollapsed);
+    updateFullscreen();
     refreshGameSaveIndicator();
     canvas.focus({preventScroll: true});
     frameActiveGame();
