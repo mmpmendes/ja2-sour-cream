@@ -183,7 +183,7 @@ static async Task Start()
     accounts.Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0
-        ? Results.Json(new { version, totalBytes = total, files = publicFiles })
+        ? Results.Json(new { version, buildId, totalBytes = total, files = publicFiles })
         : Results.StatusCode(503));
     app.MapGet("/api/game/files/{id}", (string id) =>
     {

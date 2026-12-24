@@ -72,6 +72,17 @@ HTTPS also enables browser storage and integrity APIs.
 
 ## Browser game cache (Phase 2)
 
+The first server-data selection can download the original files. Subsequent
+visits automatically prepare the cached dataset unless automatic loading is
+disabled. Each visit still fetches the authenticated manifest. The launcher
+rechecks SHA-256 every seven days, after a server build or dataset change,
+when local file metadata changes, or on an explicit **Verify server game
+data** action. New downloads are always verified. Recent verified entries
+can be read directly, but missing files and detected corrupt files are
+downloaded again. The engine still needs to load its files into memory.
+Clearing cache, disabling it, or selecting local data preserves the manual
+workflow; game saves are not removed.
+
 - **Keep game data on this browser** is enabled by default for this private,
   authenticated server. First load may transfer nearly 1 GiB. Subsequent loads
   fetch the authenticated manifest, reuse verified blobs by SHA-256, and only

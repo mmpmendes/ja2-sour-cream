@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {clearFolder, gameRoot, importFolder, planFolder, planRemote, importRemote} from '../launcher/import.mjs';
+import {clearFolder, gameRoot, importFolder, planFolder, planRemote, importRemote, verificationCurrent, integrityInterval} from '../launcher/import.mjs';
 
 const file = (path, contents = 'p', size = contents.length) => ({
     webkitRelativePath: path, size,
@@ -159,4 +159,19 @@ test('bad checksum, truncated/oversized transfer and cancellation clean up', asy
         }));
         assert.equal(fs.analyzePath(gameRoot).exists,false);
     }
+});
+
+
+test('cache verification expires and is scoped to the deployed build and manifest', () => {
+    const plan = {buildId:'000000000001', version:'manifest-a'};
+    const now = 1760000000000;
+    const record = {...plan, verifiedAt:now};
+    assert.equal(verificationCurrent(record, plan, now), true);
+    assert.equal(verificationCurrent(record, plan, now + integrityInterval - 1), true);
+    assert.equal(verificationCurrent(record, plan, now + integrityInterval), false);
+    assert.equal(verificationCurrent(record, plan, now - 1), false);
+    assert.equal(verificationCurrent(record, {...plan, buildId:'000000000002'}, now), false);
+    assert.equal(verificationCurrent(record, {...plan, version:'manifest-b'}, now), false);
+    assert.equal(verificationCurrent(record, {...plan, buildId:null}, now), false);
+    assert.equal(verificationCurrent(null, plan, now), false);
 });

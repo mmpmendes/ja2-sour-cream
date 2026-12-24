@@ -2,7 +2,7 @@ import {initI18n, setText, rawText, t, uiLanguage, refreshFileInput} from './i18
 import {setupDeviceManager} from './devices.mjs';
 import {syncSaves, saveDigest, validName, validSize} from './sync.mjs';
 import {makeBackup, readBackup, makeRawSave, readRawSave, saveKey} from './backup.mjs';
-import {clearFolder, gameRoot, importFolder, planFolder, importRemote, clearGameCache} from './import.mjs';
+import {clearFolder, gameRoot, importFolder, planFolder, importRemote, clearGameCache, hasGameCache} from './import.mjs';
 
 const choose = document.querySelector('#game-directory');
 const play = document.querySelector('#play');
@@ -137,6 +137,23 @@ const cacheControls = document.querySelector('#server-cache-controls');
 const cacheEnabled = document.querySelector('#server-cache');
 const cacheClear = document.querySelector('#server-cache-clear');
 const cacheStatus = document.querySelector('#server-cache-status');
+const autoServer = document.querySelector('#server-auto');
+const sourceKey = 'sour-cream-server-source-v1';
+const cacheEnabledKey = 'sour-cream-server-cache-enabled-v1';
+const autoServerKey = 'sour-cream-server-auto-v1';
+function getPreference(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+}
+function setPreference(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* Optional preference */ }
+}
+cacheEnabled.checked = getPreference(cacheEnabledKey) !== '0';
+autoServer.checked = getPreference(autoServerKey) !== '0';
+cacheEnabled.addEventListener('change', () => {
+    setPreference(cacheEnabledKey, cacheEnabled.checked ? '1' : '0');
+    updateControls();
+});
+autoServer.addEventListener('change', () => setPreference(autoServerKey, autoServer.checked ? '1' : '0'));
 cacheControls.hidden = !allowServer;
 const cacheMessages = {
     enabled: 'Game cache enabled on this browser. The browser may reclaim storage.',
@@ -307,7 +324,7 @@ function reportDownload({stage, received, total, completed, count, cached, downl
         + (eta ? ` · ${mb(speed)} MB/s · about ${eta} s if remaining data is downloaded` : ''));
 }
 
-async function loadFromServer() {
+async function loadFromServer(automatic = false) {
     if (!allowServer || !ready || started || aborted || backupBusy || dataBusy) return;
     dataBusy = true;
     selected = false;
@@ -316,16 +333,18 @@ async function loadFromServer() {
     remote = {controller, startedAt: performance.now()};
     lastStage = '';
     panel.hidden = false;
-    panel.scrollIntoView({block: 'nearest'});
+    if (!automatic) panel.scrollIntoView({block: 'nearest'});
     retryDownload.hidden = true;
     cancel.hidden = false;
     updateControls();
     try {
         await importRemote(Module.FS, {signal: controller.signal, report: reportDownload, request:accountId ? accountFetch : fetch,
-            useCache: cacheEnabled.checked, onCache: state => {setText(cacheStatus, cacheMessages[state]);}});
+            useCache: cacheEnabled.checked, forceVerify: !automatic, onCache: state => {setText(cacheStatus, cacheMessages[state]);}});
         selected = true;
-        say('Server game data verified. Select Play to start.');
-        play.scrollIntoView({block: 'nearest'});
+        setPreference(sourceKey, 'server');
+        setText(useServer, 'Verify server game data');
+        say('Server game data is ready. Select Play to start.');
+        if (!automatic) play.scrollIntoView({block: 'nearest'});
     } catch (error) {
         setText(stageLabel, controller.signal.aborted ? 'Download canceled.' : 'Download failed.');
         setText(detail, controller.signal.aborted ? '' : (error.message || 'Could not load game data.'));
@@ -340,8 +359,8 @@ async function loadFromServer() {
 }
 
 useServer.hidden = !allowServer;
-useServer.addEventListener('click', loadFromServer);
-retryDownload.addEventListener('click', loadFromServer);
+useServer.addEventListener('click', () => loadFromServer());
+retryDownload.addEventListener('click', () => loadFromServer());
 cancel.addEventListener('click', () => remote?.controller.abort());
 cacheClear.addEventListener('click', async () => {
     if (!allowServer || !ready || started || aborted || backupBusy || dataBusy) return;
@@ -349,6 +368,7 @@ cacheClear.addEventListener('click', async () => {
     updateControls();
     try {
         await clearGameCache();
+        setPreference(sourceKey, 'ask');
         setText(cacheStatus, 'Game cache cleared. Your saves have not been changed.');
     } catch (error) {
         setText(cacheStatus, 'Could not clear game cache: ' + error.message);
@@ -504,6 +524,7 @@ function updateControls() {
     useServer.disabled = !allowServer || loadingUnavailable;
     retryDownload.disabled = useServer.disabled;
     cacheEnabled.disabled = useServer.disabled;
+    autoServer.disabled = useServer.disabled || !cacheEnabled.checked;
     cacheClear.disabled = useServer.disabled;
     exportSaves.disabled = !ready || backupBusy || dataBusy;
     refreshSaveChoices();
@@ -866,8 +887,17 @@ window.Module = {
             syncPanel.hidden = false;
             await runServerSync();
         }
-        ready = true;
         if (aborted) return;
+        const source = getPreference(sourceKey);
+        // Existing cached installs are migrated automatically. Fresh installs
+        // still consent to the first potentially large download.
+        const automatic = allowServer && cacheEnabled.checked && autoServer.checked &&
+            (source === 'server' || (source === null && await hasGameCache()));
+        ready = true;
+        if (automatic) {
+            await loadFromServer(true);
+            return;
+        }
         updateControls();
         say(allowServer
             ? (localSupported ? 'Use server game data or choose the local Data folder.' : 'Use server game data.')
@@ -903,6 +933,8 @@ choose.addEventListener('change', async () => {
             if (i === total || i % 16 === 0) say(`Reading local files: ${i} of ${total}`);
         });
         selected = true;
+        setPreference(sourceKey, 'local');
+        setText(useServer, 'Use server game data');
         updateControls();
         say(`Ready: ${plan.entries.length} files read locally. Select Play to start.`);
     } catch (error) {
