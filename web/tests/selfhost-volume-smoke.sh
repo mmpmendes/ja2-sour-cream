@@ -151,8 +151,12 @@ compose "$project" stop
 (umask 077; docker run --rm --read-only --network none --user 0:0 \
   -v "$volume:/state:ro" --entrypoint tar "$test_image" \
   -czf - -C /state . > "$tmp/state.tgz")
-tar -tzf "$tmp/state.tgz" | grep -q 'saves.sqlite3'
-tar -tzf "$tmp/state.tgz" | grep -q 'accounts.sqlite3'
+# Read the entire archive before checking it. grep -q on the pipe can
+# close it prematurely, causing tar to fail with SIGPIPE under pipefail.
+tar -tzf "$tmp/state.tgz" > "$tmp/state.entries"
+for database in saves.sqlite3 accounts.sqlite3 security-audit.sqlite3; do
+  grep -Fxq "./$database" "$tmp/state.entries"
+done
 compose "$project" down
 docker volume create --label "com.docker.compose.project=$restore" \
   --label com.docker.compose.volume=sourcream-state "$restored" >/dev/null

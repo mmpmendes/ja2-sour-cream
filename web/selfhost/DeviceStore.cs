@@ -48,7 +48,7 @@ sealed partial class SaveStore
         (http.Items["legacy-basic"] is true || http.Request.Headers["X-SourCream-Account"] == AccountStore.OwnerId) &&
         !http.Items.ContainsKey(DeviceDigestKey);
 
-    void MapDevices(WebApplication app, Func<HttpContext,bool> currentBrowserSession)
+    void MapDevices(WebApplication app, Func<HttpContext,bool> currentBrowserSession, SecurityAudit audit)
     {
         app.MapGet("/api/devices", (HttpContext http) =>
         {
@@ -60,7 +60,7 @@ sealed partial class SaveStore
             while (r.Read()) devices.Add(new Device(r.GetString(0), r.GetString(1), r.GetString(2)));
             return Results.Json(new { devices });
         });
-        app.MapPost("/api/devices", (Delegate)((HttpContext http) => PairDevice(http,currentBrowserSession)));
+        app.MapPost("/api/devices", (Delegate)((HttpContext http) => PairDevice(http,currentBrowserSession,audit)));
         app.MapDelete("/api/devices/{id}", (HttpContext http, string id) =>
         {
             if (!CanManageDevices(http) || !AllowWrite(http.Request)) return Results.StatusCode(403);
@@ -68,11 +68,13 @@ sealed partial class SaveStore
             if (!currentBrowserSession(http)) return Results.Unauthorized();
             using var c = Open();
             using var q = Cmd(c, null, "DELETE FROM device WHERE id=$id", ("$id", id));
-            return q.ExecuteNonQuery() == 1 ? Results.NoContent() : Results.NotFound();
+            if (q.ExecuteNonQuery() != 1) return Results.NotFound();
+            audit.Write("device-revoked","success",AccountStore.OwnerId,id);
+            return Results.NoContent();
         });
     }
 
-    async Task<IResult> PairDevice(HttpContext http, Func<HttpContext,bool> currentBrowserSession)
+    async Task<IResult> PairDevice(HttpContext http, Func<HttpContext,bool> currentBrowserSession, SecurityAudit audit)
     {
         var request = http.Request;
         if (!CanManageDevices(http) || !AllowWrite(request)) return Results.StatusCode(403);
@@ -111,6 +113,7 @@ sealed partial class SaveStore
             ("$key", key), ("$name", name), ("$created", now), ("$digest", digest));
         insert.ExecuteNonQuery();
         tx.Commit();
+        audit.Write("device-registered","success",AccountStore.OwnerId,id);
         return Results.Json(new { device = new Device(id, name, now), token = WebEncoders.Base64UrlEncode(raw) }, statusCode: 201);
     }
 

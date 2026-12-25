@@ -209,6 +209,13 @@
         </form>
         <p id="accounts-status" role="status"></p>
         <ul id="account-list"></ul>
+        <section id="security-audit-panel" aria-labelledby="security-audit-title">
+          <h3 id="security-audit-title">Security audit</h3>
+          <p>Recent events (UTC). Identifiers are pseudonymous; repeated limited requests are sampled.</p>
+          <button id="security-audit-refresh" type="button">Load security events</button>
+          <p id="security-audit-status" role="status"></p>
+          <ul id="security-audit-list"></ul>
+        </section>
         <button id="accounts-close" type="button">Close</button>
       </div>
     </dialog>

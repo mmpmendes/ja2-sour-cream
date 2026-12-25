@@ -123,7 +123,9 @@ static async Task Start()
         throw new InvalidDataException();
     var externalOrigin = Environment.GetEnvironmentVariable("SOURCREAM_PUBLIC_ORIGIN");
     var saves = new SaveStore(state.FullName, externalOrigin);
-    var accounts = new AccountStore(state.FullName,user,password,externalOrigin);
+    var protection = new LoginProtection(Environment.GetEnvironmentVariable("SOURCREAM_TRUSTED_CF_PROXY_IP"));
+    using var audit = new SecurityAudit(state.FullName);
+    var accounts = new AccountStore(state.FullName,user,password,externalOrigin,protection,audit);
     var legacyBasic = Environment.GetEnvironmentVariable("SOURCREAM_LEGACY_BASIC") == "1";
     var builder = WebApplication.CreateBuilder();
     builder.Logging.ClearProviders();
@@ -184,7 +186,7 @@ static async Task Start()
     {
         var account=(AccountStore.Account)http.Items["account"]!;
         return account.Id==AccountStore.OwnerId ? saves : accounts.GetStore(account);
-    }, accounts.CurrentBrowserSession);
+    }, accounts.CurrentBrowserSession, audit);
     accounts.Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0

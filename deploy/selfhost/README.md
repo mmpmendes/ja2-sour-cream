@@ -156,6 +156,26 @@ login page and cookies. `SOURCREAM_LEGACY_BASIC=1` is an explicit temporary
 compatibility switch for existing private automation tests; leave it unset in
 normal deployments.
 
+## Login protections and audit
+
+Login budgets are bounded per socket origin and normalized origin/account pair;
+account-wide failure pressure adds a bounded delay, not permanent lockout.
+Verification concurrency is bounded globally, per peer and per account. HTTP 429 includes
+Retry-After. Budgets are in-memory and reset on process restart.
+Forwarding headers are ignored by default. Only an isolated, exact-IP Cloudflare
+Tunnel connector that overwrites CF-Connecting-IP may be explicitly trusted via
+`SOURCREAM_TRUSTED_CF_PROXY_IP`; see [the installation guide](INSTALL-PT.md).
+Do not enable legacy Basic authentication in normal deployments.
+
+The private state volume holds `security-audit.sqlite3`. Audit retention is
+30 days or 10,000 rows, with hourly/startup/write pruning. The authenticated
+administrator can view up to 200 recent events in Manage users → Security audit,
+or at `GET /api/security/audit`
+with `X-SourCream-Account: owner`. Logs contain only timestamps, outcomes,
+opaque account/device IDs and keyed pseudonyms for login names and origins.
+Rate-limited refusals are sampled once per 30 seconds; storage failures produce
+a fixed operator warning. Keep the audit database and backups private.
+
 ## Pair an Android device (Phase 4)
 
 1. Access the private site using HTTPS and sign in as the owner. Open

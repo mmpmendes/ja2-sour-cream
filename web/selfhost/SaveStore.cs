@@ -52,14 +52,14 @@ sealed partial class SaveStore
             """).ExecuteNonQuery();
     }
 
-    public void Map(WebApplication app, Func<HttpContext,SaveStore> select, Func<HttpContext,bool> currentBrowserSession)
+    public void Map(WebApplication app, Func<HttpContext,SaveStore> select, Func<HttpContext,bool> currentBrowserSession, SecurityAudit audit)
     {
         app.MapGet("/api/saves", (HttpContext http) => select(http).List());
         app.MapGet("/api/saves/{id}", (HttpContext http,string id) => select(http).Get(http,id));
         app.MapPut("/api/saves", (Delegate)((HttpContext http) => select(http).Put(http,currentBrowserSession)));
         // Browser user accounts do not yet pair Android devices. Preserve
         // existing Android tokens and management in the bootstrap owner store.
-        MapDevices(app,currentBrowserSession);
+        MapDevices(app,currentBrowserSession,audit);
     }
 
     IResult List()

@@ -284,8 +284,33 @@ function setupAccounts() {
         }));
     }
     open.addEventListener('click',async()=>{dialog.showModal();try{await refresh();}catch(e){setText(feedback, e.message);}});
+    const auditButton=document.querySelector('#security-audit-refresh');
+    const auditList=document.querySelector('#security-audit-list'), auditStatus=document.querySelector('#security-audit-status');
+    let auditGeneration=0;
+    auditButton.addEventListener('click',async()=>{
+        const generation=++auditGeneration;
+        auditButton.disabled=true;
+        auditList.replaceChildren();
+        setText(auditStatus,'Loading security events…');
+        try {
+            const {events}=await request('/api/security/audit');
+            if(generation!==auditGeneration || !dialog.open) return;
+            auditList.replaceChildren(...events.map(event=>{
+                const item=document.createElement('li'), title=document.createElement('strong'), detail=document.createElement('small');
+                title.textContent=event.utc.replace('T',' ').replace('+00:00',' UTC')+' · '+t(event.kind)+' · '+t(event.outcome);
+                detail.textContent=[['Actor',event.actor],['Target',event.target],['Source',event.source]].filter(([,value])=>value).map(([label,value])=>t(label)+': '+value).join(' · ');
+                item.append(title,detail);
+                return item;
+            }));
+            setText(auditStatus,events.length?'Recent security events loaded.':'No security events yet.');
+        } catch {
+            if(generation===auditGeneration) setText(auditStatus,'Could not load security events.');
+        } finally {
+            if(generation===auditGeneration) auditButton.disabled=false;
+        }
+    });
     document.querySelector('#accounts-close').addEventListener('click',()=>dialog.close());
-    dialog.addEventListener('close',()=>{password.value='';list.replaceChildren();});
+    dialog.addEventListener('close',()=>{password.value='';list.replaceChildren();auditGeneration++;auditButton.disabled=false;auditList.replaceChildren();setText(auditStatus,'');});
     create.addEventListener('submit',async e=>{
         e.preventDefault();const button=create.querySelector('button');button.disabled=true;
         try{await request('/api/accounts','POST',{username:document.querySelector('#new-username').value,password:password.value});

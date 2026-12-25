@@ -22,6 +22,9 @@ FILES = (
     "web/selfhost/Program.cs",
     "web/selfhost/SaveStore.cs",
     "web/selfhost/DeviceStore.cs",
+    "web/selfhost/AccountStore.cs",
+    "web/selfhost/LoginProtection.cs",
+    "web/selfhost/SecurityAudit.cs",
     "web/selfhost/SourCream.SelfHost.csproj",
     "SFI Source Code license agreement.txt",
 )
@@ -58,7 +61,7 @@ def package(build: Path, output: Path, engine_commit: str | None) -> None:
         engine_commit = marker.read_text().strip()
     engine = git("rev-parse", "--verify", engine_commit + "^{commit}")
     changed = git("diff", "--name-only", engine, head).splitlines()
-    if any(not name.startswith(NON_ENGINE) for name in changed):
+    if any(name != "compose.yaml" and not name.startswith(NON_ENGINE) for name in changed):
         raise ValueError("Engine-affecting source differs; build the current revision first.")
     if output.exists():
         raise ValueError("Refusing to overwrite an existing archive.")

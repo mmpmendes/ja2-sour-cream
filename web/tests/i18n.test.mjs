@@ -28,3 +28,10 @@ test('codename is display-only and translated',()=>{
     assert.equal(translate('CODENAME: SOUR CREAM','en'),'CODENAME: SOUR CREAM');
     assert.equal(translate('JAGGED ALLIANCE 2','pt-PT'),'JAGGED ALLIANCE 2');
 });
+
+test('security audit labels localize without changing opaque identifiers',()=>{
+    assert.equal(translate('Security audit','pt-PT'),'Auditoria de segurança');
+    assert.equal(translate('credentials-refused','pt-PT'),'Credenciais recusadas');
+    assert.equal(translate('login','pt-PT'),'Início de sessão');
+    assert.equal(translate('be3cf765a3aa96d3c1157af478dc09af','pt-PT'),'be3cf765a3aa96d3c1157af478dc09af');
+});

@@ -191,3 +191,18 @@ O teste de migração do Compose anterior para o novo confirmou a mesma porta,
 autenticação e volume; duas revisões sintéticas de um save sobreviveram à
 migração, recriação e backup/restauro. Os 23 testes Node passaram. O deploy
 existente não foi alterado. O proxy permanece responsabilidade do operador.
+
+**SC-12 — fase 2 de segurança (25-12-2026):** a autenticação Web tem
+orçamentos temporários por origem e par origem/conta, atraso progressivo
+limitado por conta e concorrência limitada. O proxy só pode fornecer IP
+de cliente se explicitamente configurado como conector Cloudflare privado.
+A auditoria SQLite retém eventos pseudónimos e tem consulta exclusiva do
+administrador no painel PT-PT/EN, sem dados de jogo ou credenciais.
+Validado em loopback com .NET 10.0.16, contas e arquivos sintéticos: rejeição de
+cabeçalhos forjados, normalização, concorrência, expiração e reinício,
+retenção (idade e número de eventos), API Android, saves e sessões existentes;
+Chrome desktop e viewport móvel PT-PT; imagem Docker não-root e teste de
+recriação/backup/restauro de volume. O scanner NuGet não encontrou
+dependências vulneráveis nas fontes consultadas. Sem acessos à produção
+ou ao túnel real; a configuração de proxy permanece opcional e por validar
+pelo operador. Ver [guia de instalação](../deploy/selfhost/INSTALL-PT.md).
