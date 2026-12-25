@@ -129,12 +129,12 @@ jobs:
         add-to-environment: true
         version: 3-latest
 
-    - name: Set up JDK 18
+    - name: Set up JDK 17 (Amazon Corretto)
       uses: actions/setup-java@v5
       if: matrix.cfg.target == 'android'
       with:
-        distribution: temurin
-        java-version: 18
+        distribution: corretto
+        java-version: '17'
         cache: 'gradle'
 
     - name: Setup Android SDK

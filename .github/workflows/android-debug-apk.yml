@@ -40,10 +40,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up JDK 17
+      - name: Set up JDK 17 (Amazon Corretto)
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: '17'
           cache: gradle
           cache-dependency-path: |
