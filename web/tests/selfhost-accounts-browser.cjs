@@ -17,8 +17,15 @@ const fs = require('node:fs/promises');
         context.on('page',p=>p.on('console',m=>{if(/content security policy|violates the following.*directive/i.test(m.text())) errors.push(m.text());}));
         page.on('console',m=>{if(/content security policy|violates the following.*directive/i.test(m.text())) errors.push(m.text());});
         page.on('pageerror',e=>errors.push(e.message));
-        await context.route(/^https?:/, r=>{
-            if(new URL(r.request().url()).origin===base.origin)return r.continue();
+        await context.route(/^https?:/, async r=>{
+            const url=new URL(r.request().url());
+            if(url.origin===base.origin) {
+                // Exercise slow initial server synchronization: local IDBFS
+                // can be ready before the save list has been rendered.
+                if(url.pathname==='/api/saves' && r.request().method()==='GET')
+                    await new Promise(resolve=>setTimeout(resolve,250));
+                return r.continue();
+            }
             unexpected.push(r.request().url());return r.abort();
         });
         let buildId;
@@ -33,6 +40,10 @@ const fs = require('node:fs/promises');
             await p.locator('#login button').click();
             await p.waitForFunction(()=>document.querySelector('meta[name="sourcream-account"]'),null,{timeout:60000});
             await p.waitForFunction(()=>document.querySelector('#save-status').textContent==='Browser save storage is ready.',null,{timeout:60000});
+            // Runtime startup restores local storage, awaits initial server
+            // sync, then marks the launcher ready and renders recent saves.
+            await p.waitForFunction(()=>document.querySelector('#server-sync-status').textContent==='Saves are synchronized with the server.'
+                && !document.querySelector('#backup-import').disabled,null,{timeout:60000});
         }
         async function importSave(p,name,byte) {
             await p.locator('#backup-import').setInputFiles({name,mimeType:'application/octet-stream',buffer:Buffer.alloc(512,byte)});
@@ -88,6 +99,7 @@ const fs = require('node:fs/promises');
         await logout(page);
         await login(page,owner,secret);
         assert.deepEqual((await getSaves(page)).saves.map(s=>s.name),['OwnerFixture.sav']);
+        assert.ok((await page.locator('#recent-saves').textContent()).includes('OwnerFixture'));
         assert.equal(await page.locator('#recent-saves').textContent().then(t=>t.includes('AliceFixture')),false);
         // Change shared browser session in another tab. The first tab's immutable
         // account header must prevent any upload to the newly logged-in account.
@@ -115,6 +127,7 @@ const fs = require('node:fs/promises');
         await logout(page);
         await login(page,'browser-alice',password);
         assert.equal(await page.locator('#recent-saves').textContent().then(t=>t.includes('AliceFixture')),true);
+        assert.ok(!(await page.locator('#recent-saves').textContent()).includes('OwnerFixture'));
         // Actual game uses the unchanged /ja2-profile engine path but maps it
         // to the current account's independent IDBFS.
         if(process.env.SOURCREAM_REAL_GAME==='1'){
