@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
@@ -24,14 +23,13 @@ sealed class AccountStore
     readonly Account dummy;
     readonly string dummyHash;
     readonly ConcurrentDictionary<string, Lazy<SaveStore>> stores = new();
-    readonly FixedWindowRateLimiter loginRate = new(new FixedWindowRateLimiterOptions
-    {
-        PermitLimit = 20, Window = TimeSpan.FromMinutes(1), AutoReplenishment = true,
-        QueueLimit = 0
-    });
+    readonly LoginProtection loginProtection;
+    readonly SecurityAudit audit;
 
-    public AccountStore(string state, string user, string password, string? externalOrigin)
+    public AccountStore(string state, string user, string password, string? externalOrigin, LoginProtection protection, SecurityAudit securityAudit)
     {
+        loginProtection = protection;
+        audit = securityAudit;
         statePath = state;
         origin = string.IsNullOrEmpty(externalOrigin) ? null : new Uri(externalOrigin).GetLeftPart(UriPartial.Authority);
         if (!ValidUser(user) || !ValidPassword(password)) throw new InvalidDataException();
@@ -60,16 +58,23 @@ sealed class AccountStore
         using (var q = Cmd(c,tx,"SELECT username,password FROM account WHERE id=$id",("$id",OwnerId)))
         using (var r = q.ExecuteReader())
             if (r.Read()) { existingName = r.GetString(0); existing = r.GetString(1); }
+        bool bootstrapChanged = false;
         if (existing == null)
             Cmd(c,tx,"INSERT INTO account VALUES($id,$name,$key,$hash,1,1)",("$id",OwnerId),
                 ("$name",user),("$key",Key(user)),("$hash",hasher.HashPassword(owner,password))).ExecuteNonQuery();
         else if (existingName != user || hasher.VerifyHashedPassword(owner,existing,password) != PasswordVerificationResult.Success)
         {
+            bootstrapChanged = true;
             Cmd(c,tx,"UPDATE account SET username=$name,userkey=$key,password=$hash,active=1 WHERE id=$id",
                 ("$id",OwnerId),("$name",user),("$key",Key(user)),("$hash",hasher.HashPassword(owner,password))).ExecuteNonQuery();
             Cmd(c,tx,"DELETE FROM browser_session WHERE account_id=$id",("$id",OwnerId)).ExecuteNonQuery();
         }
         tx.Commit();
+        if (bootstrapChanged)
+        {
+            audit.Write("owner-credentials-changed","success",OwnerId);
+            audit.Write("sessions-revoked","success",OwnerId);
+        }
     }
 
     public Account Owner => FindById(OwnerId) ?? throw new InvalidDataException();
@@ -126,6 +131,7 @@ sealed class AccountStore
                 using var c = Open();
                 Cmd(c,null,"DELETE FROM browser_session WHERE digest=$digest",("$digest",digest)).ExecuteNonQuery();
             }
+            audit.Write("logout","success",account.Id);
             http.Response.Cookies.Delete(CookieName(http.Request), Options(http.Request, false));
             return Results.NoContent();
         });
@@ -135,6 +141,7 @@ sealed class AccountStore
                 http.Request.Headers["X-SourCream-Account"] != account.Id) return Results.StatusCode(403);
             using var c = Open();
             Cmd(c,null,"DELETE FROM browser_session WHERE account_id=$id",("$id",account.Id)).ExecuteNonQuery();
+            audit.Write("sessions-revoked","success",account.Id);
             http.Response.Cookies.Delete(CookieName(http.Request), Options(http.Request,false));
             return Results.NoContent();
         });
@@ -148,32 +155,54 @@ sealed class AccountStore
             while(r.Read()) users.Add(ReadAccount(r));
             return Results.Json(new {users});
         });
+        app.MapGet("/api/security/audit", (HttpContext http) =>
+        {
+            if (!Admin(http) || http.Items["legacy-basic"] is true || !CurrentBrowserSession(http))
+                return Results.StatusCode(403);
+            return Results.Json(audit.Recent());
+        });
         app.MapPost("/api/accounts", (Delegate)Create);
         app.MapPut("/api/accounts/{id}", Update);
     }
 
     async Task<IResult> Login(HttpContext http)
     {
-        if (!AllowBrowserWrite(http.Request)) return Results.StatusCode(403);
-        using var lease = loginRate.AttemptAcquire();
-        if (!lease.IsAcquired) return Results.StatusCode(429);
+        var source = loginProtection.Source(http);
+        var sourceId = audit.Pseudonym("source",source);
+        string? attempt = null;
+        IResult Refuse(int code,string outcome,int retry=0)
+        {
+            audit.Write("login",outcome,target:attempt,source:sourceId);
+            if (retry > 0) http.Response.Headers.RetryAfter = retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Results.StatusCode(code);
+        }
+        if (!loginProtection.AdmitSource(source,out var retry)) return Refuse(429,"limited",retry);
+        if (!AllowBrowserWrite(http.Request)) return Refuse(403,"origin-refused");
         var input = await Body<LoginRequest>(http.Request);
-        if (input is null || !ValidUser(input.Username) || !ValidPassword(input.Password)) return Results.BadRequest();
+        if (input is null || !ValidUser(input.Username) || !ValidPassword(input.Password)) return Refuse(400,"invalid");
+        var accountKey = Key(input.Username!);
+        attempt = audit.Pseudonym("login",accountKey);
+        using var lease = loginProtection.BeginVerification(source,accountKey,out retry,out var delay);
+        if (lease == null) return Refuse(429,"limited",retry);
+        if (delay > 0) await Task.Delay(delay,http.RequestAborted);
         using var c = Open();
         Account? account = null;
         string hash = dummyHash;
-        using (var q = Cmd(c,null,"SELECT id,username,admin,active,password FROM account WHERE userkey=$key",("$key",Key(input.Username!))))
+        using (var q = Cmd(c,null,"SELECT id,username,admin,active,password FROM account WHERE userkey=$key",("$key",accountKey)))
         using (var r = q.ExecuteReader())
             if (r.Read()) { account = ReadAccount(r); hash = r.GetString(4); }
         var result = hasher.VerifyHashedPassword(account ?? dummy,hash,input.Password!);
         if (account == null || !account.Active || result == PasswordVerificationResult.Failed)
-            return Results.Unauthorized();
+        {
+            loginProtection.Failed(accountKey);
+            return Refuse(401,"credentials-refused");
+        }
         // An open game may only reauthenticate as the same account.
         if (input.ExpectedAccount is not null && input.ExpectedAccount != account.Id)
-            return Results.StatusCode(409);
+            return Refuse(409,"account-mismatch");
         using var tx = c.BeginTransaction(deferred:false);
         using (var q = Cmd(c,tx,"SELECT password FROM account WHERE id=$id AND active=1",("$id",account.Id)))
-            if (q.ExecuteScalar() as string != hash) return Results.Unauthorized();
+            if (q.ExecuteScalar() as string != hash) return Refuse(401,"credentials-refused");
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
             Cmd(c,tx,"UPDATE account SET password=$hash WHERE id=$id",("$id",account.Id),("$hash",hasher.HashPassword(account,input.Password!))).ExecuteNonQuery();
         var old = CookieDigest(http);
@@ -188,6 +217,7 @@ sealed class AccountStore
         Cmd(c,tx,"INSERT INTO browser_session VALUES($digest,$id,$expires,$now)",
             ("$digest",SHA256.HashData(raw)),("$id",account.Id),("$expires",expires),("$now",Now())).ExecuteNonQuery();
         tx.Commit();
+        audit.Write("login","success",account.Id,attempt,sourceId);
         http.Response.Cookies.Append(CookieName(http.Request),WebEncoders.Base64UrlEncode(raw),Options(http.Request,input.Remember));
         return Results.Json(account);
     }
@@ -208,6 +238,7 @@ sealed class AccountStore
         Cmd(c,tx,"INSERT INTO account VALUES($id,$name,$key,$hash,0,1)",("$id",account.Id),("$name",account.Username),
             ("$key",Key(account.Username)),("$hash",hash)).ExecuteNonQuery();
         tx.Commit();
+        audit.Write("account-created","success",((Account)http.Items["account"]!).Id,account.Id);
         return Results.Json(account,statusCode:201);
     }
 
@@ -230,6 +261,10 @@ sealed class AccountStore
         if (hash != null || input.Active == false)
             Cmd(c,tx,"DELETE FROM browser_session WHERE account_id=$id",("$id",id)).ExecuteNonQuery();
         tx.Commit();
+        var actor=((Account)http.Items["account"]!).Id;
+        if (hash != null) audit.Write("account-password-changed","success",actor,id);
+        if (input.Active is bool enabled) audit.Write(enabled?"account-enabled":"account-disabled","success",actor,id);
+        if (hash != null || input.Active == false) audit.Write("sessions-revoked","success",actor,id);
         return Results.NoContent();
     }
 

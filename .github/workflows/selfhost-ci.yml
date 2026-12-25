@@ -35,8 +35,11 @@ jobs:
           dotnet build web/selfhost/SourCream.SelfHost.csproj -c Release
           bash web/selfhost/smoke.sh "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll"
           python3 web/selfhost/accounts-smoke.py "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll"
+          python3 web/selfhost/security-smoke.py "$PWD/web/selfhost/bin/Release/net10.0/SourCream.SelfHost.dll"
+          dotnet list web/selfhost/SourCream.SelfHost.csproj package --vulnerable --include-transitive
       - name: Check packaging
         run: |
+          python3 -c 'import pathlib,runpy; files=set(runpy.run_path("deploy/selfhost/package.py")["FILES"]); assert all(str(p) in files for p in pathlib.Path("web/selfhost").glob("*.cs"))'
           docker compose --env-file deploy/selfhost/.env.example -f deploy/selfhost/compose.yaml config --quiet
           docker build -t sour-cream-selfhost:local web/selfhost
           bash web/tests/selfhost-volume-smoke.sh

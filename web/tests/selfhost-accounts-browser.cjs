@@ -56,12 +56,29 @@ const fs = require('node:fs/promises');
         await page.locator('#new-password').fill(password);
         await page.locator('#account-create button').click();
         await page.waitForFunction(()=>document.querySelector('#account-list').textContent.includes('browser-alice'));
+        await page.locator('#security-audit-refresh').click();
+        await page.waitForFunction(()=>document.querySelector('#security-audit-list').textContent.includes('account-created'));
+        assert.ok(!((await page.locator('#security-audit-list').textContent()).includes(password)));
         await page.locator('#accounts-close').click();
+        await page.waitForFunction(()=>document.querySelector('#security-audit-list').children.length===0);
+
+        const audit=await page.evaluate(async()=>{
+            const r=await fetch('/api/security/audit',{headers:{'X-SourCream-Account':'owner'}});
+            return [r.status,await r.json()];
+        });
+        assert.equal(audit[0],200);
+        assert.ok(audit[1].events.some(e=>e.kind==='login' && e.outcome==='success'));
+        assert.ok(audit[1].events.some(e=>e.kind==='account-created' && e.outcome==='success'));
+        assert.ok(!JSON.stringify(audit).includes(password));
         await importSave(page,'OwnerFixture.sav',11);
         assert.equal((await getSaves(page)).saves.length,1);
         await logout(page);
         await login(page,'browser-alice',password);
         assert.ok(await page.locator('#manage-accounts').isHidden());
+        assert.equal(await page.evaluate(async()=>{
+            const id=document.querySelector('meta[name="sourcream-account"]').content;
+            return (await fetch('/api/security/audit',{headers:{'X-SourCream-Account':id}})).status;
+        }),403);
         assert.ok(await page.locator('#android-devices-open').isHidden());
         assert.equal(await page.locator('#recent-saves').isHidden(),true);
         assert.deepEqual((await getSaves(page)).saves,[]);
@@ -132,6 +149,25 @@ const fs = require('node:fs/promises');
             assert.ok((await getSaves(page)).saves.some(s=>/alicerealqa/i.test(s.name)));
 
         }
+        // A separate phone-sized Portuguese browser context can read the
+        // admin audit without overflow or exposing its contents to members.
+        const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'pt-PT'});
+        try {
+            const mp=await mobile.newPage();
+            await mp.goto(base.href+'?lang=pt-PT');
+            await mp.locator('#username').fill(owner);
+            await mp.locator('#password').fill(secret);
+            await mp.locator('#login button').click();
+            await mp.locator('#manage-accounts').click();
+            await mp.locator('#security-audit-refresh').click();
+            await mp.waitForFunction(()=>document.querySelector('#security-audit-list').textContent.includes('Início de sessão'));
+            assert.equal(await mp.locator('#security-audit-title').textContent(),'Auditoria de segurança');
+            const dialog=await mp.locator('#accounts-dialog').boundingBox();
+            assert.ok(dialog.x>=0 && dialog.x+dialog.width<=391);
+            assert.ok(await mp.locator('#security-audit-list').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            await mp.locator('#accounts-close').click();
+            await mp.waitForFunction(()=>document.querySelector('#security-audit-list').children.length===0);
+        } finally {await mobile.close();}
         assert.deepEqual(errors,[]);
         assert.deepEqual(unexpected,[]);
         console.log('ACCOUNT_BROWSER_OK: login, admin creation, local and server isolation, cross-tab switch blocked, in-place reauthentication'+(process.env.SOURCREAM_REAL_GAME==='1'?', real campaign saved':''));

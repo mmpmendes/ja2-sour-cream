@@ -209,6 +209,42 @@ O login local por HTTP só é permitido em loopback enquanto o
 `SOURCREAM_PUBLIC_ORIGIN` estiver vazio. Para o Cloudflare Tunnel ou outro
 proxy, define a origem HTTPS pública exata antes de entrares.
 
+### Limites de login e auditoria (fase 2)
+
+Por omissão o servidor identifica a origem pelo IP da ligação TCP (IPv6 por
+prefixo /64), nunca por cabeçalhos enviados pelo cliente. Há limites temporários
+por origem e por par origem/conta, atraso progressivo limitado por conta
+normalizada e concorrência limitada de verificação (global, por origem e por conta). Os limites em memória
+reiniciam com o processo; uma conta não fica bloqueada permanentemente.
+Um pedido limitado recebe HTTP 429 e Retry-After.
+
+Atrás de um proxy, o endereço visto pelo servidor pode ser o do proxy: as
+tentativas de todos os clientes desse proxy partilham a quota. Apenas para um
+conector **Cloudflare Tunnel isolado e com IP fixo**, que sobrescreva
+`CF-Connecting-IP` e que esteja numa rede de confiança exclusiva, podes
+configurar `SOURCREAM_TRUSTED_CF_PROXY_IP` com o endereço TCP exato desse
+conector (não o endereço público do cliente). Deixa vazio se não conseguires
+confirmar estas condições. Não confies numa rede Docker partilhada nem em
+`X-Forwarded-For`; não exponhas o acesso direto ao serviço. Valida primeiro
+em ambiente de teste. Mantém `SOURCREAM_LEGACY_BASIC=0`: o modo básico de
+compatibilidade não usa os controlos de login por formulário.
+
+A auditoria persiste em `/state/security-audit.sqlite3`, no volume privado
+existente. Regista datas UTC, tipo e resultado de login, logout, alterações de
+conta, revogação de sessões e registo/revogação de dispositivos. Identificadores
+de origem e nomes tentados são HMACs pseudónimos; não guarda passwords, tokens,
+cookies, nomes de dispositivo, IPs em claro, corpos de pedidos ou saves.
+Recusas repetidas por limite são agregadas por amostragem (uma por 30 segundos).
+A retenção é de 30 dias ou 10 mil eventos, o que ocorrer primeiro; há poda no
+arranque, na escrita e manutenção horária. A leitura de até 200 eventos recentes
+está em **Gerir utilizadores → Auditoria de segurança** e na API
+`GET /api/security/audit`, apenas para o administrador autenticado
+com sessão e cabeçalho `X-SourCream-Account: owner` (não por token Android).
+Os eventos são informativos, não um registo inviolável. O servidor emite um
+aviso fixo se a auditoria falhar; verifica o espaço e permissões do volume.
+Inclui o volume completo em backups privados e aplica também uma política de
+retenção aos backups; não publiques a base de auditoria.
+
 ## 6. HTTPS e acesso a partir de outros dispositivos
 
 Não mudes a porta do Compose para 0.0.0.0 ou para uma porta HTTP exposta à

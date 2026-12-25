@@ -20,6 +20,7 @@ services:
       SOURCREAM_STATE_PATH: /state
       SOURCREAM_PUBLIC_ORIGIN: "${SOURCREAM_PUBLIC_ORIGIN:-}"
       SOURCREAM_LEGACY_BASIC: "${SOURCREAM_LEGACY_BASIC:-0}"
+      SOURCREAM_TRUSTED_CF_PROXY_IP: "${SOURCREAM_TRUSTED_CF_PROXY_IP:-}"
     volumes:
       - type: bind
         source: "${SOURCREAM_DATA_DIR:?Path to original Data directory}"
