@@ -737,7 +737,7 @@ static INT8 CalcIfSoldierCanSeeGridNo(const SOLDIERTYPE* pSoldier, INT16 sTarget
     return CountVirtualSightStances(pSoldier,sTargetGridNo,fRoof,usSightLimit,bAware);
 }
 
-static UINT8 SightColour(INT8 count)
+[[maybe_unused]] static UINT8 SightColour(INT8 count)
 {
     return count==3?5:count==2?3:count==1?2:1;
 }

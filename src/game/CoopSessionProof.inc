@@ -134,6 +134,7 @@ struct CoopSessionProof {
     std::array<std::string,2> lastViews{};
     std::array<std::string,2> lastTactical{};
     std::array<uint64_t,2> tacticalRevision{},tacticalSave{},tacticalRoster{};
+    std::array<uint64_t,2> sightRequestProcessed{};
     bool loadProfiles() {
         auto path=dir/"profiles";if(!std::filesystem::exists(path))return true; // standalone native QA
         std::ifstream in(path);int slot,profile;
@@ -853,6 +854,47 @@ struct CoopSessionProof {
         out.close();if(!out)throw std::runtime_error("original virtual sight QA write failed");
         std::filesystem::rename(temp,target);qaSightProved.insert(slot);
     }
+    // Range-only query of one owned merc on its own currently observed ground.
+    // No CTGT, no opponent lookup for the hypothetical target, no authority
+    // mutation. The browser computes geometry against its admitted replica.
+    void publishSightRange(size_t i,const std::vector<const SOLDIERTYPE*>& own) {
+        if(!std::getenv("SC13_SESSION_SIGHT_VIEW")||!multiTracking||!roomViewTracking||
+           gWorldSector.z!=0||!gfWorldLoaded||guiCurrentScreen!=GAME_SCREEN)return;
+        const auto requestPath=dir/("sight-request-"+std::to_string(i+1));
+        std::ifstream in(requestPath);
+        uint64_t serial=0,rev=0,requestedSave=0,requestedRoster=0;int profile=-1;std::string extra;
+        if(!(in>>serial>>profile>>rev>>requestedSave>>requestedRoster)||(in>>extra)||
+            !serial||serial<=sightRequestProcessed[i])return;
+        sightRequestProcessed[i]=serial;
+        if(rev!=tacticalRevision[i]||requestedSave!=saveSeq||tacticalSave[i]!=saveSeq||
+           requestedRoster!=rosterRevision||tacticalRoster[i]!=rosterRevision||
+           profile<0||profile>=NUM_PROFILES||ownerSlot(profile)!=int(i+1))return;
+        const auto found=std::find_if(own.begin(),own.end(),[&](const auto* actor){return actor->ubProfile==profile;});
+        if(found==own.end())return;
+        const auto* actor=*found;
+        if(actor->bLevel!=0||actor->bLife<OKLIFE||actor->bCollapsed)return;
+        const auto observed=CoopQueryObservedVisibility(const_cast<SOLDIERTYPE*>(actor));
+        const int centre=actor->sGridNo,radius=15;
+        if(centre<0||centre>=WORLD_MAX)return;
+        const std::set<int> observedRooms(observed.rooms.begin(),observed.rooms.end());
+        std::map<int,int> ranges;
+        for(const int grid:observed.groundTiles){
+            if(grid<0||grid>=WORLD_MAX||std::abs(grid%WORLD_COLS-centre%WORLD_COLS)>radius||
+               std::abs(grid/WORLD_COLS-centre/WORLD_COLS)>radius)continue;
+            const auto room=GetRoom(grid);
+            if(room!=NO_ROOM&&!observedRooms.count(room))continue;
+            const int range=CoopEmptyTileSightRange(actor,grid,0);
+            if(range<0||range>255)return;
+            ranges.emplace(grid,range);
+        }
+        const auto result=dir/("sight-result-"+std::to_string(i+1));
+        auto temp=result;temp+=".tmp";
+        std::ofstream out(temp);
+        out<<"sight-1 "<<serial<<' '<<profile<<' '<<rev<<' '<<saveSeq<<' '<<rosterRevision<<' '<<GetWorldTotalSeconds()<<' '<<int(gWorldSector.x)<<' '<<int(gWorldSector.y)<<' '<<int(gWorldSector.z)<<' '<<centre<<' '<<ranges.size()<<'\n';
+        for(const auto& [grid,range]:ranges)out<<grid<<' '<<range<<'\n';
+        out.close();std::error_code ec;if(out)std::filesystem::rename(temp,result,ec);
+        if(!out||ec){std::error_code ignored;std::filesystem::remove(temp,ignored);}
+    }
     void publishTacticalViews() {
         if(guiCurrentScreen==MAP_SCREEN&&multiTracking)CoopNoiseJournal::reset();
         for(size_t i=0;i<ownProfiles.size();++i) {
@@ -975,14 +1017,16 @@ struct CoopSessionProof {
                     for(const int room:rooms)data<<"R "<<room<<'\n';
             } else data<<"none\n";
             auto value=data.str();
-            if(value==lastTactical[i]&&(!multiTracking||(tacticalSave[i]==saveSeq&&tacticalRoster[i]==rosterRevision)))continue;
-            const auto base="tactical-"+std::to_string(i+1);
-            const auto temp=dir/(base+".tmp");
-            std::ofstream out(temp);out<<++tacticalRevision[i]<<' ';
-            if(multiTracking)out<<"v2 "<<saveSeq<<' '<<rosterRevision<<' ';
-            if(available)out<<int(gWorldSector.x)<<' '<<int(gWorldSector.y)<<' '<<int(gWorldSector.z)<<'\n';
-            out<<value;out.close();if(!out)throw std::runtime_error("tactical projection write failed");
-            std::filesystem::rename(temp,dir/base);lastTactical[i]=value;tacticalSave[i]=saveSeq;tacticalRoster[i]=rosterRevision;
+            if(value!=lastTactical[i]||(multiTracking&&(tacticalSave[i]!=saveSeq||tacticalRoster[i]!=rosterRevision))){
+                const auto base="tactical-"+std::to_string(i+1);
+                const auto temp=dir/(base+".tmp");
+                std::ofstream out(temp);out<<++tacticalRevision[i]<<' ';
+                if(multiTracking)out<<"v2 "<<saveSeq<<' '<<rosterRevision<<' ';
+                if(available)out<<int(gWorldSector.x)<<' '<<int(gWorldSector.y)<<' '<<int(gWorldSector.z)<<'\n';
+                out<<value;out.close();if(!out)throw std::runtime_error("tactical projection write failed");
+                std::filesystem::rename(temp,dir/base);lastTactical[i]=value;tacticalSave[i]=saveSeq;tacticalRoster[i]=rosterRevision;
+            }
+            if(available)publishSightRange(i,own);
         }
     }
     struct BattleEntry {uint64_t seq;int slot,profile,ownersMask;uint32_t world;int32_t balance;SGPSector sector;Clock::time_point started;bool placed=false;bool autoResolve=false;int autoResult=0;bool placementOffered=false;};
