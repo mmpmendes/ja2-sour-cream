@@ -175,7 +175,20 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      const v=await view(page),canvas=page.locator('#canvas'),name='guided-'+i+'-'+player.view+'-'+p.profile+'.png';
      await canvas.screenshot({path:artifact+'/'+name});
      const box=await canvas.boundingBox();
-     available.push({view:player.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,ap:personal(v,p.profile).ap,endTurnEnabled:await page.locator('#replica-end-turn').isEnabled(),contacts:await page.locator('#replica-contact-label').isVisible()?await page.locator('#replica-contact option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[]});
+     if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'){
+      const pos=await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},own(v,p.profile).grid);
+      if(pos)for(const [button,key,mode] of [['#replica-sight','End','los'],['#replica-cover','Delete','cover']]){
+       if(!await page.locator(button).isVisible()||!await page.locator(button).isEnabled())continue;
+       await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down(key);
+       try{
+        await page.waitForFunction(m=>{const s=window.coopReplica.get(),t=document.querySelector('#replica-sight-status').textContent;return s.lastDraw?.overlayMode===m&&(s.lastDraw?.sightTiles>0||m==='cover'&&t.includes('sem contactos conhecidos'));},mode,{timeout:5000});
+        await canvas.screenshot({path:artifact+'/'+name.replace('.png',mode==='los'?'-sight.png':'-cover.png')});
+       }catch(e){if(e.name!=='TimeoutError')throw e;}
+       finally{await page.keyboard.up(key);await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0,{},{timeout:10000});}
+       const unchanged=await view(page);assert.equal(unchanged.generation,v.generation);assert.equal(unchanged.world,v.world);
+      }
+     }
+     available.push({view:player.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,ap:personal(v,p.profile).ap,stance:own(v,p.profile).height,endTurnEnabled:await page.locator('#replica-end-turn').isEnabled(),contacts:await page.locator('#replica-contact-label').isVisible()?await page.locator('#replica-contact option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[]});
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,round:turn,available}));
     const choicePath=artifact+'/guided-'+i+'-choice.json',until=Date.now()+150000;
