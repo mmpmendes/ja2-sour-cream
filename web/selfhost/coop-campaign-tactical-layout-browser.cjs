@@ -126,6 +126,64 @@ const fs=require('node:fs');
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
    console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
   }
+  if(process.env.SC13_RADAR_UI_CASE==='1'){
+   const get=p=>p.evaluate(()=>window.coopReplica.get()),initial=await Promise.all(pages.map(get)),results=[];
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.error));
+   for(const [i,page] of pages.entries()){
+    const s=await get(page),peer=pages[1-i],peerBefore=await get(peer),toggle=page.locator('#replica-radar-toggle'),radar=page.locator('#replica-radar');
+    await toggle.waitFor();assert(await toggle.isEnabled()&&await radar.isHidden());
+    await toggle.click();await radar.waitFor();
+    await page.waitForFunction(()=>{const c=document.querySelector('#replica-radar'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return d.some((v,i)=>i%4!==3&&v>30);},{},{timeout:12000});
+    const colours=await radar.evaluate(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,set=new Set();for(let i=0;i<d.length;i+=4)set.add(d.slice(i,i+4).join(','));return set.size;});
+    assert(colours>10,'original radar artwork is empty');
+    await page.screenshot({path:artifact+'/radar-'+s.view+'.png',fullPage:false});
+    // Radar is independent of the existing local LOS overlay, and both
+    // are read-only. Verify composition at the owned actor's actual view.
+    const canvas=page.locator('#canvas');await canvas.scrollIntoViewIfNeeded();
+    const pos=await page.evaluate(()=>{const v=window.coopReplica.get(),a=v.state.actors.find(x=>x.owner===v.view&&x.id===v.selectedProfile),n=Module._sc13ReplicaV2GridScreen(a.grid),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};});
+    assert(pos);await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
+    await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:12000});
+    assert(await radar.isVisible());await page.keyboard.up('End');
+    await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
+    const before=await get(page);
+    for(const point of [[.25,.25],[.7,.7],[.5,.5]]){
+     const box=await radar.boundingBox();await page.mouse.click(box.x+box.width*point[0],box.y+box.height*point[1]);await new Promise(r=>setTimeout(r,200));
+     if(JSON.stringify((await get(page)).camera)!==JSON.stringify(before.camera))break;
+    }
+    const after=await get(page),peerAfter=await get(peer);
+    assert.notDeepEqual(after.camera,before.camera,'radar did not pan this client');
+    assert.deepEqual(peerAfter.camera,peerBefore.camera,'radar pan changed other client');
+    assert.equal(after.generation,s.generation);assert.equal(after.world,s.world);assert(!after.request&&!after.lastCommand);
+    assert.deepEqual(after.state.actors,s.state.actors);assert.deepEqual(after.state.privates,s.state.privates);
+    await toggle.click();assert(await radar.isHidden());
+    await page.setViewportSize({width:390,height:844});await toggle.scrollIntoViewIfNeeded();await toggle.click();await radar.waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'radar mobile overflow');
+    await page.screenshot({path:artifact+'/radar-mobile-'+s.view+'.png',fullPage:false});
+    await toggle.click();assert(await radar.isHidden());await page.setViewportSize({width:1440,height:900});
+    const observe=page.locator('#replica-observe');
+    let observation=false;
+    if(await observe.isVisible()){
+     await observe.selectOption(String(initial[1-i].view));
+     await page.waitForFunction(()=>window.coopReplica.get().observeSlot!==0&&window.coopReplica.get().lastDraw?.observed!==0);
+     await toggle.click();await radar.waitFor();
+     await page.waitForFunction(()=>{const c=document.querySelector('#replica-radar'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return d.some((v,i)=>i%4!==3&&v>30);},{},{timeout:12000});
+     const observedBefore=await get(page),otherBefore=await get(peer);
+     for(const point of [[.73,.62],[.25,.25],[.5,.5]]){
+      const box=await radar.boundingBox();await page.mouse.click(box.x+box.width*point[0],box.y+box.height*point[1]);await new Promise(r=>setTimeout(r,200));
+      if(JSON.stringify((await get(page)).observeCamera)!==JSON.stringify(observedBefore.observeCamera))break;
+     }
+     const observedAfter=await get(page);assert.notDeepEqual(observedAfter.observeCamera,observedBefore.observeCamera);
+     assert.deepEqual(observedAfter.camera,observedBefore.camera);assert.deepEqual((await get(peer)).camera,otherBefore.camera);
+     assert(!observedAfter.request&&!observedAfter.lastCommand);assert.equal(observedAfter.generation,s.generation);
+     await toggle.click();await observe.selectOption('0');
+     await page.waitForFunction(()=>window.coopReplica.get().observeSlot===0&&window.coopReplica.get().lastDraw?.observed===0);
+     observation=true;
+    }
+    results.push({view:s.view,colours,before:before.camera,after:after.camera,observation,admittedHostile:s.state.actors.filter(a=>a.owner===0&&(a.team===1||a.team===2)).length});
+   }
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,radarUI:results}));
+   console.log('PASS original local radar artwork and independent camera navigation, no campaign action',JSON.stringify(results));return;
+  }
   if(process.env.SC13_PATH_UI_CASE==='1'){
    const get=p=>p.evaluate(()=>window.coopReplica.get()),initial=await Promise.all(pages.map(get)),results=[];
    assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.error));

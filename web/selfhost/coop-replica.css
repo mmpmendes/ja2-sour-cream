@@ -72,3 +72,8 @@ body.replica-active #replica-inventory:empty{display:none}
 #replica-shortcut-fields label{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
 #replica-shortcuts select,#replica-shortcuts button{background:#353a2d;color:#eee2c3;border:1px solid #93805a;font:inherit;padding:.35rem}
 #replica-shortcut-status{margin:.4rem 0 0;color:#e0bb70}
+
+#replica-controls{align-items:center}
+#replica-radar{width:176px;height:88px;max-width:100%;image-rendering:pixelated;background:#10110e;border:1px solid #827351;cursor:crosshair;touch-action:manipulation;box-sizing:border-box}
+#replica-radar[hidden],#replica-radar-toggle[hidden]{display:none}
+#replica-radar:focus-visible{outline:2px solid #e7c37a;outline-offset:2px}

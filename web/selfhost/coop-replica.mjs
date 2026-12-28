@@ -23,7 +23,7 @@ let selectedProfile=null,localSector=[9,1,0];
 let generation=0,commandEnabled=false,motionEnabled=false,lootEnabled=false,moneyEnabled=false,allPresent=false,commandReady=false,request=null,retry=false,lastCommand=null,dropReply=false;
 let requestKey=null;
 let teamMode=false,teamWalk=null,teamSelection=new Set();
-let lookMode=false;
+let lookMode=false,radarOpen=false,radarFrame=null;
 let combatActionsEnabled=false,realtimeWaitEnabled=false,doorActionEnabled=false,roomViewEnabled=false,gameAimEnabled=false,pathStopEnabled=false,stealthEnabled=false,aidEnabled=false,realtimeAidEnabled=false,withdrawalEnabled=false,npcEnabled=false,realtimeNpcEnabled=false,npcStoryEnabled=false,rpcEnabled=false,rpcSalaryEnabled=false,npcBusy=false,commandBusy=false,npcView=null,npcChoiceRequest=null,surrenderView=null,undergroundEnabled=false,exitOffers=[],hostile=false,round=null,world=0;
 let observationSlots=[],observeSlot=0,observedFrame=null,observeCamera=null,observeSector=null,observeTicket=0,observePending=false;
 // Only the currently authenticated player's previously observed doors. Never
@@ -32,6 +32,25 @@ const doorMemory=new Map();
 const roomMemory=new Map();
 const shownFrame=()=>observeSlot?observedFrame:state;
 const shownCamera=()=>observeSlot?observeCamera:camera;
+// Original radar rendered from the current local, admitted replica only.
+function radarAvailable(){return sightViewEnabled&&shownFrame()?.sector?.[2]===0&&typeof Module!=='undefined'&&typeof Module._sc13ReplicaV2RadarDraw==='function'&&typeof Module._sc13ReplicaV2RadarPan==='function';}
+function radarControls(){
+ const available=radarAvailable(),button=$('replica-radar-toggle'),radar=$('replica-radar');
+ button.hidden=!available;button.disabled=!available;button.setAttribute('aria-pressed',String(available&&radarOpen));
+ radar.hidden=!available||!radarOpen;
+ if(radar.hidden){radarFrame=null;radar.getContext('2d').clearRect(0,0,radar.width,radar.height);}
+}
+function paintRadar(){
+ radarControls();if(!radarOpen||!radarAvailable())return;
+ const radar=$('replica-radar'),ctx=radar.getContext('2d');
+ radarFrame=null;ctx.clearRect(0,0,radar.width,radar.height);
+ if(Module._sc13ReplicaV2RadarDraw()!==1){radar.hidden=true;return;}
+ const [x,y,w,h]=Module.sc13ReplicaRadarRect??[],src=Module.canvas;
+ if(![x,y,w,h].every(Number.isInteger)||x<0||y<0||w!==88||h!==44||x+w>src.width||y+h>src.height){radar.hidden=true;return;}
+ ctx.imageSmoothingEnabled=false;ctx.drawImage(src,x,y,w,h,0,0,radar.width,radar.height);
+ radarFrame={epoch,generation,rev:shownFrame().rev,sector:shownFrame().sector.join(','),observed:observeSlot,seq:lastDraw?.seq};
+}
+
 const canAct=()=>!observeSlot&&!npcBusy&&!commandBusy&&commandEnabled&&allPresent&&commandReady&&state&&socket?.readyState===WebSocket.OPEN&&!request&&(!hostile||combatActionsEnabled&&(!round||round.owner===view));
 const canNpcContact=()=>npcEnabled&&(!hostile||realtimeNpcEnabled&&!round);
 const turnKey=()=>round?{turnEncounter:round.encounter,turnRound:round.round,turnIndex:round.index,turnGeneration:generation,turnInterrupt:round.interrupt}:{turnGeneration:generation};
@@ -122,7 +141,7 @@ const commandPanel=()=>{
  const sightButton=$('replica-sight');sightButton.hidden=!sightViewEnabled||!!observeSlot||state?.sector?.[2]!==0;sightButton.disabled=!sightAvailable();sightButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='los'));sightButton.textContent='Linha de visão ('+labelForKey(shortcutBindings.sight)+')';
  const coverButton=$('replica-cover');coverButton.hidden=!coverViewEnabled||!!observeSlot||state?.sector?.[2]!==0;coverButton.disabled=!sightAvailable('cover');coverButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='cover'));coverButton.textContent='Cobertura ('+labelForKey(shortcutBindings.cover)+')';
  const pathButton=$('replica-path');pathButton.hidden=!sightViewEnabled||!roomViewEnabled||!!observeSlot||state?.sector?.[2]!==0||typeof Module._sc13ReplicaV2KnownPath!=='function';pathButton.disabled=!sightAvailable('path');pathButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='path'));
- $('replica-sight-status').hidden=!sightActive;
+ $('replica-sight-status').hidden=!sightActive;radarControls();
 
  const teamBtn=$('replica-team-walk'),teamCancel=$('replica-team-cancel');
  teamBtn.hidden=!teamAvailable();teamBtn.disabled=!(canAct()&&!teamWalk&&teamAvailable());teamBtn.setAttribute('aria-pressed',String(teamMode));
@@ -377,7 +396,7 @@ function draw(){
  const expectedRooms=knownRooms??[];
  if((knownRooms!==null||observeRooms)&&(roomRows.length!==expectedRooms.length+1||roomRows[0]?.length!==1||roomRows[0][0]!==0||expectedRooms.some(r=>!roomRows.some(x=>x.length===2&&x[0]===r&&x[1]===1)))||
     knownRooms===null&&!observeRooms&&roomRows.length!==0)throw Error('Apresentação das salas divergente.');
- frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,overlayMode:sightActive?sightMode:null};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&doorActionEnabled)commandPanel();
+ frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,overlayMode:sightActive?sightMode:null};paintRadar();$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&doorActionEnabled)commandPanel();
 }
 let pendingDraw=false,renderMismatch=null;
 function render(){if(!shownFrame()||pendingDraw)return;pendingDraw=true;requestAnimationFrame(()=>{try{draw();}catch(e){fail(e);}finally{pendingDraw=false;}});}
@@ -539,6 +558,20 @@ $('replica-actor').addEventListener('change',()=>{
 // Canvas coordinates use the actual original renderer's viewport transform.
 // A click on a friend's permitted actor selects locally; a click on a
 // destination issues a normal authenticated walk, never a local teleport.
+$('replica-radar-toggle').addEventListener('click',()=>{if(!radarAvailable())return;radarOpen=!radarOpen;radarControls();render();});
+$('replica-radar').addEventListener('click',e=>{
+ const f=shownFrame(),pos=shownCamera(),canvas=$('replica-radar');
+ if(!radarAvailable()||!radarOpen||!radarFrame||!f||!pos||radarFrame.epoch!==epoch||radarFrame.generation!==generation||
+    radarFrame.rev!==f.rev||radarFrame.sector!==f.sector.join(',')||radarFrame.observed!==observeSlot||radarFrame.seq!==lastDraw?.seq)return;
+ const rect=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-rect.left)*canvas.width/rect.width),y=Math.floor((e.clientY-rect.top)*canvas.height/rect.height);
+ if(x<0||x>=canvas.width||y<0||y>=canvas.height)return;
+ const n=Module._sc13ReplicaV2RadarPan(x,y);if(n<0)return;
+ const next={x:n>>>16,y:n&65535};
+ stopSight();lookMode=false;
+ if(observeSlot)observeCamera=next;else camera=next;
+ commandPanel();render();
+});
+$('replica-radar').addEventListener('keydown',e=>{const id={ArrowLeft:'pan-left',ArrowRight:'pan-right',ArrowUp:'pan-up',ArrowDown:'pan-down'}[e.key];if(id){e.preventDefault();e.stopPropagation();$(id).click();}});
 let mapPointer=null;
 $('canvas').addEventListener('pointerdown',e=>{
  if(sightActive&&sightMode==='path'&&e.isPrimary&&e.button===0){sightPointer={x:e.clientX,y:e.clientY};render();}
