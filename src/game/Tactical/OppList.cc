@@ -8,6 +8,7 @@
 #include "Random.h"
 #include "Overhead_Types.h"
 #include "OppList.h"
+#include "CoopNoiseJournal.h"
 #include "AI.h"
 #include "Animation_Control.h"
 #include "LOS.h"
@@ -4263,7 +4264,9 @@ static void TellPlayerAboutNoise(SOLDIERTYPE* const s, SOLDIERTYPE const* const 
 		noise_type == NOISE_GRENADE_IMPACT ? pDirectionStr[noise_dir] :
 		level      >  s->bLevel            ? gzLateLocalizedString[STR_LATE_06] : // From above
 		gzLateLocalizedString[STR_LATE_07];                                       // From below
-	ScreenMsg(MSG_FONT_YELLOW, MSG_INTERFACE, st_format_printf(pNewNoiseStr[noise_type], s->name, pNoiseVolStr[volume_idx], direction));
+    const auto notice=st_format_printf(pNewNoiseStr[noise_type], s->name, pNoiseVolStr[volume_idx], direction);
+    if(s->bTeam==OUR_TEAM)CoopNoiseJournal::record(s->ubProfile,gWorldSector.x,gWorldSector.y,gWorldSector.z,notice);
+	ScreenMsg(MSG_FONT_YELLOW, MSG_INTERFACE, notice);
 
 	// If the sound was faint, say something
 	if (volume_idx == 0 &&
@@ -5093,3 +5096,30 @@ static void MakeBloodcatsHostile(void)
 		}
 	}
 }
+
+#ifdef WITH_UNITTESTS
+#include "gtest/gtest.h"
+TEST(CoopOriginalNoise, OriginalNoticeIsPrivateAndSectorBound)
+{
+    struct Restore {
+        bool enabled=CoopGroupOwner::enabled;
+        std::array<int,200> owners=CoopGroupOwner::owners;
+        ~Restore(){CoopGroupOwner::enabled=enabled;CoopGroupOwner::owners=owners;CoopNoiseJournal::reset();}
+    } restore;
+    CoopNoiseJournal::reset();CoopGroupOwner::enabled=false;
+    CoopNoiseJournal::record(51,9,1,0,"original notice");
+    EXPECT_EQ(nullptr,CoopNoiseJournal::read(51,1,9,1,0));
+    CoopGroupOwner::enabled=true;CoopGroupOwner::owners.fill(0);
+    CoopGroupOwner::assign(51,1);CoopGroupOwner::assign(52,2);
+    CoopNoiseJournal::record(51,9,1,0,"original notice");
+    ASSERT_NE(nullptr,CoopNoiseJournal::read(51,1,9,1,0));
+    EXPECT_EQ(ST::string("original notice"),*CoopNoiseJournal::read(51,1,9,1,0));
+    EXPECT_EQ(nullptr,CoopNoiseJournal::read(51,2,9,1,0));
+    EXPECT_EQ(nullptr,CoopNoiseJournal::read(52,2,9,1,0));
+    EXPECT_EQ(nullptr,CoopNoiseJournal::read(51,1,10,1,0));
+    CoopGroupOwner::assign(51,2);
+    EXPECT_EQ(nullptr,CoopNoiseJournal::read(51,2,9,1,0));
+    CoopNoiseJournal::reset();
+    EXPECT_EQ(nullptr,CoopNoiseJournal::read(51,2,9,1,0));
+}
+#endif

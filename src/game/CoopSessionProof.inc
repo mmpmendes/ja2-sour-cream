@@ -17,6 +17,7 @@
 #include "CoopNpcDialogue.h"
 #include "Civ_Quotes.h"
 #include "CoopNarrativeJournal.h"
+#include "CoopNoiseJournal.h"
 #include "CoopNpcStoryScope.h"
 #include "Exit_Grids.h"
 #include "Soldier_Macros.h"
@@ -804,6 +805,7 @@ struct CoopSessionProof {
             bool(gAnimControl[s.usAnimState].uiFlags&ANIM_MOVING);
     }
     void publishTacticalViews() {
+        if(guiCurrentScreen==MAP_SCREEN&&multiTracking)CoopNoiseJournal::reset();
         for(size_t i=0;i<ownProfiles.size();++i) {
             if(ownProfiles[i]<0)continue;
             const auto* imp=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(ownProfiles[i]));
@@ -891,6 +893,7 @@ struct CoopSessionProof {
                         const auto& o=s->inv[slot];
                         if(o.usItem&&o.ubNumberOfObjects>0&&o.ubNumberOfObjects<=8)data<<"I "<<slot<<' '<<o.usItem<<' '<<int(o.ubNumberOfObjects)<<' '<<int(o.bStatus[0])<<'\n';
                     }
+                    if(multiTracking)if(const auto* noise=CoopNoiseJournal::read(s->ubProfile,int(i+1),gWorldSector.x,gWorldSector.y,gWorldSector.z))data<<"N "<<M0Probe::hex(*noise)<<'\n';
                 }
                 std::set<int> rooms,visibleGround;
                 if(roomViewTracking&&gWorldSector.z==0){
@@ -1013,6 +1016,7 @@ struct CoopSessionProof {
     };
     struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;Clock::time_point waitUntil=Clock::time_point::min();};
     std::optional<TurnAction> turnAction;
+    bool originalNoiseQaIssued=false;
     bool stablePlayerTurn() const {
         return !(gTacticalStatus.uiFlags&INCOMBAT)||
             (CoopRounds::state.active()&&gTacticalStatus.ubCurrentTeam==OUR_TEAM&&gTacticalStatus.ubAttackBusyCount==0&&
@@ -1096,6 +1100,14 @@ struct CoopSessionProof {
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,0,p->sGridNo,p->bActionPoints,beforeHeight,kind,0,0,0,false,false}};
             turnAction->waitUntil=Clock::now()+std::chrono::seconds(3);
             if(std::getenv("SC13_SESSION_QA_AI_ACTIVITY"))CoopBeginRealtimeAiProbe();
+            // Discarded exact QA fixture only: use a benign original sound
+            // near the authorized actor and let the normal hearing routine
+            // choose and format the notice. Absolutely no campaign export.
+            if(std::getenv("SC13_SESSION_QA_ORIGINAL_NOISE")&&!originalNoiseQaIssued&&slot==1&&profile==38&&gWorldSector==SGPSector(9,1,0)){
+                originalNoiseQaIssued=true;
+                const auto grid=p->sGridNo+(p->sGridNo%WORLD_COLS<WORLD_COLS-1?1:-1);
+                MakeNoise(nullptr,grid,p->bLevel,8,NOISE_CREAKING);
+            }
             return true;
         }
         if(isStealthAction(kind)){
@@ -2931,6 +2943,7 @@ struct CoopSessionProof {
             if(lifecycleTracking){CoopDepartureJournal::begin();lastConfirmedDeaths=confirmedDeaths();}
             if(groupsTracking){
                 CoopGroupOwner::begin();
+                CoopNoiseJournal::reset();
                 for(size_t i=0;i<ownProfiles.size();++i)CoopGroupOwner::assign(ownProfiles[i],int(i+1));
                 for(const auto& r:recruits)CoopGroupOwner::assign(r.profile,r.slot);
                 for(const auto& r:creditOwners)if(r.controlled)CoopGroupOwner::assign(r.profile,r.slot);
