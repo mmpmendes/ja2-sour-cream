@@ -1806,11 +1806,12 @@ struct CoopSessionProof {
         const auto roster=rosterRows(false),inventory=inventoryRows();
         {std::ofstream scope(dir/"qa-profile-scope-before");if(!qaGlobalScope(scope))return result("rejected-scope");}
         current=proposed;
-        if(!checkpoint()||serialize(current)!=after||world!=GetWorldTotalSeconds()||balance!=GetCurrentBalance()||roster!=rosterRows(false)||inventory!=inventoryRows()){
+        const bool staged=std::getenv("SC13_SESSION_QA_DEFER_RECONCILIATION")!=nullptr;
+        if((!staged&&!checkpoint())||serialize(current)!=after||world!=GetWorldTotalSeconds()||balance!=GetCurrentBalance()||roster!=rosterRows(false)||inventory!=inventoryRows()){
             std::ofstream(dir/"error")<<"discarded profile reconciliation failed\n";requestGameExit();return true;
         }
         {std::ofstream scope(dir/"qa-profile-scope-after");if(!qaGlobalScope(scope)){std::ofstream(dir/"error")<<"discarded profile scope failed\n";requestGameExit();return true;}}
-        publish("paused");return result("applied");
+        publish("paused");return result(staged?"staged":"applied");
     }
 
     // Discarded-only map snapshot after original sector unload. Snapshot
@@ -1851,7 +1852,7 @@ struct CoopSessionProof {
                    <<int(actor->sGridNo)<<' '<<int(actor->sFinalDestination)<<' '<<int(actor->ubStrategicInsertionCode)<<' '
                    <<actor->usStrategicInsertionData<<' '<<int(actor->bDirection)<<' '<<int(actor->bLife)<<' '
                    <<int(actor->bLifeMax)<<' '<<int(actor->bBleeding)<<' '<<int(actor->bBreath)<<' '
-                   <<int(actor->bBreathMax)<<' '<<actor->sBreathRed<<' '<<int(actor->bActionPoints)<<'\n';
+                   <<int(actor->bBreathMax)<<' '<<actor->sBreathRed<<' '<<int(actor->bActionPoints)<<' '<<int(actor->bDesiredDirection)<<'\n';
             }
             // The unloaded sector's original NPC profile representation.
             // Private fixture only, no global profile archive or client data.
@@ -1971,9 +1972,10 @@ struct CoopSessionProof {
                 if(!bytes.empty())f->write(bytes.data(),bytes.size());
             }
             std::ostringstream afterScope;
+            const bool staged=std::getenv("SC13_SESSION_QA_DEFER_RECONCILIATION")!=nullptr;
             if(!qaGlobalScope(afterScope)||beforeScope.str()!=afterScope.str()||
                world!=GetWorldTotalSeconds()||balance!=GetCurrentBalance()||roster!=rosterRows(false)||inventory!=inventoryRows()||
-               !checkpoint()){
+               (!staged&&!checkpoint())){
                 std::ofstream(dir/"error")<<"discarded map patch failed\n";requestGameExit();return true;
             }
             // Validate original temp store after its checkpoint procedure.
@@ -1982,7 +1984,7 @@ struct CoopSessionProof {
                 Bytes got(bytes.size());if(!got.empty())f->read(got.data(),got.size());
                 if(f->size()!=bytes.size()||got!=bytes){std::ofstream(dir/"error")<<"discarded map patch checkpoint changed bytes\n";requestGameExit();return true;}
             }
-            publish("paused");return result("applied");
+            publish("paused");return result(staged?"staged":"applied");
         }catch(...){std::ofstream(dir/"error")<<"discarded map patch IO failed\n";requestGameExit();return true;}
     }
 
@@ -1993,7 +1995,7 @@ struct CoopSessionProof {
     uint64_t qaActorPatchSeq=0;
     bool qaReplayActorPlacement(bool fresh) {
         if(!std::getenv("SC13_SESSION_QA_ACTOR_PATCH"))return false;
-        uint64_t seq;int x,y,z;std::string extra;std::array<int,14> before{},after{};
+        uint64_t seq;int x,y,z;std::string extra;std::array<int,15> before{},after{};
         std::ifstream in(dir/"qa-actor-patch");
         if(!(in>>seq>>x>>y>>z)||seq<=qaActorPatchSeq)return false;
         for(auto& v:before)if(!(in>>v))return false;
@@ -2014,15 +2016,15 @@ struct CoopSessionProof {
         auto* actor=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(before[0]));
         if(!actor||!actor->bActive||actor->bInSector||actor->fBetweenSectors||actor->sSector!=sector||
            gWorldSector==sector||actor->bLife<OKLIFE||actor->bAssignment<0||actor->bAssignment>=ON_DUTY)return result("rejected-scope");
-        const auto current=[&](){return std::array<int,14>{int(actor->ubProfile),ownerSlot(actor->ubProfile),
+        const auto current=[&](){return std::array<int,15>{int(actor->ubProfile),ownerSlot(actor->ubProfile),
             int(actor->sGridNo),int(actor->sFinalDestination),int(actor->ubStrategicInsertionCode),
             int(actor->usStrategicInsertionData),int(actor->bDirection),int(actor->bLife),int(actor->bLifeMax),
-            int(actor->bBleeding),int(actor->bBreath),int(actor->bBreathMax),int(actor->sBreathRed),int(actor->bActionPoints)};};
+            int(actor->bBleeding),int(actor->bBreath),int(actor->bBreathMax),int(actor->sBreathRed),int(actor->bActionPoints),int(actor->bDesiredDirection)};};
         if(current()!=before)return result("rejected-preimage");
         // Exactly the observed one-grid walk domain. Vitals may only carry
         // the original movement's breath cost, never gain life/resources.
         auto proposed=before;
-        for(auto i:{3,5,10,12})proposed[i]=after[i];
+        for(auto i:{3,5,6,10,12,14})proposed[i]=after[i];
         if(proposed!=after||before==after||before[2]!=NOWHERE||after[2]!=NOWHERE||
            before[4]!=INSERTION_CODE_GRIDNO||after[4]!=INSERTION_CODE_GRIDNO||
            before[3]!=before[5]||after[3]!=after[5]||before[5]<0||before[5]>=WORLD_MAX||after[5]<0||after[5]>=WORLD_MAX||
@@ -2030,19 +2032,24 @@ struct CoopSessionProof {
            std::abs(before[5]/WORLD_COLS-after[5]/WORLD_COLS)>1||
            after[10]<0||after[10]>before[10]||after[10]>after[11]||after[12]<before[12]||after[12]>10000)
             return result("rejected-unsupported");
+        const int dx=after[5]%WORLD_COLS-before[5]%WORLD_COLS,dy=after[5]/WORLD_COLS-before[5]/WORLD_COLS;
+        constexpr int directions[3][3]={{NORTHWEST,NORTH,NORTHEAST},{WEST,NORTH,EAST},{SOUTHWEST,SOUTH,SOUTHEAST}};
+        if(after[6]!=directions[dy+1][dx+1]||after[14]!=after[6])return result("rejected-direction");
         const auto world=GetWorldTotalSeconds();const auto balance=GetCurrentBalance();
         const auto roster=rosterRows(false),inventory=inventoryRows();
         std::ostringstream beforeScope;if(!qaGlobalScope(beforeScope))return result("rejected-scope");
         actor->sFinalDestination=after[3];
         actor->usStrategicInsertionData=after[5];
+        actor->bDirection=after[6];actor->bDesiredDirection=after[14];
         actor->bBreath=after[10];actor->sBreathRed=after[12];
         std::ostringstream afterScope;
+        const bool staged=std::getenv("SC13_SESSION_QA_DEFER_RECONCILIATION")!=nullptr;
         if(current()!=after||!qaGlobalScope(afterScope)||beforeScope.str()!=afterScope.str()||
            world!=GetWorldTotalSeconds()||balance!=GetCurrentBalance()||roster!=rosterRows(false)||inventory!=inventoryRows()||
-           !checkpoint()||current()!=after){
+           (!staged&&!checkpoint())||current()!=after){
             std::ofstream(dir/"error")<<"discarded actor patch failed\n";requestGameExit();return true;
         }
-        publish("paused");return result("applied");
+        publish("paused");return result(staged?"staged":"applied");
     }
 
     // Explicit disposable multi-sector QA. Only the original current surface
