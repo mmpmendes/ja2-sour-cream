@@ -138,7 +138,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const pos=await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g);if(n<0)return null;const c=document.querySelector('#canvas'),r=c.getBoundingClientRect();const x=r.left+(n>>>16)*r.width/c.width,y=r.top+(n&65535)*r.height/c.height;return document.elementFromPoint(x,y)===c?{x,y}:null;},grid);
    if(!pos)return null;return act(page,'original walk',s,()=>page.mouse.click(pos.x,pos.y),true);
   }
-  let realtimeMoves=0,realtimeWaits=0,doorActions=0;
+  let realtimeMoves=0,realtimeWaits=0,doorActions=0,lookActions=0;
   const guided=process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SCREEN==='1';
   const guidedCombat=process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_COMBAT==='1';let guidedCombatMoves=0;
   const roomMotion=process.env.SOURCREAM_COOP_INTEGRATED_ROOM_MOTION_CASE==='1';
@@ -200,7 +200,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       await page.waitForFunction(n=>window.coopReplica.get().lastDraw?.seq>n,beforeReturn,{timeout:5000});
       const unchanged=await view(page);assert.equal(unchanged.generation,v.generation);assert.equal(unchanged.world,v.world);
      }
-     available.push({view:player.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,ap:personal(v,p.profile).ap,stance:own(v,p.profile).height,endTurnEnabled:await page.locator('#replica-end-turn').isEnabled(),contacts:await page.locator('#replica-contact-label').isVisible()?await page.locator('#replica-contact option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[]});
+     available.push({view:player.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,ap:personal(v,p.profile).ap,stance:own(v,p.profile).height,lookEnabled:await page.locator('#replica-look').isVisible()&&await page.locator('#replica-look').isEnabled(),endTurnEnabled:await page.locator('#replica-end-turn').isEnabled(),contacts:await page.locator('#replica-contact-label').isVisible()?await page.locator('#replica-contact option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[]});
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,round:turn,available}));
     const choicePath=artifact+'/guided-'+i+'-choice.json',until=Date.now()+150000;
@@ -214,6 +214,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     if(c.kind==='end-turn'){
      assert(offered.endTurnEnabled&&await page.locator('#replica-end-turn').isEnabled());
      result=await act(page,'original guided player end-turn',v,()=>page.locator('#replica-end-turn').click());if(result?.lastCommand.result==='applied')turns++;
+    }else if(c.kind==='look'){
+     assert(offered.lookEnabled&&await page.locator('#replica-look').isEnabled());
+     assert(Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
+     const box=await page.locator('#canvas').boundingBox();
+     result=await act(page,'original guided look direction',v,async()=>{await page.locator('#canvas').focus();await page.keyboard.press('l');assert.equal(await page.locator('#replica-look').getAttribute('aria-pressed'),'true');await page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height);},true);
+     if(result?.lastCommand.result==='applied')lookActions++;
     }else if(c.kind==='contact'){
      assert(Number.isInteger(c.contact)&&offered.contacts.some(t=>t.id===c.contact)&&await page.locator('#replica-contact-use').isEnabled());
      await page.locator('#replica-contact').selectOption(String(c.contact));
@@ -274,7 +280,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       // external player cannot invent a grid or inspect hidden locks.
       const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
       const visibleGround=await page.evaluate(()=>{const s=window.coopReplica.get(),c=document.querySelector('#canvas');return (s.state.ground??[]).map(g=>{const n=Module._sc13ReplicaV2GridScreen(g.grid);return n<0?null:{...g,x:(n>>>16)/c.width,y:(n&65535)/c.height};}).filter(Boolean);});
-      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
+      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,lookEnabled:await page.locator('#replica-look').isVisible()&&await page.locator('#replica-look').isEnabled(),doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
      }
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,available}));
@@ -283,7 +289,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     if(!fs.existsSync(choicePath))break;
     const c=JSON.parse(fs.readFileSync(choicePath,'utf8'));if(c.stop===true)break;
     const offered=available.find(x=>x.view===c.view&&x.profile===c.profile);assert(offered);
-    if(stableGuided)assert(c.kind==null||c.kind==='door','stable-wounded guided mode is individual movement/door only');
+    if(stableGuided)assert(c.kind==null||c.kind==='door'||c.kind==='look','stable-wounded guided mode is individual movement/door/look only');
     const page=pages[c.view-1];if(!await chooseActor(page,c.profile,null))break;
     const v=await view(page);assert.equal(v.generation,ss[0].generation);
     let result=null;
@@ -297,6 +303,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       result=await act(page,approach?'original door approach walk':door.open?'original door close':'original door open',v,()=>button.click(),true);
       if(result?.lastCommand.result==='applied'){if(approach)walks++;else doorActions++;}
      }
+    }else if(c.kind==='look'){
+     assert(offered.lookEnabled&&await page.locator('#replica-look').isEnabled());
+     assert(Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
+     const box=await page.locator('#canvas').boundingBox();
+     result=await act(page,'original guided realtime look direction',v,async()=>{await page.locator('#canvas').focus();await page.keyboard.press('l');assert.equal(await page.locator('#replica-look').getAttribute('aria-pressed'),'true');await page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height);},true);
+     if(result?.lastCommand.result==='applied')lookActions++;
     }else if(c.kind==='wait'){
      const wait=page.locator('#replica-battle-wait');
      if(offered.waitEnabled&&await wait.isVisible()&&await wait.isEnabled()){
@@ -692,7 +704,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(finalOwn.some(({p,old})=>p.condition.breath>old.condition.breath),'original tactical breath never recovered');
    console.log('PASS original recovered breath without strategic time, life, inventory or ownership changes');
   }
-  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0||guidedCombatMoves>0||contacts>0||equips>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||lookActions>0||stealthChanges>0||guidedCombatMoves>0||contacts>0||equips>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
@@ -701,7 +713,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
    }
   }
-  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,realtimeWaits,doorActions,stealthChanges,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,realtimeWaits,doorActions,lookActions,stealthChanges,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
   console.log(partialReason?'PARTIAL original game progress preserved; selection needs investigation':'PASS original multi-merc player turns and genuine game progression',JSON.stringify({generation,turns,steps,contacts,walks,equips,aids,reloads,round:final[0].round,hostile:final[0].hostile}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
