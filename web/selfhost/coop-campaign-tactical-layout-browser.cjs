@@ -198,14 +198,16 @@ const fs=require('node:fs');
      let response;for(let i=0;i<40;i++){response=await fetch(q,{headers:{'X-SourCream-Account':id,'X-SourCream-Sync':'1'}});if(response.status!==202)break;await new Promise(r=>setTimeout(r,150));}
      if(!response.ok)return null;
      const a=await response.json(),{localPathTiles}=await import('/coop/projection.mjs'),visible=(g,r)=>Module._sc13ReplicaV2KnownTileSight(v.selectedProfile,g,r);
-     const foreign=v.state.actors.find(x=>x.owner!==v.view&&x.owner>0);if(foreign&&Module._sc13ReplicaV2KnownPath(foreign.id,a.center,4)!==0)throw Error('foreign preview permitted');
+     const foreign=v.state.actors.find(x=>x.owner!==v.view&&x.owner>0);if(foreign&&(Module._sc13ReplicaV2KnownPath(foreign.id,a.center,4,0)!==0||Module._sc13ReplicaV2PathAP()!==-1))throw Error('foreign preview permitted');
+     const stealth=Number(v.state.privates.find(p=>p.profile===v.selectedProfile)?.condition?.stealth===true);
      for(const t of a.cells){
-      const n=Module._sc13ReplicaV2KnownPath(v.selectedProfile,t.grid,4);
+      const n=Module._sc13ReplicaV2KnownPath(v.selectedProfile,t.grid,4,stealth);
       if(!n||n>32)continue;const route=Array.from({length:n},(_,i)=>Module._sc13ReplicaV2PathGrid(i));
       const tiles=localPathTiles(a.center,t.grid,4,route,a.cells,visible),xy=Module._sc13ReplicaV2GridScreen(t.grid);
       if(tiles.length<2||xy<0)continue;
       const c=Module.canvas,r=c.getBoundingClientRect();
-      return {grid:t.grid,tiles:tiles.length,x:r.left+(xy>>>16)*r.width/c.width,y:r.top+(xy&65535)*r.height/c.height};
+      const ap=Module._sc13ReplicaV2PathAP();if(!Number.isInteger(ap)||ap<=0)continue;
+      return {grid:t.grid,tiles:tiles.length,ap,x:r.left+(xy>>>16)*r.width/c.width,y:r.top+(xy&65535)*r.height/c.height};
      }
      return null;
     });
@@ -214,6 +216,8 @@ const fs=require('node:fs');
     await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.overlayMode==='path'&&window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:12000});
     const shown=await get(page);assert.equal(shown.lastDraw.sightTiles,candidate.tiles);assert.equal(shown.generation,s.generation);assert.equal(shown.world,s.world);
     assert.equal(await button.getAttribute('aria-pressed'),'true');
+    assert.equal(shown.lastDraw.pathAP,s.round?candidate.ap:null);
+    if(s.round)assert((await page.locator('#replica-sight-status').textContent()).includes(`~${candidate.ap} PA /`));
     await page.screenshot({path:artifact+'/path-preview-'+s.view+'.png',fullPage:false});
     await page.mouse.click(candidate.x,candidate.y);const after=await get(page);assert.equal(after.generation,s.generation);assert(!after.request&&!after.lastCommand);
     await page.keyboard.press('Escape');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
@@ -230,7 +234,7 @@ const fs=require('node:fs');
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile path controls overflow');
     await page.screenshot({path:artifact+'/path-preview-mobile-'+s.view+'.png',fullPage:false});
     const end=await get(page);assert.deepEqual(end.state.actors,s.state.actors);assert.deepEqual(end.state.privates,s.state.privates);assert.equal(end.world,s.world);assert.equal(end.generation,s.generation);
-    results.push({view:s.view,profile:s.selectedProfile,route:candidate.tiles,mobile:true});
+    results.push({view:s.view,profile:s.selectedProfile,route:candidate.tiles,ap:s.round?candidate.ap:null,mobile:true});
    }
    assert(results.length>0);
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,pathUI:results}));

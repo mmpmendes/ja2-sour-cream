@@ -351,7 +351,7 @@ function draw(){
  const localAlreadyCurrent=lastDraw?.rev===frame.rev&&lastDraw?.selected===selectedProfile&&lastDraw?.observed===0&&lastDraw?.x===pos.x&&lastDraw?.y===pos.y;
  const base=()=>drawFrame(observeSlot?encodeObservationFrame(frame,observeSlot,seq,pos.x,pos.y,observeRooms):encodeFrame(frame,profile,view,seq,pos.x,pos.y,selectedProfile??profile,known,knownRooms));
  const isPath=sightMode==='path',isCover=sightMode==='cover',willDrawSight=sightActive&&sightMatches()&&typeof Module._sc13ReplicaV2KnownTileSight==='function'&&(!isCover||typeof Module._sc13ReplicaV2KnownTileCover==='function');
- let drewBase=false,drawnSight=[];
+ let drewBase=false,drawnSight=[],pathAP=null;
  if(!willDrawSight||!localAlreadyCurrent||isCover){base();drewBase=true;}
  if(willDrawSight){
   const centre=sightCentre();sightPaintedCentre=centre;
@@ -361,10 +361,12 @@ function draw(){
     const origin=sightPacket.center;
     // Query only a bounded local path, with no request to the authoritative engine.
     if(sightPointer&&sightPacket.cells.some(c=>c.grid===centre)&&Math.abs(centre%160-origin%160)<=sightRadius&&Math.abs(Math.floor(centre/160)-Math.floor(origin/160))<=sightRadius){
-     const count=Module._sc13ReplicaV2KnownPath(selectedProfile,centre,sightRadius);
+     const own=state.privates.find(p=>p.profile===selectedProfile);
+     const count=Module._sc13ReplicaV2KnownPath(selectedProfile,centre,sightRadius,Number(own?.condition?.stealth===true));
      if(Number.isInteger(count)&&count>0&&count<=32){
       const route=Array.from({length:count},(_,i)=>Module._sc13ReplicaV2PathGrid(i));
       drawnSight=localPathTiles(origin,centre,sightRadius,route,sightPacket.cells,(grid,range)=>Module._sc13ReplicaV2KnownTileSight(selectedProfile,grid,range));
+      if(drawnSight.length&&typeof Module._sc13ReplicaV2PathAP==='function'){const ap=Module._sc13ReplicaV2PathAP();if(Number.isInteger(ap)&&ap>0&&ap<=32767)pathAP=ap;}
      }
     }
    }else drawnSight=sightPacket.cells.filter(c=>Math.abs(c.grid%160-cx)<=sightRadius&&Math.abs(Math.floor(c.grid/160)-cy)<=sightRadius)
@@ -376,7 +378,11 @@ function draw(){
   }
   if(!drawnSight.length&&!drewBase)base();
   const visibleContact=state.actors.some(a=>a.owner===0&&a.team===1);
-  if(isPath)$('replica-sight-status').textContent=drawnSight.length?'Percurso estimado · '+drawnSight.length+' casas · Esc para sair antes de mover':'Percurso estimado indisponível neste terreno observado · Esc para sair';
+  if(isPath){
+   const current=state.privates.find(p=>p.profile===selectedProfile)?.ap;
+   const cost=round&&pathAP!==null&&Number.isInteger(current)?' · ~'+pathAP+' PA / '+current+' disponíveis'+(pathAP>current?' (estimativa superior aos PA)':''):'';
+   $('replica-sight-status').textContent=drawnSight.length?'Percurso estimado · '+drawnSight.length+' casas'+cost+' · Esc para sair antes de mover':'Percurso estimado indisponível neste terreno observado · Esc para sair';
+  }
   else $('replica-sight-status').textContent=(isCover?'Cobertura estimada (contactos visíveis)':'Linha de visão no terreno observado')+' · raio '+sightRadius+(drawnSight.length?' · '+drawnSight.length+' casas':isCover&&!visibleContact?' · sem contactos conhecidos':' · sem casas observadas aqui');
  }
  const lines=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n'),m=lines.shift().split(' ').map(Number);
@@ -396,7 +402,7 @@ function draw(){
  const expectedRooms=knownRooms??[];
  if((knownRooms!==null||observeRooms)&&(roomRows.length!==expectedRooms.length+1||roomRows[0]?.length!==1||roomRows[0][0]!==0||expectedRooms.some(r=>!roomRows.some(x=>x.length===2&&x[0]===r&&x[1]===1)))||
     knownRooms===null&&!observeRooms&&roomRows.length!==0)throw Error('Apresentação das salas divergente.');
- frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,overlayMode:sightActive?sightMode:null};paintRadar();$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&doorActionEnabled)commandPanel();
+ frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,pathAP:drawnSight.length&&isPath&&round?pathAP:null,overlayMode:sightActive?sightMode:null};paintRadar();$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&doorActionEnabled)commandPanel();
 }
 let pendingDraw=false,renderMismatch=null;
 function render(){if(!shownFrame()||pendingDraw)return;pendingDraw=true;requestAnimationFrame(()=>{try{draw();}catch(e){fail(e);}finally{pendingDraw=false;}});}
