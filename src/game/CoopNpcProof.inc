@@ -6,6 +6,8 @@
         uint64_t seq;int slot,profile,target,pocket;uint32_t world;int balance;
         int beforeDelivered,beforeRead,beforeQuest;std::string kind,priorOthers,token;
         Clock::time_point started;Clock::time_point waitUntil=Clock::time_point::min();unsigned idle=0;uint64_t choiceSeq=0;bool choiceApplied=false;int salaryDecision=0;bool realtimeHostile=false;
+        int walkGrid=-1;std::string walkOthers;
+
     };
     std::optional<NpcAction> npcAction;
     uint64_t npcRevision=0;
@@ -49,7 +51,12 @@
     bool startNpc(uint64_t seq,int slot,int profile,uint64_t rev,const std::string& kind,int grid,int contact,int pocket,uint64_t invRev,const std::string& token){
         // Waiting in a peaceful sector is an original realtime action, not
         // an interaction with an NPC that may have left the player's sight.
-        const bool idle=kind=="npc-wait"&&grid==-1&&contact==-1&&npcStoryTracking;
+        // The server selects this internal command only for the durable
+        // original letter owner's group while the first A10 guide sequence
+        // is pending. A normal original walk can itself raise the scripted
+        // basement callback, so preserve the same scope through the path.
+        const bool walking=kind=="npc-walk"&&npcStoryTracking&&gWorldSector==SGPSector(10,1,0)&&contact==-1;
+        const bool idle=walking||(kind=="npc-wait"&&grid==-1&&contact==-1&&npcStoryTracking);
         // The original talk cursor is available in real time even if
         // hostiles remain elsewhere in the sector. Never allow this in
         // an active combat round or during a transition.
@@ -64,18 +71,25 @@
         if(!actor||!actor->bActive||!actor->bInSector||actor->bLife<OKLIFE||actor->bCollapsed||!(gAnimControl[actor->usAnimState].uiFlags&ANIM_STATIONARY)||
            (!idle&&(!target||1000+target->ubID!=contact||!canSeeNearbyNpc(*actor,*target)||(target->ubProfile!=FATIMA&&target->ubProfile!=MIGUEL&&(!npcStoryTracking||(target->ubProfile!=DIMITRI&&target->ubProfile!=CARLOS&&target->ubProfile!=PACOS&&target->ubProfile!=IRA&&
                   !(CoopRpcOwner::enabled&&CoopRpcOwner::allowed(target->ubProfile))))))))return false;
-        UINT8 direction;INT16 adjusted;if(kind!="npc-wait"&&(FindAdjacentGridEx(actor,grid,&direction,&adjusted,TRUE,FALSE)!=actor->sGridNo||adjusted!=grid))return false;
+        UINT8 direction;INT16 adjusted;if(!walking&&kind!="npc-wait"&&(FindAdjacentGridEx(actor,grid,&direction,&adjusted,TRUE,FALSE)!=actor->sGridNo||adjusted!=grid))return false;
+        if(walking&&(actor->bLevel!=0||actor->sFinalDestination!=actor->sGridNo||grid<0||grid>=WORLD_MAX||grid==actor->sGridNo||
+           !NewOKDestination(actor,grid,TRUE,actor->bLevel)||FindBestPath(actor,grid,actor->bLevel,WALKING,NO_COPYROUTE,0)<=0))return false;
         if(kind=="npc-letter"){
             if((target->ubProfile!=FATIMA&&target->ubProfile!=MIGUEL)||pocket<0||pocket>=NUM_INV_SLOTS||invRev!=inventoryRevision||lastInventorySave!=saveSeq||lastInventoryRoster!=rosterRevision||
                actor->inv[pocket].usItem!=LETTER||actor->inv[pocket].ubNumberOfObjects!=1||inventoryFingerprint(actor->inv[pocket])!=token)return false;
-        }else if((kind!="npc-talk"&&(kind!="npc-wait"||!npcStoryTracking))||pocket!=-1)return false;
+        }else if((!walking&&kind!="npc-talk"&&(kind!="npc-wait"||!npcStoryTracking))||pocket!=-1)return false;
         if(hostileContact&&(!target||!target->bNeutral||!EnoughPoints(actor,AP_TALK,0,FALSE)))return false;
         if(CoopRpcOwner::enabled)CoopRpcOwner::added.clear();
-        npcAction=NpcAction{seq,slot,profile,target?int(target->ubProfile):-1,pocket,GetWorldTotalSeconds(),GetCurrentBalance(),int(CheckFact(FACT_LETTER_DELIVERED,0)),int(CheckFact(FACT_MIGUEL_READ_LETTER,0)),int(gubQuest[QUEST_DELIVER_LETTER]),kind,inventoryRows(profile,pocket),token,Clock::now()};
+        npcAction=NpcAction{seq,slot,profile,target?int(target->ubProfile):-1,pocket,GetWorldTotalSeconds(),GetCurrentBalance(),int(CheckFact(FACT_LETTER_DELIVERED,0)),int(CheckFact(FACT_MIGUEL_READ_LETTER,0)),int(gubQuest[QUEST_DELIVER_LETTER]),walking?"walk":kind,inventoryRows(profile,pocket),token,Clock::now()};
         npcAction->realtimeHostile=hostileContact;
         if(npcStoryTracking){if(!actor->ubGroupID){npcAction.reset();return false;}CoopNpcStory::begin(slot,profile,actor->ubGroupID,gWorldSector);}
         SetSelectedMan(actor);
-        if(kind=="npc-letter")SoldierGiveItem(actor,target,&actor->inv[pocket],pocket);
+        if(walking){
+            npcAction->walkGrid=grid;npcAction->walkOthers=otherTacticalState(profile);
+            EVENT_GetNewSoldierPath(actor,grid,WALKING);
+            if(actor->sFinalDestination!=grid){std::ofstream(dir/"error")<<"original guided tactical path failed\n";requestGameExit();}
+        }
+        else if(kind=="npc-letter")SoldierGiveItem(actor,target,&actor->inv[pocket],pocket);
         else if(kind=="npc-talk"){
             if(hostileContact)PlayerSoldierStartTalking(actor,target->ubID,FALSE);
             else InitiateConversation(target,actor,NPC_INITIAL_QUOTE);
@@ -126,6 +140,12 @@
         if(!actor||ownerSlot(a.profile)!=a.slot||!actor->bActive||(!actor->bInSector&&!switching)||actor->bLife<OKLIFE||Clock::now()-a.started>std::chrono::seconds(110)){
             std::ofstream(dir/"error")<<"original NPC dialogue did not finish safely\n";requestGameExit();return 1;
         }
+        if(a.walkGrid>=0&&!story){
+            if(otherTacticalState(a.profile)!=a.walkOthers||actor->sFinalDestination!=a.walkGrid){
+                std::ofstream(dir/"error")<<"original scoped walk changed another actor or was interrupted\n";requestGameExit();return 1;
+            }
+        }
+        const bool walkSettled=a.walkGrid<0||story||actor->sGridNo==a.walkGrid;
         // The original basement introduction also starts scripted walks
         // whose arrival raises the next NPC record. Saving between them
         // can lose the unsaved original callback even when the dialogue
@@ -148,7 +168,7 @@
                s->sFinalDestination!=s->sGridNo||!(gAnimControl[s->usAnimState].uiFlags&ANIM_STATIONARY)||
                (s->uiStatusFlags&SOLDIER_ENGAGEDINACTION)||s->pTempObject)recruitMovementPending=true;
         }
-        if(Clock::now()>=a.waitUntil&&!switching&&!introductionMovementPending&&!recruitMovementPending&&!view.active&&!gfWaitingForTriggerTimer&&!gpCustomizableTimerCallback&&DialogueQueueIsEmptyAndNobodyIsTalking()&&!(actor->uiStatusFlags&SOLDIER_ENGAGEDINACTION)&&
+        if(walkSettled&&Clock::now()>=a.waitUntil&&!switching&&!introductionMovementPending&&!recruitMovementPending&&!view.active&&!gfWaitingForTriggerTimer&&!gpCustomizableTimerCallback&&DialogueQueueIsEmptyAndNobodyIsTalking()&&!(actor->uiStatusFlags&SOLDIER_ENGAGEDINACTION)&&
            (gAnimControl[actor->usAnimState].uiFlags&ANIM_STATIONARY)&&CanGameBeSaved())++a.idle;else a.idle=0;
         if(a.idle>=12){
             const int delivered=CheckFact(FACT_LETTER_DELIVERED,0),read=CheckFact(FACT_MIGUEL_READ_LETTER,0),quest=gubQuest[QUEST_DELIVER_LETTER];

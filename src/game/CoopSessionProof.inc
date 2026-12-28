@@ -2303,7 +2303,7 @@ struct CoopSessionProof {
         if(!(in>>seq>>slot>>profile>>rev>>action)||seq<=commandSeq)return true;
         if(action=="walk"&&(!(in>>dest)||!motionTracking))return true;
         if(action=="exit-grid"&&(!undergroundTracking||!(in>>dest)))return true;
-        if(action=="npc-talk"||action=="npc-letter"||action=="npc-wait"){
+        if(action=="npc-talk"||action=="npc-letter"||action=="npc-wait"||action=="npc-walk"){
             if(!npcTracking||!(in>>dest>>id)||(action=="npc-letter"&&!(in>>pocket>>invRev>>token)))return true;
         }
         if(action=="end-turn"&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)||!initiativeTracking))return true;
@@ -2323,7 +2323,7 @@ struct CoopSessionProof {
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startExitGrid(seq,slot,profile,rev,dest))return true;
             return commandResult(seq,result);
         }
-        if(action=="npc-talk"||action=="npc-letter"||action=="npc-wait"){
+        if(action=="npc-talk"||action=="npc-letter"||action=="npc-wait"||action=="npc-walk"){
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startNpc(seq,slot,profile,rev,action,dest,id,pocket,invRev,token))return true;
             return commandResult(seq,result);
         }
