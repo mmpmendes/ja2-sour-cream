@@ -231,7 +231,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
        await page.waitForFunction(()=>!document.querySelector('#replica-sight').disabled,{},{timeout:5000}).catch(e=>{if(e.name!=='TimeoutError')throw e;});
        const pos=await page.locator('#replica-sight').isEnabled()?await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},own(v,p.profile).grid):null;
        if(pos){await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
-        try{await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:5000});await canvas.screenshot({path:artifact+'/'+name.replace('.png','-sight.png')});}
+        try{
+         await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:5000});
+         const wanted=Number(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT_RADIUS||4);
+         assert(Number.isInteger(wanted)&&wanted>=4&&wanted<=11);
+         let radius=Number((await page.locator('#replica-sight-status').textContent()).match(/raio (\d+)/)?.[1]);
+         assert(Number.isInteger(radius)&&radius>=4&&radius<=11);
+         while(radius!==wanted){const next=radius+(radius<wanted?1:-1);await page.keyboard.press(radius<wanted?'=':'-');await page.waitForFunction(n=>document.querySelector('#replica-sight-status').textContent.includes('raio '+n),next);radius=next;}
+         await canvas.screenshot({path:artifact+'/'+name.replace('.png','-sight.png')});
+        }
         catch(e){if(e.name!=='TimeoutError')throw e;}
         finally{await page.keyboard.up('End');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0,{},{timeout:10000});}
         const unchanged=await view(page);assert.equal(unchanged.generation,v.generation);assert.equal(unchanged.world,v.world);
