@@ -41,6 +41,17 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
  for folder in ("site","state"): (root/folder).mkdir()
  resume_path=os.getenv("SOURCREAM_COOP_INTEGRATED_RESUME_STATE","")
  resume=integrated_import(resume_path,root/"state") if resume_path else None
+ handoff_path=os.getenv("SOURCREAM_COOP_HANDOFF_VERIFY_STATE","")
+ handoff=None
+ if handoff_path:
+  source=Path(handoff_path).absolute();assert not resume and source.name=="verified-normal-state" and source.parent.name.startswith("m2-parallel-team-roundtrip.") and source.resolve()==source and not source.is_symlink()
+  handoff=json.loads((source/"manifest.json").read_text());assert handoff["kind"]=="sc13-disposable-normal-handoff-qa-v1" and handoff["epoch"]==3 and handoff["generation"]==2 and handoff["world"]==111900 and set(handoff["databases"])==set(QA_DATABASES)
+  assert handoff["expected"]==[[40,13,2,17055],[41,13,3,16565]]
+  for name,digest in handoff["databases"].items():
+   f=source/name;assert f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest;shutil.copyfile(f,root/"state"/name)
+  with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+   row=db.execute("SELECT epoch,generation,hash,dirty,world,checkpoint FROM session_runtime WHERE campaign_id=?",(handoff["cid"],)).fetchone();assert row[:5]==(3,2,handoff["hash"],0,111900) and hashlib.sha256(row[5]).hexdigest()==handoff["hash"]
+  password=(source/"qa-pass").read_text()
  medical_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_MEDICAL_TREATMENT_QA")=="1"
  if medical_fixture:assert resume and Path(resume_path).parent.name.startswith("m3-integrated-medics-arrivals-resume.")
  vehicle_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_VEHICLE_QA")=="1"
@@ -171,6 +182,16 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
  owner,alice,other=browser(),browser(),browser()
  try:
   start();o=login(owner,"owner")
+  if handoff:
+   subprocess.run(["node",str(Path(__file__).parent/"coop-handoff-reentry-browser.cjs"),base,password,json.dumps(handoff),str(artifacts)],check=True)
+   stop()
+   for name,digest in handoff["databases"].items():assert hashlib.sha256((source/name).read_bytes()).hexdigest()==digest
+   with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+    cid=handoff["cid"];assert db.execute("SELECT epoch,generation,dirty,world FROM session_runtime WHERE campaign_id=?",(cid,)).fetchone()==(4,6,0,111900)
+    assert db.execute("SELECT aggregate,treasury,generation FROM coop_wallet WHERE campaign_id=?",(cid,)).fetchone()==(39000,9750,6)
+    assert db.execute("SELECT balance FROM coop_wallet_account WHERE campaign_id=? ORDER BY slot",(cid,)).fetchall()==[(14625,),(14625,)]
+    assert db.execute("SELECT profile,slot,days,rate,controlled FROM coop_credit_owner WHERE campaign_id=? ORDER BY profile",(cid,)).fetchall()==[(40,1,1,200,1),(41,2,1,150,1)]
+   print("PASS verified normal map checkpoint reloaded both original moved grids, wallet and credit unchanged");sys.exit(0)
   if resume:
    alice_id=login(alice,"Alice");other_id=login(other,"Outsider");assert alice_id and other_id
    if room_fixture:

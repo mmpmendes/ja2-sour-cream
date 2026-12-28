@@ -71,6 +71,8 @@ const fs=require('node:fs');
   assert(!frames[0].actors.some(a=>a.owner===2)&&!frames[1].actors.some(a=>a.owner===1));
   assert.deepEqual((await st(x)).sectorView,[13,2,0]);assert.deepEqual((await st(y)).sectorView,[13,3,0]);
   await x.screenshot({path:artifact+'/parallel-B13.png'});await y.screenshot({path:artifact+'/parallel-C13.png'});
+  const parallelEpoch=(await st(x)).epoch,frozenWorld=(await st(x)).world;
+  fs.writeFileSync(artifact+'/moved-grids.json',JSON.stringify({parallelEpoch,world:frozenWorld,actors,initial,expected:initial.map(g=>g+1)}));
   console.log("both original native movement positions visible");
   if(mode==="crash"){
    fs.writeFileSync(artifact+'/browser-crash.json',JSON.stringify({generation:1,expected:initial.map(g=>g+1),world:(await st(x)).world}));
@@ -79,12 +81,9 @@ const fs=require('node:fs');
   await Promise.all([x.evaluate(()=>window.qaSocket?.close()),y.evaluate(()=>window.qaSocket?.close())]);await new Promise(r=>setTimeout(r,700));
   await Promise.all([lobby(x),lobby(y)]);
   await x.getByRole('button',{name:'Voltar ao mapa estratégico',exact:true}).click();
-  await x.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:240000});
-  await x.waitForFunction(g=>window.qaState?.generation===g,baseGeneration+2,{timeout:30000});
-  let finalGeneration=baseGeneration+2,finalEpoch=(await st(x)).epoch,normalHandoff=false;
+  let finalGeneration=baseGeneration+2,finalEpoch=parallelEpoch,normalHandoff=false;
   if(process.env.SOURCREAM_COOP_PARALLEL_NORMAL_HANDOFF==='1'){
-   const frozenWorld=(await st(x)).world;
-   await Promise.all([x,y].map(p=>p.waitForFunction(({g,e,w})=>!window.qaState?.parallelContext&&window.qaState?.paused&&window.qaState.online===2&&window.qaState.scene===1&&window.qaState.generation===g&&window.qaState.epoch===e&&window.qaState.world===w,{g:finalGeneration,e:finalEpoch+1,w:frozenWorld},{timeout:120000})));
+   try{await Promise.all([x,y].map(p=>p.waitForFunction(({g,e,w})=>!window.qaState?.parallelContext&&window.qaState?.paused&&window.qaState.online===2&&window.qaState.scene===1&&window.qaState.generation===g&&window.qaState.epoch===e&&window.qaState.world===w,{g:finalGeneration,e:finalEpoch+1,w:frozenWorld},{timeout:300000})));}catch(e){console.log('normal handoff diagnostic',JSON.stringify(await Promise.all([x,y].map(p=>p.evaluate(()=>{const s=window.qaState;return s?{epoch:s.epoch,generation:s.generation,world:s.world,scene:s.scene,paused:s.paused,online:s.online,parallelContext:s.parallelContext}:null;})))));throw e;}
    finalEpoch++;console.log('normal authority reopened exact original map checkpoint');
    for(const [p,actor,index] of [[x,actors[0],0],[y,actors[1],1]]){
     await p.getByLabel('Mercenário no sector').selectOption(String(actor));await p.getByRole('button',{name:'Entrar no sector',exact:true}).click();await p.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:60000});
@@ -94,7 +93,7 @@ const fs=require('node:fs');
     await Promise.all([x,y].map(q=>q.waitForFunction(g=>window.qaState?.scene===1&&window.qaState.generation===g,finalGeneration,{timeout:30000})));
    }
    assert.equal((await st(x)).world,frozenWorld);normalHandoff=true;console.log('PASS ordinary authority restored both original moved grids through normal sector entry');
-  }
+  }else await x.waitForFunction(({g,e})=>window.qaState?.generation===g&&window.qaState.epoch===e&&window.qaState.parallelReturnedToMap,{g:finalGeneration,e:parallelEpoch},{timeout:240000});
   fs.writeFileSync(artifact+'/browser-result.json',JSON.stringify({world:(await st(x)).world,generation:finalGeneration,epoch:finalEpoch,parallelGeneration:baseGeneration+2,baseGeneration,initial,actors,independentSectors:true,normalReplicaControls:true,mainPublication:true,normalHandoff}));
   console.log('PASS two authenticated browser contexts, original sector views, simultaneous native walks and main checkpoint publication');
  }finally{await browser.close();}

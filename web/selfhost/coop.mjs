@@ -594,7 +594,7 @@ function openSession(c){
     if([...sectorActor.options].some(o=>o.value===previous))sectorActor.value=previous;
   }
   function sectorControls(){
-    sectorPanel.hidden=!current?.sectorEntryEnabled;
+    sectorPanel.hidden=!(current?.sectorEntryEnabled||(current?.parallelContext&&current?.parallelClosing));
     sectorStatus.textContent=current?.scene===1?'Motor no mapa estratégico.':current?.scene===2?'Motor no sector tático.':'Transição original.';
     const a=visitMembers().find(m=>String(m.profile)===sectorActor.value),v=current?.sectorView;
     const active=current?.sectorEntryEnabled&&!current.observer&&current.phase==='paused'&&current.paused&&current.online===current.required&&
