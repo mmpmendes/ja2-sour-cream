@@ -28,6 +28,22 @@ const fs=require('node:fs');
    await actor.selectOption(String(entryActor));const leave=enter.getByRole('button',{name:'Voltar ao mapa estratégico',exact:true});assert(await leave.isEnabled());await leave.click();
    await enter.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:45000});await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qaState.scene===1&&window.qaState.phase==='paused',{},{timeout:45000})));
   }
+  const waitUntil=Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_TRAVEL_WAIT_UNTIL??0);let waitInterrupted=false;
+  if(waitUntil){
+   const start=await synchronized();assert(Number.isInteger(waitUntil)&&waitUntil>=start[0].state.world&&waitUntil-start[0].state.world<=86400);
+   const setSpeed=async v=>{for(const p of pages)await p.getByLabel('Velocidade estratégica',{exact:true}).selectOption(String(v));};
+   const paused=async()=>{await setSpeed(0);const until=Date.now()+45000;while(Date.now()<until){const ss=await synchronized();if(ss.some(x=>['prebattle','tactical'].includes(x.state.encounter?.stage))&&ss.every(x=>x.state.actualSpeed===0)){waitInterrupted=true;return ss;}if(ss.every(x=>x.state.paused&&x.state.phase==='paused'))return ss;if(ss.some(x=>x.state.phase==='failed'))throw Error('Original wait worker failed');await new Promise(r=>setTimeout(r,200));}throw Error('Original strategic pause did not settle');};
+   let now=start,holds=0;await setSpeed(4);const until=Date.now()+180000;
+   while(Date.now()<until){
+    now=await synchronized();if(now[0].state.world>=waitUntil)break;
+    if(now.some(x=>['prebattle','tactical'].includes(x.state.encounter?.stage))){waitInterrupted=true;break;}if(now.some(x=>x.state.phase==='failed'))throw Error('Original wait worker failed');
+    if(now.some(x=>x.state.phase==='native-hold')&&holds++<12){now=await paused();if(now[0].state.world>=waitUntil||waitInterrupted)break;await setSpeed(4);}
+    await new Promise(r=>setTimeout(r,150));
+   }
+   now=await paused();assert(waitInterrupted||now[0].state.world>=waitUntil&&now[0].state.world<=waitUntil+7200);
+   assert(now.every((s,i)=>s.roster.filter(m=>m.state==='active').every(m=>start[i].roster.some(x=>x.profile===m.profile&&x.slot===m.slot&&x.group===m.group&&x.life===m.life))));
+   console.log(waitInterrupted?'Original wait encountered a hostile sector; preserve and enter original event':'PASS both original players advanced strategic clock before departure',start[0].state.world,now[0].state.world,now[0].state.encounter?.stage??'none');
+  }
   const routeStart=await synchronized(),groups=[];
   for(const [i,s] of routeStart.entries()){
    const selected=new Map();for(const m of s.roster)if(m.state==='active'){
@@ -37,7 +53,7 @@ const fs=require('node:fs');
    for(const m of selected.values())groups.push({owner:i+1,group:m.group,profile:m.profile,from:[m.x,m.y],already:m.between});
   }
   const routes=[];
-  for(const g of groups){
+  for(const g of (waitInterrupted?[]:groups)){
    const before=await synchronized(),m=before[g.owner-1].roster.find(x=>x.profile===g.profile);assert(m&&m.group===g.group&&m.slot===g.owner);
    if(m.between){assert.equal(m.destX,dest[0]);assert.equal(m.destY,dest[1]);continue;}
    if(m.x===dest[0]&&m.y===dest[1])continue;
@@ -57,7 +73,7 @@ const fs=require('node:fs');
   const engaged=s=>['prebattle','tactical'].includes(s.state.encounter?.stage);
   async function speeds(v){for(const p of pages)await p.getByLabel('Velocidade estratégica',{exact:true}).selectOption(String(v));}
   async function pauseBoth(){await speeds(0);const until=Date.now()+45000;while(Date.now()<until){const ss=await synchronized();if(ss.every(x=>x.state.paused&&x.state.phase==='paused'||engaged(x)&&x.state.actualSpeed===0))return ss;if(ss.some(x=>x.state.phase==='failed'))throw Error('original route worker failed');await new Promise(r=>setTimeout(r,200));}throw Error('Original pause did not settle');}
-  if(!snapshot.every(atDestination)){
+  if(!snapshot.every(atDestination)&&!snapshot.some(engaged)){
    await speeds(4);const until=Date.now()+180000;
    while(Date.now()<until){
     snapshot=await synchronized();if(snapshot.every(atDestination)||snapshot.some(engaged)){encounter=snapshot.some(engaged);break;}
@@ -67,6 +83,7 @@ const fs=require('node:fs');
    }
    snapshot=await pauseBoth();encounter=encounter||snapshot.some(engaged);
   }
+  encounter=encounter||snapshot.some(engaged);
   let entered=false,battleEntered=false;
   if(snapshot.some(x=>x.state.encounter?.stage==='prebattle')){
    // The original prebattle is not a stable save boundary. Both owners
@@ -77,8 +94,14 @@ const fs=require('node:fs');
    for(let i=0;i<pages.length;i++)if(mask&(1<<i)){const button=pages[i].locator('#battle-enter');await button.waitFor({timeout:30000});assert(await button.isEnabled());assert.equal((await button.textContent()).trim(),process.env.SOURCREAM_COOP_M3_MANUAL_PLACEMENT_PROOF==='1'?'Entrar no posicionamento manual':process.env.SOURCREAM_COOP_M3_GROUP_PLACEMENT_PROOF==='1'?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada');await button.click();}
    if(process.env.SOURCREAM_COOP_M3_MANUAL_PLACEMENT_PROOF==='1'){
     const participants=pages.map((p,i)=>({p,i})).filter(({i})=>mask&(1<<i));
-    await Promise.all(participants.map(({p})=>p.locator('#placement-panel').waitFor({timeout:60000})));
+    await Promise.all(participants.map(({p})=>p.waitForFunction(()=>!!window.qaState?.placement||window.qaState?.encounter?.stage==='tactical',{},{timeout:60000})));
     const offers=await Promise.all(participants.map(async ({p,i})=>({i,offer:(await state(p)).placement})));
+    if(offers.every(({offer})=>!offer)){
+     const actual=await synchronized();
+     assert(actual.every(x=>x.state.encounter?.stage==='tactical'));
+     console.log('PASS original defensive encounter entered without an original placement phase');
+    }else{
+    assert(offers.every(({offer})=>!!offer));
     for(const {i,offer} of offers){
      const rows=offer.rows,ownRoster=before?await own(pages[i]):null;
      assert(rows.length>0&&rows.every(r=>r.slot===i+1&&ownRoster.roster.some(m=>m.profile===r.profile&&m.slot===i+1&&m.group===r.group)&&r.choices.includes(r.current)));
@@ -141,6 +164,7 @@ const fs=require('node:fs');
     }
     fs.writeFileSync(artifact+'/manual-placement-choices.json',JSON.stringify(selectedChoices));
     console.log('PASS each participant independently chose original legal entry anchors');
+    }
    }
    await Promise.all(pages.map(p=>p.waitForFunction(w=>window.qaState?.encounter?.stage==='tactical'&&window.qaState.phase==='paused'&&window.qaState.world===w,before.world,{timeout:100000})));
    snapshot=await synchronized();
