@@ -434,7 +434,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      if(process.env.SOURCREAM_COOP_INTEGRATED_HOLD_IF_NO_CONTACT==='1'&&!visible.length&&!helpActor)break;
      if(visible.length&&p.ap>=5&&await page.locator('#replica-contact-use').isEnabled()){
       const t=visible[0];await page.locator('#replica-contact').selectOption(String(t.id));
-      if(state.gameAimEnabled)await page.locator('#replica-game-aim').selectOption(p.ap>=8?'1':'0');
+      const aimLimit=Number(process.env.SOURCREAM_COOP_INTEGRATED_GAME_AIM_LEVEL??1);assert(Number.isInteger(aimLimit)&&aimLimit>=0&&aimLimit<=4);
+      if(state.gameAimEnabled)await page.locator('#replica-game-aim').selectOption(String(p.ap>=15?aimLimit:p.ap>=8?Math.min(1,aimLimit):0));
       let v=await act(page,'original visible game contact',state,()=>page.locator('#replica-contact-use').click());
       if(v?.lastCommand.result==='rejected'&&state.gameAimEnabled&&p.ap>=8&&key(v.round)===turnKey){
        await page.locator('#replica-game-aim').selectOption('0');v=await act(page,'original visible game contact',v,()=>page.locator('#replica-contact-use').click());
