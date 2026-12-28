@@ -424,7 +424,7 @@ function setObservation(slot){
  if(request||teamWalk||slot!==0&&!observationSlots.includes(slot))return;
  stopSight();
  stopTeamWalk('Seleção da equipa cancelada.');
- observeTicket++;observePending=false;observeSlot=slot;observedFrame=null;observeCamera=null;observeSector=null;$('replica-observe').value=String(slot);$('replica-stage').hidden=true;
+ contactCycle=null;observeTicket++;observePending=false;observeSlot=slot;observedFrame=null;observeCamera=null;observeSector=null;$('replica-observe').value=String(slot);$('replica-stage').hidden=true;
  if(slot){observationUnavailable();refreshObservation();}else showOwn();commandPanel();
 }
 async function refreshObservation(){
@@ -570,11 +570,28 @@ $('canvas').addEventListener('pointerleave',()=>{sightPointer=null;if(sightActiv
 // These original view controls only select among the authenticated player's
 // own projected roster. They do not execute a campaign command and work
 // while an ally has the turn. Observer views cannot select allied actors.
+let contactCycle=null;
 function localSelectionShortcut(action){
  if(!state||state.v!==2||observeSlot||request||teamWalk||teamMode||npcView?.active||surrenderView||!action.local)return false;
  const roster=state.privates.map(p=>state.actors.find(a=>a.owner===view&&a.id===p.profile)).filter(Boolean);
  const selected=roster.find(a=>a.id===selectedProfile);
  if(!selected)return false;
+ if(action.local==='contacts'){
+  // Original E cycles known enemies. Multiplayer's visible set is the
+  // authenticated player's admitted team projection, never the peer's
+  // or an omniscient enemy list. Center only, no action or selection transfer.
+  const contacts=state.actors.filter(a=>a.owner===0&&(a.team===1||a.team===2)&&a.level===0);
+  const hint=$('replica-target-hint');
+  if(!contacts.length){contactCycle=null;hint.textContent='Sem contactos hostis visíveis para a tua equipa.';hint.hidden=false;return true;}
+  const index=contactCycle?.epoch===epoch&&contactCycle?.profile===selectedProfile?contacts.findIndex(a=>a.id===contactCycle.id):-1;
+  const target=contacts[(index+1)%contacts.length];
+  contactCycle={epoch,profile:selectedProfile,id:target.id};
+  camera=focusActor(target);
+  const select=$('replica-contact');
+  if([...select.options].some(o=>o.value===String(target.id)))select.value=String(target.id);
+  hint.textContent='Contacto visível '+(index+1<contacts.length?index+2:1)+'/'+contacts.length+' · câmara local.';
+  hint.hidden=false;render();return true;
+ }
  const next=action.local==='centre'?selected:action.local==='next'?roster[(roster.indexOf(selected)+1)%roster.length]:roster[action.index];
  if(!next)return true; // An unused original slot is a local no-op.
  const select=$('replica-actor');

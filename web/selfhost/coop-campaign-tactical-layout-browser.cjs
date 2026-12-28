@@ -204,6 +204,19 @@ const fs=require('node:fs');
     await page.waitForFunction(({x,y,seq})=>{const v=window.coopReplica.get();return v.lastDraw?.seq>seq&&(v.lastDraw.x!==x||v.lastDraw.y!==y);},{x:centred.lastDraw.x,y:centred.lastDraw.y,seq:centred.lastDraw.seq});
     await canvas.focus();await page.keyboard.press('/');
     await page.waitForFunction(({id,x,y})=>{const v=window.coopReplica.get(),a=v.state.actors.find(x=>x.id===id&&x.owner===v.view);return v.camera.x===Math.max(100,Math.min(1500,Math.round(a.x)))&&v.camera.y===Math.max(100,Math.min(1500,Math.round(a.y)))&&v.lastDraw?.x===x&&v.lastDraw?.y===y;},{id:own[0],x:centred.lastDraw.x,y:centred.lastDraw.y},{timeout:10000});
+    // E navigates only admitted own-team contacts and never selects a
+    // mercenary or sends a game action. Different players see different lists.
+    const beforeE=await get(),contacts=beforeE.state.actors.filter(a=>a.owner===0&&(a.team===1||a.team===2));
+    await canvas.focus();await page.keyboard.press('e');
+    if(contacts.length){
+     const first=contacts[0];await page.waitForFunction(a=>{const s=window.coopReplica.get();return s.camera.x===Math.max(100,Math.min(1500,Math.round(a.x)))&&s.camera.y===Math.max(100,Math.min(1500,Math.round(a.y)));},first);
+     assert.equal(await page.locator('#replica-contact').inputValue(),String(first.id));
+    }else{
+     assert.match(await page.locator('#replica-target-hint').textContent(),/Sem contactos hostis/);
+     assert.deepEqual((await get()).camera,beforeE.camera);
+    }
+    assert.equal((await get()).selectedProfile,beforeE.selectedProfile);assert.equal((await get()).generation,manifest.generation);
+    await canvas.focus();await page.keyboard.press('/');
     // A remap is private per account and can be reverted; input focus
     // must not turn a keyboard edit into actor selection.
     if(i===0){
@@ -220,16 +233,16 @@ const fs=require('node:fs');
     const beforeObserver=(await get()).selectedProfile,observe=page.locator('#replica-observe');
     if(await observe.isVisible()){
      await observe.selectOption(String(peer.view));await page.waitForFunction(()=>window.coopReplica.get().observeSlot!==0&&window.coopReplica.get().lastDraw?.observed!==0,{},{timeout:15000});
-     await canvas.focus();await page.keyboard.press('Space');await page.keyboard.press('F2');assert.equal((await get()).selectedProfile,beforeObserver);
+     await canvas.focus();await page.keyboard.press('Space');await page.keyboard.press('F2');await page.keyboard.press('e');assert.equal((await get()).selectedProfile,beforeObserver);
      await observe.selectOption('0');await page.waitForFunction(()=>window.coopReplica.get().observeSlot===0&&window.coopReplica.get().lastDraw?.observed===0);
     }
     const final=await get();assert.equal(final.generation,s.generation);assert.equal(final.world,s.world);assert(!final.request&&!final.lastCommand);assert.deepEqual(final.state.actors,s.state.actors);
     const peerNow=await pages[1-i].evaluate(()=>window.coopReplica.get());if(i===0)assert.equal(peerNow.selectedProfile,peer.selectedProfile);
     assert.deepEqual(peerNow.state.actors,peer.state.actors);assert.equal(peerNow.generation,peer.generation);assert.equal(peerNow.world,peer.world);
-    proof.push({view:s.view,own:own.length,otherTurn:s.round.owner!==s.view,selection:final.selectedProfile});
+    proof.push({view:s.view,own:own.length,otherTurn:s.round.owner!==s.view,contacts:contacts.length,selection:final.selectedProfile});
    }
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,localSelection:proof}));
-   console.log('PASS original own-only local selection Space, F slots and recenter, remap, focus and observer isolation',JSON.stringify(proof));return;
+   console.log('PASS original own-only local selection Space, F slots, recenter and visible-contact cycle E, remap, focus and observer isolation',JSON.stringify(proof));return;
   }
   if(process.env.SC13_COVER_UI_CASE==='1'){
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
