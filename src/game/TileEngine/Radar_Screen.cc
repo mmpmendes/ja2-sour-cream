@@ -325,6 +325,31 @@ static void AdjustWorldCenterFromRadarCoords(INT16 sRadarX, INT16 sRadarY)
 }
 
 
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+bool CoopReplicaDrawRadar()
+{
+    if(!gusRadarImage||fInMapMode||AreInMeanwhile())return false;
+    // The local replica has already discarded every non-admitted actor and
+    // item; use original radar rendering over that local snapshot only.
+    const auto oldDirty=fInterfacePanelDirty;
+    const auto oldRender=fRenderRadarScreen;
+    fRenderRadarScreen=TRUE;
+    fInterfacePanelDirty=DIRTYLEVEL2;
+    RenderRadarScreen();
+    fInterfacePanelDirty=oldDirty;
+    fRenderRadarScreen=oldRender;
+    return true;
+}
+bool CoopReplicaPanRadar(int x,int y,int* worldX,int* worldY)
+{
+    if(!gusRadarImage||fInMapMode||!worldX||!worldY||x<0||x>=RADAR_WINDOW_WIDTH||y<0||y>=RADAR_WINDOW_HEIGHT)return false;
+    // Exactly the original local camera calculation. No campaign command.
+    AdjustWorldCenterFromRadarCoords(x,y);
+    *worldX=gsRenderCenterX;*worldY=gsRenderCenterY;
+    return true;
+}
+#endif
+
 void ToggleRadarScreenRender( void )
 {
 	fRenderRadarScreen = ! fRenderRadarScreen;

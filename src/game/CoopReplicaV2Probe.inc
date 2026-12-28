@@ -3,6 +3,7 @@
 #include "GameScreen.h"
 #include "Game_Init.h"
 #include "RenderWorld.h"
+#include "Radar_Screen.h"
 #include "StrategicMap.h"
 #include "Map_Information.h"
 #include "Strategic.h"
@@ -65,6 +66,12 @@ bool v2ReloadMap(const SGPSector& sector){
     TrashAllSoldiers();v2Actors.clear();v2Ground.clear();v2AppliedDoors.clear();v2DoorBaseline.clear();v2AppliedRooms.clear();
     gWorldSector=sector;
     LoadWorld(GetMapFileName(sector,FALSE));
+    // Reload static original radar artwork for this same local map. If
+    // optional artwork is absent, disable the radar rather than show an
+    // old sector or fail the normal map renderer.
+    try{LoadRadarScreenBitmap(GetMapFileName(sector,FALSE));}
+    catch(...){ClearOutRadarMapImage();}
+
     TrashAllSoldiers();
     for(size_t i=0;i<gWorldItems.size();++i)if(gWorldItems[i].fExists)RemoveItemFromPool(gWorldItems[i]);
     return gfWorldLoaded;
@@ -381,6 +388,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownPath(int profile,int targe
 }
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2PathGrid(int index){
     return index>=0&&static_cast<size_t>(index)<v2PreviewRoute.size()?v2PreviewRoute[index]:-1;
+}
+// Only the existing local original interface and its admitted actors.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2RadarDraw(){
+    if(!v2Ready||!gfWorldLoaded||!CoopReplicaDrawRadar())return 0;
+    InvalidateScreen();RefreshScreen();
+    EM_ASM({Module.sc13ReplicaRadarRect=Array.of($0,$1,$2,$3);},RADAR_WINDOW_X,RADAR_WINDOW_TM_Y,RADAR_WINDOW_WIDTH,RADAR_WINDOW_HEIGHT);
+    return 1;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2RadarPan(int x,int y){
+    if(!v2Ready||!gfWorldLoaded)return -1;
+    int wx=0,wy=0;
+    if(!CoopReplicaPanRadar(x,y,&wx,&wy)||wx<0||wx>32767||wy<0||wy>32767)return -1;
+    return (wx<<16)|wy;
 }
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Draw(){
     if(!v2Ready)return 0;return v2Apply()?1:0;

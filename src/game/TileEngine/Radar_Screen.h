@@ -14,6 +14,12 @@ void LoadRadarScreenBitmap(const ST::string&);
 
 void InitRadarScreen(void);
 void RenderRadarScreen(void);
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+// Original radar, restricted to the local presentation renderer.
+bool CoopReplicaDrawRadar();
+bool CoopReplicaPanRadar(int x,int y,int* worldX,int* worldY);
+#endif
+
 void MoveRadarScreen(void);
 
 // toggle rendering flag of radar screen
