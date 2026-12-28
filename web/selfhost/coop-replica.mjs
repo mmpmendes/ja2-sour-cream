@@ -172,7 +172,7 @@ const commandPanel=()=>{
  const exitSelect=$('replica-exit-grid-options'),oldExit=exitSelect.value,exits=exitOffers.filter(e=>e.actor===selectedProfile);const exitIds=exits.map(e=>e.grid).join(',');
  if(exitSelect.dataset.exits!==exitIds){exitSelect.replaceChildren(...exits.map(e=>new Option(`Saída ${e.grid}`,String(e.grid))));exitSelect.dataset.exits=exitIds;if(exits.some(e=>String(e.grid)===oldExit))exitSelect.value=oldExit;}
  $('replica-exit-grid-label').hidden=!undergroundEnabled||hostile||!!observeSlot;$('replica-exit-grid').disabled=!(active&&!hostile&&exits.length);
- $('replica-crouch').disabled=!active;$('replica-stand').disabled=!active;
+ $('replica-crouch').disabled=!active;$('replica-prone').disabled=!active;$('replica-stand').disabled=!active;
  $('replica-loot').hidden=!lootEnabled||hostile;
  $('replica-drop').disabled=!(active&&!hostile&&lootEnabled&&$('replica-drop-pocket').value!=='');
  $('replica-deposit').hidden=!moneyEnabled;
@@ -232,7 +232,7 @@ try{
  const saved=JSON.parse(sessionStorage.getItem(requestKey)||'null');
  if(saved&&/^[0-9a-f]{32}$/.test(saved.requestId)&&Number.isSafeInteger(saved.epoch)&&saved.epoch>0&&
     Number.isSafeInteger(saved.rev)&&saved.rev>0&&Number.isInteger(saved.actor)&&saved.actor>=0&&saved.actor<200&&
-    (['crouch','stand','combat-crouch','combat-stand','battle-crouch','battle-stand','battle-wait','end-turn','combat-contact','combat-equip','battle-equip','combat-reload','battle-reload','combat-aid','battle-aid','combat-aid-cancel','combat-stop-path','combat-stealth-on','combat-stealth-off','battle-stealth-on','battle-stealth-off','combat-retreat','battle-retreat','npc-talk','npc-letter','npc-wait','exit-grid'].includes(saved.action)||['walk','combat-walk','battle-walk','combat-door-open','combat-door-close','battle-door-open','battle-door-close'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599||['drop','pickup','deposit'].includes(saved.action)&&Number.isInteger(saved.pocket)&&saved.pocket>=7&&saved.pocket<=18)){
+    (['crouch','prone','stand','combat-crouch','combat-prone','combat-stand','battle-crouch','battle-prone','battle-stand','battle-wait','end-turn','combat-contact','combat-equip','battle-equip','combat-reload','battle-reload','combat-aid','battle-aid','combat-aid-cancel','combat-stop-path','combat-stealth-on','combat-stealth-off','battle-stealth-on','battle-stealth-off','combat-retreat','battle-retreat','npc-talk','npc-letter','npc-wait','exit-grid'].includes(saved.action)||['walk','combat-walk','battle-walk','combat-door-open','combat-door-close','battle-door-open','battle-door-close'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599||['drop','pickup','deposit'].includes(saved.action)&&Number.isInteger(saved.pocket)&&saved.pocket>=7&&saved.pocket<=18)){
    request=saved;$('replica-result').textContent='Pedido por confirmar da sessão anterior.';
  }
 }catch{}
@@ -624,6 +624,7 @@ $('replica-pickup').addEventListener('click',()=>{if(!$('replica-pickup').disabl
 $('replica-grid').addEventListener('input',commandPanel);
 $('replica-walk').addEventListener('click',()=>{if(!$('replica-walk').disabled)queueLocomotion('walk',{grid:Number($('replica-grid').value)});});
 $('replica-crouch').addEventListener('click',()=>queueLocomotion('crouch'));
+$('replica-prone').addEventListener('click',()=>queueLocomotion('prone'));
 $('replica-stealth').addEventListener('click',()=>{const p=state?.privates?.find(x=>x.profile===selectedProfile);if(canAct()&&hostile&&stealthEnabled&&typeof p?.condition?.stealth==='boolean'&&!p.condition.servicing)queueCommand((round?'combat-':'battle-')+'stealth-'+(p.condition.stealth?'off':'on'),turnKey());});
 $('replica-battle-wait').addEventListener('click',()=>{if(canAct()&&realtimeWaitEnabled&&hostile&&!round)queueCommand('battle-wait',turnKey());});
 $('replica-door').addEventListener('change',commandPanel);

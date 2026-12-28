@@ -126,6 +126,36 @@ const fs=require('node:fs');
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
    console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
   }
+  if(process.env.SC13_PRONE_UI_CASE==='1'){
+   // Ordinary original stance action on a disposable campaign copy.
+   const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.error));
+   const combat=!!initial[0].round,slot=combat?initial[0].round.owner:2;assert(slot===1||slot===2);
+   const get=p=>p.evaluate(()=>window.coopReplica.get()),page=pages[slot-1],peer=pages[2-slot],before=initial[slot-1];
+   const actor=before.state.privates.filter(p=>p.life>=55&&p.condition?.available&&(!combat||p.ap>=8)).map(p=>before.state.actors.find(a=>a.owner===slot&&a.id===p.profile)).find(a=>a&&(a.height===6||a.height===3));
+   assert(actor,'no eligible standing or crouching own actor');
+   const key=s=>({turnEncounter:s.round.encounter,turnRound:s.round.round,turnIndex:s.round.index,turnGeneration:s.generation,turnInterrupt:s.round.interrupt});
+   if(combat){
+    const other=await get(peer);assert(await peer.locator('#replica-prone').isDisabled());
+    await peer.evaluate(k=>window.coopReplica.queueCommand('combat-prone',k),key(other));
+    await peer.waitForFunction(()=>window.coopReplica.get().lastCommand?.result==='forbidden');
+    assert.equal((await get(peer)).generation,manifest.generation);
+   }
+   await page.locator('#replica-actor').selectOption(String(actor.id));
+   await page.waitForFunction(id=>window.coopReplica.get().lastDraw?.selected===id,actor.id);
+   await page.waitForFunction(()=>!document.querySelector('#replica-prone').disabled);
+   const old=await get(page),canvas=page.locator('#canvas');
+   await canvas.focus();await page.keyboard.press('p');
+   await page.waitForFunction(()=>window.coopReplica.get().lastCommand?.result==='applied',{},{timeout:130000});
+   await Promise.all(pages.map(p=>p.waitForFunction(g=>{const v=window.coopReplica.get();return v.generation===g&&v.lastDraw?.rev===v.state?.rev;},manifest.generation+1,{timeout:45000})));
+   const after=await get(page),other=await get(peer),afterActor=after.state.actors.find(a=>a.owner===slot&&a.id===actor.id),oldAp=old.state.privates.find(p=>p.profile===actor.id).ap,afterAp=after.state.privates.find(p=>p.profile===actor.id).ap;
+   assert.equal(afterActor.height,1);assert.equal(afterActor.grid,actor.grid);if(before.hostile)assert.equal(after.lastCommand.outcome,'complete');assert.equal(after.world,manifest.world);assert.equal(other.world,manifest.world);
+   if(combat)assert(afterAp<oldAp);else assert.equal(afterAp,oldAp);
+   assert.deepEqual(other.state.privates,initial[2-slot].state.privates);
+   const proof={combat,hostile:before.hostile,slot,profile:actor.id,beforeHeight:actor.height,afterHeight:1,beforeAp:oldAp,afterAp,world:after.world,generation:after.generation};
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:after.generation,world:after.world,proneUI:proof}));
+   console.log('PASS original prone via P, own actor only, original stance/AP and checkpoint',JSON.stringify(proof));return;
+  }
   if(process.env.SC13_LOCAL_SELECTION_CASE==='1'){
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
    assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&s.round&&!s.error));

@@ -34,7 +34,7 @@ sealed partial class CoopLobby
         if(r.Action is "battle-enter" or "battle-auto")return r.BattleGroup is >=1 and <=255&&r.Grid==null&&r.Pocket==null&&r.GroundId==null;
         if(r.BattleGroup!=null)return false;
         return r.Action switch{
-            "crouch" or "stand"=>r.Grid==null&&r.Pocket==null&&r.GroundId==null,
+            "crouch" or "prone" or "stand"=>r.Grid==null&&r.Pocket==null&&r.GroundId==null,
             "walk"=>r.Grid is >=0 and <=25599&&r.Pocket==null&&r.GroundId==null,
             "drop" or "deposit"=>r.Grid==null&&r.Pocket is >=7 and <=18&&r.GroundId==null,
             "pickup"=>r.Grid==null&&r.Pocket is >=7 and <=18&&r.GroundId is >=0 and <=100000,
@@ -47,7 +47,7 @@ sealed partial class CoopLobby
         "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload"=>FormattableString.Invariant($"{r.Action}:{r.Pocket}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
          "combat-contact"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.ContactId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}")+(r.GameAim is int aim?FormattableString.Invariant($":game-aim:{aim}"):""),
         "combat-aid" or "battle-aid"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.ContactId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
-        "combat-walk" or "combat-crouch" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
+        "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
         "end-turn"=>FormattableString.Invariant($"end-turn:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{(r.TurnInterrupt==true?1:0)}"),
         "battle-enter" or "battle-auto"=>FormattableString.Invariant($"{r.Action}:{r.BattleGroup}"),
         "walk"=>FormattableString.Invariant($"walk:{r.Grid}"),

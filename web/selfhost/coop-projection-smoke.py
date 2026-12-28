@@ -310,6 +310,23 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     assert Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).name=="qa-medical-native-launcher"
    subprocess.run(["node",runner,base,password,str(game/"data"),str(artifacts),json.dumps(resume)]+([str(root/"state")] if medical_fixture or repair_fixture or payroll_fixture or vehicle_fixture else []),check=True);stop()
    final=json.loads((artifacts/"integrated-resume-final.json").read_text())
+   if os.getenv("SC13_PRONE_UI_CASE")=="1":
+    # Original mutating stance trial in a discarded copy, never export a
+    # replacement for the user's current development campaign.
+    assert layout_case and resume and final["generation"]==resume["generation"]+1
+    proof=final["proneUI"];assert proof["afterHeight"]==1 and proof["world"]==resume["world"]
+    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+     epoch,gen,digest,dirty,original=db.execute("SELECT epoch,generation,hash,dirty,checkpoint FROM session_runtime WHERE campaign_id=?",(resume["cid"],)).fetchone()
+     assert epoch==resume["epoch"]+1 and gen==final["generation"] and dirty==0 and digest!=resume["hash"] and hashlib.sha256(original).hexdigest()==digest
+     rows=db.execute("SELECT profile,kind,target,before_height,after_height,outcome,world FROM coop_combat_action WHERE campaign_id=? AND generation=?",(resume["cid"],gen)).fetchall()
+     if proof["hostile"]:
+      assert rows==[(proof["profile"],"combat-prone" if proof["combat"] else "battle-prone",1,proof["beforeHeight"],1,"complete",resume["world"])]
+     else:
+      assert not rows and db.execute("SELECT actor,action,result FROM session_command WHERE campaign_id=? AND generation=? AND result='applied'",(resume["cid"],gen)).fetchall()==[(proof["profile"],"prone","applied")]
+    for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
+    assert not (artifacts/"integrated-state").exists()
+    print("PASS original prone receipt and durable checkpoint in discarded copy, source intact")
+    sys.exit(0)
    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
     epoch,gen,digest,dirty,original=db.execute("SELECT epoch,generation,hash,dirty,checkpoint FROM session_runtime WHERE campaign_id=?",(resume["cid"],)).fetchone()
     assert (epoch==final["epoch"] and epoch>resume["epoch"]+1 if vehicle_fixture or manual_case or archive_case or manual_combat_case or prehire_case or optimized_hire_case and resume["generation"]>0 else epoch==resume["epoch"]+1) and gen==final["generation"] and (gen==resume["generation"] and digest==resume["hash"] if team_control_fixture=="disconnect" and gen==resume["generation"] or (reinforce_case and not final["hires"]) or (postbattle and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDIC_RECRUIT_CASE")!="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDICAL_ASSIGN_CASE")!="1" and not os.getenv("SOURCREAM_COOP_INTEGRATED_RECOVERY_PLAN") and not os.getenv("SOURCREAM_COOP_INTEGRATED_RECOVERY_RETURN_PLAN") and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDIC_ARRIVAL_CASE")!="1" and not medical_fixture and not repair_fixture and not training_fixture) or ui_case or layout_case or integrity_case or ((realtime_npc_case or team_turns_case) and final.get("observeOnly") and gen==resume["generation"] and digest==resume["hash"]) or ((letter_recovery_case or letter_story_case or campaign_hideout_case or miguel_case) and gen==resume["generation"]) or (campaign_withdrawal_case and final.get("retreatDeferred") and gen==resume["generation"]) or (opening_team_case and final.get("initialRound") and not final.get("stealthChanges")) or (explore and final.get("sectorResult")!="applied") else gen>resume["generation"]) and dirty==0 and hashlib.sha256(original).hexdigest()==digest
