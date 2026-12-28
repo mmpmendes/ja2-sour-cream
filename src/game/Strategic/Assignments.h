@@ -94,6 +94,7 @@ BOOLEAN CanCharacterTrainMilitia(const SOLDIERTYPE* s);
 // Assignment after an authoritative multiplayer approval (no second solo popup).
 bool SetApprovedMilitiaTrainingAssignment(SOLDIERTYPE& s);
 bool CoopSetMedicalAssignment(SOLDIERTYPE& s, int assignment);
+bool CoopSetEquipmentRepairAssignment(SOLDIERTYPE& s);
 
 // if merc could train militia here, do they have sufficient loyalty?
 BOOLEAN DoesSectorMercIsInHaveSufficientLoyaltyToTrainMilitia(const SOLDIERTYPE* s);

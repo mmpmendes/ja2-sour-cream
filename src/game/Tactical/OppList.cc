@@ -630,9 +630,22 @@ static bool IsSoldierValidForSightings(SOLDIERTYPE const& s)
 }
 
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// Discarded native QA only: observe the original sight call path, without
+// additional LOS checks, coordinates, counts, identity or game mutations.
+static bool coopSightQaActive=false;
+static unsigned coopSightQaFlags=0;
+void CoopBeginSightQa(){coopSightQaFlags=0;coopSightQaActive=true;}
+unsigned CoopEndSightQa(){coopSightQaActive=false;return coopSightQaFlags;}
+static void CoopOwnSightQaMark(unsigned flag){if(coopSightQaActive)coopSightQaFlags|=flag;}
+#else
+static void CoopOwnSightQaMark(unsigned){}
+#endif
+
 void HandleSight(SOLDIERTYPE& s, SightFlags const sight_flags)
 {
 	if (!IsSoldierValidForSightings(s)) return;
+    if((sight_flags&SIGHT_LOOK)&&s.bTeam==OUR_TEAM&&s.bLife>=OKLIFE)CoopOwnSightQaMark(1);
 
 	gubSightFlags = sight_flags;
 
@@ -1434,6 +1447,7 @@ static INT16 ManLooksForMan(SOLDIERTYPE* pSoldier, SOLDIERTYPE* pOpponent, UINT8
 
 	pPersOL = &(pSoldier->bOppList[pOpponent->ubID]);
 	pbPublOL = &(gbPublicOpplist[pSoldier->bTeam][pOpponent->ubID]);
+    if(pSoldier->bTeam==OUR_TEAM&&pOpponent->bTeam==ENEMY_TEAM)CoopOwnSightQaMark(2);
 
 
 	// if soldier is known about (SEEN or HEARD within last few turns)
@@ -1468,6 +1482,7 @@ static INT16 ManLooksForMan(SOLDIERTYPE* pSoldier, SOLDIERTYPE* pOpponent, UINT8
 		// must use the REAL opplist value here since we may or may not know of him
 		if (SoldierToSoldierLineOfSightTest(pSoldier,pOpponent,(UINT8)sDistVisible,bAware))
 		{
+            if(pSoldier->bTeam==OUR_TEAM&&pOpponent->bTeam==ENEMY_TEAM)CoopOwnSightQaMark(4);
 			ManSeesMan(*pSoldier, *pOpponent, ubCaller);
 			bSuccess = TRUE;
 		}

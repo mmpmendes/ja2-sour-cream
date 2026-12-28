@@ -44,6 +44,8 @@
 extern bool CoopChooseNormalDoorOpen(SOLDIERTYPE&);
 extern void CoopBeginRealtimeAiProbe();
 extern unsigned CoopEndRealtimeAiProbe();
+extern void CoopBeginSightQa();
+extern unsigned CoopEndSightQa();
 extern bool CoopPrepareAdjacentDoorQa(SOLDIERTYPE&,std::vector<const SOLDIERTYPE*> const&,int&,bool&);
 extern bool CoopPrepareDoorViewQa(std::vector<const SOLDIERTYPE*> const&,std::vector<const SOLDIERTYPE*> const&,int&,bool&);
 #include "Turn_Based_Input.h"
@@ -1208,6 +1210,7 @@ struct CoopSessionProof {
             if(FindBestPath(p,target,p->bLevel,mode,NO_COPYROUTE,0)<=0)return false;
             if(combat&&!EnoughPoints(p,PtsToMoveDirection(p,guiPathingData[0])+GetAPsToChangeStance(p,gAnimControl[mode].ubHeight),0,FALSE))return false;
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            if(kind=="battle-walk"&&std::getenv("SC13_SESSION_QA_SIGHT_ACTIVITY"))CoopBeginSightQa();
             SetSelectedMan(p);p->usUIMovementMode=mode;AdjustNoAPToFinishMove(p,FALSE);Soldier{p}.removePendingAction();
             if(!EVENT_InternalGetNewSoldierPath(p,target,mode,TRUE,FALSE)){
                 std::ofstream(dir/"error")<<"original combat path refused after validation\n";requestGameExit();
@@ -1416,6 +1419,10 @@ struct CoopSessionProof {
             if(m.action&&m.action->kind=="battle-wait"&&std::getenv("SC13_SESSION_QA_AI_ACTIVITY")){
                 const auto f=CoopEndRealtimeAiProbe();
                 SLOGI("SC13 QA realtime AI original entry={} eligible={} decision={} executed={}",int(bool(f&1)),int(bool(f&2)),int(bool(f&4)),int(bool(f&8)));
+            }
+            if(m.action&&m.action->kind=="battle-walk"&&std::getenv("SC13_SESSION_QA_SIGHT_ACTIVITY")){
+                const auto f=CoopEndSightQa();
+                SLOGI("SC13 QA own original sight scan={} comparison={} seen={}",int(bool(f&1)),int(bool(f&2)),int(bool(f&4)));
             }
             if(!checkpoint()||!writeCombatOutcome(m)){std::ofstream(dir/"error")<<"turn/action checkpoint failed\n";requestGameExit();return 1;}
             CoopAidJournal::realtime=false;turnAction.reset();pendingSave=false;
@@ -2480,7 +2487,7 @@ struct CoopSessionProof {
     uint64_t squadSeq=0;
     // Original doctor assignment may move the medical kit into the hand.
     // Preserve all object fingerprints and other owners' exact slots.
-    std::vector<std::string> medicalInventorySignature(int actor,bool allowReorder) const {
+    std::vector<std::string> assignmentInventorySignature(int actor,bool allowReorder) const {
         std::istringstream rows(inventoryRows());std::string line;std::vector<std::string> signature;
         while(std::getline(rows,line)){
             std::istringstream row(line);int profile,owner,slot;std::string objects;
@@ -2499,26 +2506,26 @@ struct CoopSessionProof {
         if(fresh&&allPresent&&!permitted&&!pendingSave&&guiCurrentScreen==MAP_SCREEN&&fInMapMode&&!fLeavingMapScreen&&
            !(gTacticalStatus.uiFlags&INCOMBAT)&&!gTacticalStatus.fEnemyInSector&&!ARE_IN_FADE_IN()&&!gfFadeOut&&
            !gfTacticalDoHeliRun&&!gfFirstHeliRun&&CanGameBeSaved()&&slot>=1&&slot<=2&&actor>=0&&actor<NUM_PROFILES&&
-           oldGroup>0&&oldGroup<256&&(((action=="split"||action=="doctor"||action=="patient")&&target==-1)||(action=="join"&&target>=0&&target<NUM_PROFILES))){
+           oldGroup>0&&oldGroup<256&&(((action=="split"||action=="doctor"||action=="patient"||action=="repair")&&target==-1)||(action=="join"&&target>=0&&target<NUM_PROFILES))){
             auto* p=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(actor));
             auto* q=target>=0?FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(target)):nullptr;
             if(rev!=rosterRevision)result="stale-view";
             else if(!p||ownerSlot(actor)!=slot||p->ubGroupID!=oldGroup||(action=="join"&&(!q||ownerSlot(target)!=slot)))result="forbidden";
-            else if(p->bAssignment<0||(p->bAssignment>=ON_DUTY&&p->bAssignment!=DOCTOR&&p->bAssignment!=PATIENT)||p->sSector.z!=0||p->fBetweenSectors||
+            else if(p->bAssignment<0||(p->bAssignment>=ON_DUTY&&p->bAssignment!=DOCTOR&&p->bAssignment!=PATIENT&&p->bAssignment!=REPAIR)||p->sSector.z!=0||p->fBetweenSectors||
                     NumHostilesInSector(p->sSector)>0||GetLengthOfMercPath(p)>0||
-                    (p->bAssignment<ON_DUTY&&action!="patient"&&action!="doctor"&&CoopCanOwnedFootGroupMove(*p,slot)!=ME_OK))result="unavailable";
-            else if(action=="doctor"||action=="patient"){
-                const int destination=action=="doctor"?DOCTOR:PATIENT;
+                    (p->bAssignment<ON_DUTY&&action!="patient"&&action!="doctor"&&action!="repair"&&CoopCanOwnedFootGroupMove(*p,slot)!=ME_OK))result="unavailable";
+            else if(action=="doctor"||action=="patient"||action=="repair"){
+                const int destination=action=="doctor"?DOCTOR:action=="patient"?PATIENT:REPAIR;
                 if(p->bAssignment>=ON_DUTY||p->bLife<=0)result="unavailable";
                 else{
                     const auto sector=p->sSector;const auto before=GetCurrentBalance();const auto life=p->bLife;
-                    const auto items=medicalInventorySignature(actor,action=="doctor");
-                    if(!CoopSetMedicalAssignment(*p,destination)){result="unavailable";}
+                    const auto items=assignmentInventorySignature(actor,action=="doctor"||action=="repair");
+                    if(!(action=="repair"?CoopSetEquipmentRepairAssignment(*p):CoopSetMedicalAssignment(*p,destination))){result="unavailable";}
                     else{
                         const auto* g=GetSoldierGroup(*p);
                         if(!g||g->ubGroupID==oldGroup||p->bAssignment!=destination||p->sSector!=sector||p->bLife!=life||g->fBetweenSectors||
-                           GetLengthOfMercPath(p)>0||GetCurrentBalance()!=before||medicalInventorySignature(actor,action=="doctor")!=items||!verifyGroups()||!checkpoint()){
-                            std::ofstream(dir/"error")<<"medical assignment checkpoint failed\n";requestGameExit();return false;
+                           GetLengthOfMercPath(p)>0||GetCurrentBalance()!=before||assignmentInventorySignature(actor,action=="doctor"||action=="repair")!=items||!verifyGroups()||!checkpoint()){
+                            std::ofstream(dir/"error")<<"service assignment checkpoint failed\n";requestGameExit();return false;
                         }
                         assignment=p->bAssignment;group=p->ubGroupID;result="applied";
                     }
@@ -2526,7 +2533,7 @@ struct CoopSessionProof {
             }else{
                 int destination=-1;
                 if(action=="split"){
-                    if(p->bAssignment==DOCTOR||p->bAssignment==PATIENT||NumberOfPeopleInSquad(p->bAssignment)>1){
+                    if(p->bAssignment==DOCTOR||p->bAssignment==PATIENT||p->bAssignment==REPAIR||NumberOfPeopleInSquad(p->bAssignment)>1){
                         for(int i=0;i<NUMBER_OF_SQUADS;++i)if(SquadIsEmpty(i)){destination=i;break;}
                     }
                 }else if(q&&q!=p&&q->ubGroupID!=oldGroup&&q->sSector==p->sSector&&q->bAssignment>=0&&q->bAssignment<ON_DUTY&&
@@ -2650,7 +2657,30 @@ struct CoopSessionProof {
         const auto marker=dir/"qa-departure";
         if(!std::filesystem::exists(marker))return true;
         std::ifstream in(marker);std::string mode,extra;
-        if(!(in>>mode)||in>>extra||(mode!="full"&&mode!="partial"&&mode!="merc"&&mode!="arrival-aim"&&mode!="arrival-merc"&&mode!="medical-qa"))return false;
+        if(!(in>>mode)||in>>extra||(mode!="full"&&mode!="partial"&&mode!="merc"&&mode!="arrival-aim"&&mode!="arrival-merc"&&mode!="medical-qa"&&mode!="repair-qa"))return false;
+        if(mode=="repair-qa"){
+            // Explicit discarded fixture: original item creation, original
+            // repair assignment and hourly processing from this test baseline.
+            auto* worker=FindSoldierByProfileIDOnPlayerTeam(38);
+            auto* peer=FindSoldierByProfileIDOnPlayerTeam(14);
+            if(!worker||!peer||ownerSlot(38)!=1||ownerSlot(14)!=2||worker->sSector!=peer->sSector||
+               worker->sSector.z!=0||worker->fBetweenSectors||peer->fBetweenSectors||
+               worker->bLife!=worker->bLifeMax||peer->bLife!=peer->bLifeMax||
+               guiCurrentScreen!=MAP_SCREEN||!fInMapMode||gTacticalStatus.fEnemyInSector)return false;
+            std::filesystem::rename(marker,dir/"qa-departure.used");
+            // Do not replace existing objects; all additions belong only
+            // to this explicitly isolated QA source.
+            if(FindObj(worker,TOOLKIT)!=NO_SLOT)return false;
+            UINT16 testItem=NOTHING;
+            for(const auto item:{KEVLAR_HELMET,STEEL_HELMET,FLAK_JACKET})if(FindObj(worker,item)==NO_SLOT&&FindObj(peer,item)==NO_SLOT){testItem=item;break;}
+            if(testItem==NOTHING)return false;
+            OBJECTTYPE kit{},a{},b{};
+            CreateItem(TOOLKIT,100,&kit);CreateItem(testItem,95,&a);CreateItem(testItem,40,&b);
+            if(!AutoPlaceObject(worker,&kit,FALSE)||!AutoPlaceObject(worker,&a,FALSE)||!AutoPlaceObject(peer,&b,FALSE))return false;
+            worker->bMechanical=85;worker->bDexterity=85;
+            std::ofstream(dir/"qa-repair-items")<<TOOLKIT<<' '<<testItem<<'\n';
+            pendingSave=true;return true;
+        }
         if(mode=="medical-qa"){
             // Explicit disposable QA baseline only. The real campaign
             // never creates this marker or supplies the QA launcher flag.

@@ -5,6 +5,7 @@
 #include "Campaign.h"
 #include "Campaign_Types.h"
 #include "ContentManager.h"
+#include "CoopGroupOwner.h"
 #include "Debug.h"
 #include "Dialogue_Control.h"
 #include "Directories.h"
@@ -6078,6 +6079,16 @@ void SetSoldierAssignmentRepair(SOLDIERTYPE& s, BOOLEAN const robot, INT8 const 
 	PostSetAssignment(s, REPAIR);
 }
 
+// Cooperative equipment-only service. Vehicles and robots use separate
+// reservation/expense rules; ordinary singleplayer continues unchanged.
+bool CoopSetEquipmentRepairAssignment(SOLDIERTYPE& s)
+{
+    if(!CoopGroupOwner::enabled||!CoopGroupOwner::owner(s.ubProfile)||!CanCharacterRepair(&s)||
+       !DoesCharacterHaveAnyItemsToRepair(&s,FINAL_REPAIR_PASS))return false;
+    SetSoldierAssignmentRepair(s,FALSE,-1);
+    return s.bAssignment==REPAIR&&!s.fFixingRobot&&s.bVehicleUnderRepairID==-1;
+}
+
 static BOOLEAN HandleAssignmentExpansionAndHighLightForAssignMenu(SOLDIERTYPE* pSoldier)
 {
 	if( fShowSquadMenu )
@@ -7003,6 +7014,10 @@ static UINT32 GetLastSquadListedInSquadMenu(void)
 
 static BOOLEAN CanCharacterRepairAnotherSoldiersStuff(const SOLDIERTYPE* const pSoldier, const SOLDIERTYPE* const pOtherSoldier)
 {
+    // Do not automatically consume a player's toolkit on another owner's
+    // belongings. This is a private strategic assignment, not a transfer.
+    if(CoopGroupOwner::enabled&&
+       (!CoopGroupOwner::owner(pSoldier->ubProfile)||CoopGroupOwner::owner(pSoldier->ubProfile)!=CoopGroupOwner::owner(pOtherSoldier->ubProfile)))return FALSE;
 	if ( pOtherSoldier == pSoldier )
 	{
 		return( FALSE );
@@ -7220,3 +7235,32 @@ static BOOLEAN UnjamGunsOnSoldier(SOLDIERTYPE* pOwnerSoldier, SOLDIERTYPE* pRepa
 
 	return ( fAnyGunsWereUnjammed );
 }
+
+#ifdef WITH_UNITTESTS
+#include "gtest/gtest.h"
+TEST(CoopEquipmentRepair, RespectsOwnershipAndOrdinarySingleplayer)
+{
+    struct Restore {
+        bool enabled=CoopGroupOwner::enabled;
+        std::array<int,200> owners=CoopGroupOwner::owners;
+        ~Restore(){CoopGroupOwner::enabled=enabled;CoopGroupOwner::owners=owners;}
+    } restore;
+    SOLDIERTYPE repairer{},own{},foreign{};
+    repairer.ubProfile=38;own.ubProfile=51;foreign.ubProfile=52;
+    for(auto* s:{&repairer,&own,&foreign}){
+        s->bLife=70;s->sSector=SGPSector(9,1,0);s->bAssignment=SQUAD_1;
+        s->ubWhatKindOfMercAmI=MERC_TYPE__AIM_MERC;s->ubBodyType=REGMALE;
+    }
+    CoopGroupOwner::enabled=false;
+    EXPECT_TRUE(CanCharacterRepairAnotherSoldiersStuff(&repairer,&foreign));
+    CoopGroupOwner::enabled=true;
+    CoopGroupOwner::owners.fill(0);
+    CoopGroupOwner::assign(38,1);CoopGroupOwner::assign(51,1);CoopGroupOwner::assign(52,2);
+    EXPECT_TRUE(CanCharacterRepairAnotherSoldiersStuff(&repairer,&own));
+    EXPECT_FALSE(CanCharacterRepairAnotherSoldiersStuff(&repairer,&foreign));
+    CoopGroupOwner::assign(52,0);
+    EXPECT_FALSE(CanCharacterRepairAnotherSoldiersStuff(&repairer,&foreign));
+    own.sSector=SGPSector(10,1,0);
+    EXPECT_FALSE(CanCharacterRepairAnotherSoldiersStuff(&repairer,&own));
+}
+#endif
