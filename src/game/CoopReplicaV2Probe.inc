@@ -307,6 +307,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownTileSight(int profile,int 
     if(room!=NO_ROOM&&!v2AppliedRooms.count(room))return 0;
     return CoopReplicaVirtualSightColour(actor->second,grid,static_cast<UINT8>(range));
 }
+// Experimental render-only coverage on the knowledge-limited replica.
+// This is an estimate, not the authoritative private simulation: projected
+// actors intentionally have synthetic private stats, and only admitted
+// door and room state is applied. No server/game action is issued.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownTileCover(int profile,int grid,int stance){
+    if(!v2Ready||!v2RoomMode||gWorldSector.z!=0||grid<0||grid>=WORLD_MAX||
+       (stance!=ANIM_STAND&&stance!=ANIM_CROUCH&&stance!=ANIM_PRONE))return 0;
+    const auto actor=v2Actors.find(profile);
+    if(actor==v2Actors.end()||GetSelectedMan()!=actor->second||actor->second->bTeam!=OUR_TEAM)return 0;
+    const auto room=GetRoom(grid);
+    if(room!=NO_ROOM&&!v2AppliedRooms.count(room))return 0;
+    std::vector<const SOLDIERTYPE*> contacts;
+    for(const auto& [id,p]:v2Actors)
+        if(id>=1000&&p->bTeam==ENEMY_TEAM&&p->bActive&&p->bInSector&&p->bLife>=OKLIFE)
+            contacts.push_back(p);
+    return CoopOriginalKnownCoverColourForProof(actor->second,grid,static_cast<INT8>(stance),contacts);
+}
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Draw(){
     if(!v2Ready)return 0;return v2Apply()?1:0;
 }

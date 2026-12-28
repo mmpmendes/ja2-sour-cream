@@ -341,9 +341,9 @@ static INT8 CalcCoverForGridNoBasedOnTeamKnownEnemies(SOLDIERTYPE const* const s
     return CalcCoverForGridNoWithKnowledge(soldier,grid,stance,nullptr);
 }
 
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
-// This calls the original game calculation, which may mutate its simulation.
-// Invoke ONLY in a disposable QA process. No network/public authority use.
+#if (!defined(__EMSCRIPTEN__) && !defined(__ANDROID__)) || (defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT))
+// Original game calculation. May mutate local simulation internals.
+// Only a disposable QA engine or render-only replica may call this.
 UINT8 CoopOriginalKnownCoverColourForProof(const SOLDIERTYPE* soldier, INT16 grid, INT8 stance, const std::vector<const SOLDIERTYPE*>& admitted)
 {
     if(!soldier||grid<0||grid>=WORLD_MAX||soldier->bLevel!=0||admitted.empty())return 0;

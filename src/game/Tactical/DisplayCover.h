@@ -18,8 +18,11 @@ void ChangeSizeOfDisplayCover( INT32 iNewSize );
 
 void ChangeSizeOfLOS( INT32 iNewSize );
 
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if (!defined(__EMSCRIPTEN__) && !defined(__ANDROID__)) || (defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT))
 UINT8 CoopOriginalKnownCoverColourForProof(const SOLDIERTYPE* soldier, INT16 grid, INT8 stance, const std::vector<const SOLDIERTYPE*>& admitted);
+#endif
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 UINT8 CoopVirtualEmptyTileSightColour(const SOLDIERTYPE* soldier, INT16 grid);
 UINT8 CoopOriginalEmptyTileSightColourForProof(const SOLDIERTYPE* soldier, INT16 grid);
 #endif
