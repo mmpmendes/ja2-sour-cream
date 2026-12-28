@@ -209,10 +209,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    // visible pixel in THAT view. Native receives only the ordinary click.
    assert(allowRealtime&&careful&&!initial[0].round);
    const max=Number(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_STEPS??4);assert(Number.isInteger(max)&&max>=1&&max<=12);
+   const stableGuided=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_STABLE_WOUNDED==='1';
+   const guidedLife=new Map(initial.flatMap(v=>v.state.privates.map(p=>[v.view+':'+p.profile,p.life])));
    for(let i=0;i<max;i++){
     const ss=await synchronized();await checkRoomMotion(ss);
     if(roomMotion&&roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive))break;
-    if(ss[0].round||!ss[0].hostile||ss.some(v=>v.state.privates.some(p=>p.life<55||p.condition?.bleeding>0)))break;
+    if(ss[0].round||!ss[0].hostile||ss.some(v=>v.state.privates.some(p=>p.condition?.bleeding>0||(!stableGuided&&p.life<55)||stableGuided&&(p.life<15||p.life<(guidedLife.get(v.view+':'+p.profile)??p.life)||p.noise))||stableGuided&&v.state.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
     const available=[];
     for(const s of ss){
      const page=pages[s.view-1];
@@ -235,6 +237,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     if(!fs.existsSync(choicePath))break;
     const c=JSON.parse(fs.readFileSync(choicePath,'utf8'));if(c.stop===true)break;
     const offered=available.find(x=>x.view===c.view&&x.profile===c.profile);assert(offered);
+    if(stableGuided)assert(c.kind==null||c.kind==='door','stable-wounded guided mode is individual movement/door only');
     const page=pages[c.view-1];if(!await chooseActor(page,c.profile,null))break;
     const v=await view(page);assert.equal(v.generation,ss[0].generation);
     let result=null;
