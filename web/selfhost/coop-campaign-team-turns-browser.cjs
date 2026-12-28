@@ -243,12 +243,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const stableGuided=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_STABLE_WOUNDED==='1';
    const visibleAuto=process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_EXPLORE==='1';
    if(visibleAuto)assert(stableGuided&&process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_PATH==='1');
-   const visited=new Map(),attempted=new Map(),failedPath=new Map(),lookAttempts=new Map(),dist=(a,b)=>Math.max(Math.abs(a%160-b%160),Math.abs(Math.floor(a/160)-Math.floor(b/160)));
+   const visited=new Map(),covered=new Map(),attempted=new Map(),failedPath=new Map(),lookAttempts=new Map(),dist=(a,b)=>Math.max(Math.abs(a%160-b%160),Math.abs(Math.floor(a/160)-Math.floor(b/160)));
    const seenFor=(m,key)=>{if(!m.has(key))m.set(key,new Set());return m.get(key);};
    if(visibleAuto&&process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MEMORY){
     const memory=JSON.parse(fs.readFileSync(process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MEMORY,'utf8'));
     assert.equal(memory.generation,manifest.generation);
-    for(const [key,grids] of memory.visited){assert(/^\d:[0-9,]+$/.test(key)&&Array.isArray(grids)&&grids.every(g=>Number.isInteger(g)&&g>=0&&g<25600));visited.set(key,new Set(grids));}
+    for(const [map,entries] of [[visited,memory.visited],[covered,memory.covered??[]]])for(const [key,grids] of entries){assert(/^\d:[0-9,]+$/.test(key)&&Array.isArray(grids)&&grids.length<=25600&&grids.every(g=>Number.isInteger(g)&&g>=0&&g<25600));map.set(key,new Set(grids));}
    }
    const guidedLife=new Map(initial.flatMap(v=>v.state.privates.map(p=>[v.view+':'+p.profile,p.life])));
    for(let i=0;i<max;i++){
@@ -306,14 +306,27 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const choicePath=artifact+'/guided-'+i+'-choice.json',until=Date.now()+150000;
     if(visibleAuto){
      const choices=[];
+     // Record only fully visible green cells observed on each one's local
+     // original End overlay, independently per account/sector.
      for(const a of available){
-      const key=a.view+':'+a.sector,seen=seenFor(visited,key),tried=seenFor(attempted,key);seen.add(a.grid);
+      const key=a.view+':'+a.sector,known=seenFor(covered,key);
+      known.add(a.grid);for(const cell of a.observedTiles)known.add(cell.grid);
+     }
+     for(const a of available){
+      const key=a.view+':'+a.sector,seen=seenFor(visited,key),tried=seenFor(attempted,key),known=seenFor(covered,key);seen.add(a.grid);
       for(const cell of a.observedTiles){
        const step=dist(a.grid,cell.grid);
        if(step<2||step>6||tried.has(cell.grid)||seen.has(cell.grid)||cell.x<0||cell.x>=1||cell.y<0||cell.y>=1)continue;
        // Use only prior own observed positions, never the map or enemies.
        const novelty=Math.min(...[...seen].map(g=>dist(g,cell.grid)));
-       choices.push({a,cell,key,score:novelty*10+step});
+       // A geometric frontier score only measures unexplored coordinates;
+       // it does not inspect terrain, enemies or anything outside own views.
+       // The candidate itself must already be fully visible and still pass
+       // the actual read-only route preview before a normal movement click.
+       let unknown=0;const cx=cell.grid%160,cy=Math.floor(cell.grid/160);
+       for(let y=Math.max(0,cy-4);y<=Math.min(159,cy+4);y++)for(let x=Math.max(0,cx-4);x<=Math.min(159,cx+4);x++)
+        if(!known.has(y*160+x))unknown++;
+       choices.push({a,cell,key,score:novelty*10+step+unknown});
       }
      }
      // Alternate the two authorised views when possible. Within each view
@@ -474,7 +487,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    }
    if(visibleAuto){
     const ss=await synchronized();
-    fs.writeFileSync(artifact+'/guided-visible-memory.json',JSON.stringify({generation:ss[0].generation,visited:[...visited].map(([key,v])=>[key,[...v]])}));
+    fs.writeFileSync(artifact+'/guided-visible-memory.json',JSON.stringify({generation:ss[0].generation,visited:[...visited].map(([key,v])=>[key,[...v]]),covered:[...covered].map(([key,v])=>[key,[...v]])}));
    }
   }
   const stealthOnly=process.env.SOURCREAM_COOP_INTEGRATED_STEALTH_ALL_CASE==='1';let stealthChanges=0;
