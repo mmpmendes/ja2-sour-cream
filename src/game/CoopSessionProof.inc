@@ -996,7 +996,9 @@ struct CoopSessionProof {
             publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return 0;
         }
         if(gfTacticalPlacementGUIActive&&!m.placed){
-            if(!CoopSpreadApprovedPlacement(m.ownersMask)){std::ofstream(dir/"error")<<"original owned placement refused\n";requestGameExit();return 1;}
+            const bool groupPlacement=std::getenv("SC13_SESSION_GROUP_PLACEMENT_PROOF")!=nullptr;
+            if(!(groupPlacement?CoopGroupApprovedPlacement(m.ownersMask):CoopSpreadApprovedPlacement(m.ownersMask))){std::ofstream(dir/"error")<<"original owned placement refused\n";requestGameExit();return 1;}
+            if(groupPlacement)SLOGI("SC13 original approved group placement completed");
             m.placed=true;
         }
         if(guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&gWorldSector==m.sector&&

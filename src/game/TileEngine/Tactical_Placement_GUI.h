@@ -12,6 +12,8 @@ bool CoopSpreadOwnedPlacement(int slot);
 // The normal Spread/Done action is allowed for the exact set of owners
 // that have individually chosen automatic placement.
 bool CoopSpreadApprovedPlacement(int ownersMask);
+// Opt-in original group-placement proof, using each original group’s legal entry anchor.
+bool CoopGroupApprovedPlacement(int ownersMask);
 
 void HandleTacticalPlacementClicksInOverheadMap(INT32 reason);
 

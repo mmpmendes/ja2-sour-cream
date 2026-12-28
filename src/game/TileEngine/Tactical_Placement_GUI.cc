@@ -638,6 +638,69 @@ bool CoopSpreadApprovedPlacement(int ownersMask)
     return true;
 }
 
+
+// This is the original group click's edgepoint search and PutDownMercPiece
+// path, using an already placed member's original legal entry position as
+// the group anchor. It is an opt-in proof rather than manual placement UI.
+bool CoopGroupApprovedPlacement(int ownersMask)
+{
+    if(!CoopGroupOwner::enabled||!gfTacticalPlacementGUIActive||ownersMask<=0||giPlacements<=0||giPlacements>20||
+        !iTPButtons[SPREAD_BUTTON]||!iTPButtons[SPREAD_BUTTON]->Enabled())return false;
+    int actualMask=0;
+    for(int i=0;i<giPlacements;++i){
+        const auto* s=gMercPlacement[i].pSoldier;
+        if(!s||!s->ubGroupID)return false;
+        const int slot=CoopGroupOwner::owner(s->ubProfile);
+        if(slot<1||slot>10)return false;
+        actualMask|=1<<(slot-1);
+    }
+    if(actualMask!=ownersMask)return false;
+    // Original Spread supplies legal anchors, never client-specified or
+    // hidden positions. Each distinct strategic group keeps its own anchor.
+    SpreadPlacementsCallback(iTPButtons[SPREAD_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+    struct Anchor {int owner,group;GridNo grid;};
+    std::vector<Anchor> anchors;
+    for(int i=0;i<giPlacements;++i){
+        const auto& m=gMercPlacement[i];const auto* s=m.pSoldier;
+        if(!m.fPlaced||s->sGridNo==NOWHERE)return false;
+        const int slot=CoopGroupOwner::owner(s->ubProfile),group=s->ubGroupID;
+        bool found=false;for(const auto& a:anchors)if(a.owner==slot&&a.group==group){found=true;break;}
+        if(!found)anchors.push_back({slot,group,s->sGridNo});
+    }
+    std::vector<std::pair<MERCPLACEMENT*,GridNo>> proposed;
+    bool valid=true;
+    BeginMapEdgepointSearch();
+    for(const auto& a:anchors){
+        for(int i=0;i<giPlacements;++i){
+            auto& m=gMercPlacement[i];const auto* s=m.pSoldier;
+            if(CoopGroupOwner::owner(s->ubProfile)!=a.owner||s->ubGroupID!=a.group)continue;
+            const auto code=m.ubStrategicInsertionCode;
+            if(code!=INSERTION_CODE_NORTH&&code!=INSERTION_CODE_EAST&&code!=INSERTION_CODE_SOUTH&&code!=INSERTION_CODE_WEST){valid=false;break;}
+            const auto grid=SearchForClosestPrimaryMapEdgepoint(a.grid,code);
+            if(grid==NOWHERE){valid=false;break;}
+            proposed.emplace_back(&m,grid);
+        }
+        if(!valid)break;
+    }
+    EndMapEdgepointSearch();
+    if(!valid||proposed.size()!=static_cast<size_t>(giPlacements))return false;
+    // Use the original group placement operations, without moving any
+    // soldier outside their original insertion side or authorized group.
+    for(const auto& e:proposed){
+        e.first->pSoldier->usStrategicInsertionData=e.second;
+        e.first->pSoldier->ubStrategicInsertionCode=INSERTION_CODE_GRIDNO;
+        PutDownMercPiece(*e.first);
+    }
+    for(int i=0;i<giPlacements;++i){
+        if(!gMercPlacement[i].fPlaced||!gMercPlacement[i].pSoldier->bInSector)return false;
+        for(int j=0;j<i;++j)if(gMercPlacement[i].pSoldier->sGridNo==gMercPlacement[j].pSoldier->sGridNo)return false;
+    }
+    EnsureDoneButtonStatus();
+    if(!gfEveryonePlaced||!iTPButtons[DONE_BUTTON]||!iTPButtons[DONE_BUTTON]->Enabled())return false;
+    DoneOverheadPlacementClickCallback(iTPButtons[DONE_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+    return true;
+}
+
 bool CoopSpreadOwnedPlacement(int slot)
 {
     return slot>=1&&slot<=10&&CoopSpreadApprovedPlacement(1<<(slot-1));
