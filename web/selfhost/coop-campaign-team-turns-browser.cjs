@@ -56,7 +56,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   }
 
   async function synchronized(){
-   const until=Date.now()+60000;while(Date.now()<until){const s=await Promise.all(pages.map(view));if(s.some(x=>x.error)){const diag=await Promise.all(pages.map(async(p,i)=>({view:s[i].view,generation:s[i].generation,error:s[i].error,mismatch:s[i].renderMismatch,state:s[i].state,projection:await p.evaluate(()=>window.qaLastOwnProjection??null),ack:await p.evaluate(()=>Module.FS.analyzePath('/sc13-v2-ack').exists?Module.FS.readFile('/sc13-v2-ack',{encoding:'utf8'}):null)})));fs.writeFileSync(artifact+'/integrated-public-view-error.json',JSON.stringify(diag));console.log('Public client error',JSON.stringify(diag.map(x=>({view:x.view,generation:x.generation,error:x.error,mismatch:x.mismatch}))));throw Error('Original game view error');}if(s[0].generation===s[1].generation&&key(s[0].round)===key(s[1].round)&&s.every(x=>!x.request&&!x.commandBusy))return s;await sleep(100);}
+   const until=Date.now()+60000;while(Date.now()<until){const s=await Promise.all(pages.map(view));if(s.some(x=>x.error)){const diag=await Promise.all(pages.map(async(p,i)=>({view:s[i].view,generation:s[i].generation,error:s[i].error,mismatch:s[i].renderMismatch,state:s[i].state,projection:await p.evaluate(()=>window.qaLastOwnProjection??null),ack:await p.evaluate(()=>Module.FS.analyzePath('/sc13-v2-ack').exists?Module.FS.readFile('/sc13-v2-ack',{encoding:'utf8'}):null)})));fs.writeFileSync(artifact+'/integrated-public-view-error.json',JSON.stringify(diag));console.log('Public client error',JSON.stringify(diag.map(x=>({view:x.view,generation:x.generation,error:x.error,mismatch:x.mismatch}))));throw Error('Original game view error');}if(s[0].generation===s[1].generation&&key(s[0].round)===key(s[1].round)&&s.every(x=>!x.request&&!x.commandBusy)&&(!process.env.SOURCREAM_COOP_INTEGRATED_RENDER_SETTLED||s.every(x=>!x.state||x.lastDraw?.rev===x.state.rev)))return s;await sleep(100);}
    throw Error('Game views did not converge');
   }
   async function act(page,label,before,fn,maybeNoDispatch=false){
@@ -480,7 +480,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       triedContacts.add(t.id);state=await view(page);
       if(key(state.round)!==turnKey||!state.hostile)break;
      }
-     if(process.env.SOURCREAM_COOP_INTEGRATED_HOLD_IF_NO_CONTACT==='1'&&!helpActor)break;
+     if(process.env.SOURCREAM_COOP_INTEGRATED_HOLD_IF_NO_CONTACT==='1'&&!helpActor&&!(process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MOVEMENT==='1'&&visible.length))break;
      // Do not lead with seriously wounded game characters. The player
      // may still use the original aid or visible-contact controls above.
      if(careful&&p.life<55)break;
