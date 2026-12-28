@@ -366,11 +366,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   if(!guided&&allowRealtime&&!initial[0].round&&!recoveryOnly&&!stealthOnly){
    const goalRadius=process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS==null?null:Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS);
    if(goalRadius!==null)assert(Number.isInteger(goalRadius)&&goalRadius>=1&&goalRadius<=8&&keepInterruptAP&&careful);
+   // Optional QA exploration with an already stabilized party: injured characters
+   // remain stationary; any new injury, bleeding, noise or contact still stops.
+   const allowStableWounded=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_STABLE_WOUNDED==='1';
+   const exploreOwner=process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_OWNER==null?null:Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_OWNER);
+   assert(exploreOwner===null||[1,2].includes(exploreOwner));
    const attempted=new Set(),blockedScouts=new Set();
    for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
-    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>p.life<55||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>(!allowStableWounded&&p.life<55)||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
     const canExplore=(v,p)=>{
-     if(p.life<(careful?55:15)||p.condition?.available===false||p.condition?.servicing)return false;
+     if((exploreOwner!==null&&v.view!==exploreOwner)||p.life<(careful?55:15)||p.condition?.available===false||p.condition?.servicing)return false;
      const a=own(v,p.profile),t=scanTarget(v.view);
      return goalRadius===null||!!a&&dist(a.grid,t.y*160+t.x)>goalRadius;
     };
