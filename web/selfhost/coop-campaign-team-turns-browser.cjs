@@ -331,7 +331,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     if(!fs.existsSync(choicePath))break;
     const c=JSON.parse(fs.readFileSync(choicePath,'utf8'));if(c.stop===true)break;
     const offered=available.find(x=>x.view===c.view&&x.profile===c.profile);assert(offered);
-    if(stableGuided)assert(c.kind==null||c.kind==='door'||c.kind==='look','stable-wounded guided mode is individual movement/door/look only');
+    if(stableGuided)assert(c.kind==null||c.kind==='door'||c.kind==='look'||c.kind==='wait','stable-wounded guided mode is individual movement/door/look or bounded original wait only');
     const page=pages[c.view-1];if(!await chooseActor(page,c.profile,null))break;
     const v=await view(page);assert.equal(v.generation,ss[0].generation);
     let result=null;
