@@ -255,6 +255,31 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const ss=await synchronized();await checkRoomMotion(ss);
     if(roomMotion&&roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive))break;
     if(ss[0].round||!ss[0].hostile||ss.some(v=>v.state.privates.some(p=>p.condition?.bleeding>0||(!stableGuided&&p.life<55)||stableGuided&&(p.life<15||p.life<(guidedLife.get(v.view+':'+p.profile)??p.life)||p.noise))||stableGuided&&v.state.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    // Development player helper, not a game rule: rest any healthy own actor
+    // before exhausting their breath. Only the authenticated private panels
+    // participate; the already available original Aguardar button is used.
+    if(visibleAuto&&ss.some(v=>v.state.privates.some(p=>p.life>=55&&Number.isInteger(p.condition?.breath)&&p.condition.breath<45))){
+     const candidates=ss.flatMap(v=>v.state.privates.filter(p=>p.life>=55&&p.condition?.available&&!p.condition.servicing&&!p.condition.collapsed).map(p=>({v,p}))).sort((a,b)=>Number(b.p.condition.breath>=45)-Number(a.p.condition.breath>=45)||b.p.condition.breath-a.p.condition.breath||a.v.view-b.v.view||a.p.profile-b.p.profile);
+     let waited=false;
+     for(const {v,p} of candidates){
+      const page=pages[v.view-1];if(!await chooseActor(page,p.profile,null))continue;
+      const button=page.locator('#replica-battle-wait');
+      try{await page.waitForFunction(()=>{const s=window.coopReplica.get(),el=document.querySelector('#replica-battle-wait');return s.round||!s.hostile||el&&!el.hidden&&!el.disabled;},{},{timeout:10000});}
+      catch(e){if(e.name!=='TimeoutError')throw e;continue;}
+      const before=await view(page);
+      if(before.round||!before.hostile||before.generation!==ss[0].generation)break;
+      if(!await button.isVisible()||!await button.isEnabled())continue;
+      const result=await act(page,'original bounded fatigue recovery wait',before,()=>button.click(),true);
+      if(!result)continue;
+      if(result.lastCommand.result!=='applied')break;
+      realtimeWaits++;waited=true;
+      const after=await synchronized();
+      console.log('Original authorized breath after wait',JSON.stringify(after.flatMap(v=>v.state.privates.map(p=>[v.view,p.profile,p.condition?.breath]))));
+      break;
+     }
+     if(!waited)break;
+     continue;
+    }
     const available=[];
     for(const s of ss){
      const page=pages[s.view-1];
