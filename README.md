@@ -15,6 +15,71 @@ You are invited to join us and [contribute](CONTRIBUTING.md)!
 
 [Discord - #ja2-stracciatella](https://discord.com/invite/GqrVZUM)
 
+## Sour Cream — modernizing the original campaign
+
+**Sour Cream** is a fork of JA2 Stracciatella focused on bringing the original
+Jagged Alliance 2 campaign to modern platforms, while retaining the original
+game's rules, assets and tactical gameplay. It is not a replacement for the
+original game: you must provide your own legitimately obtained game data.
+
+### Platforms and branches
+
+| Branch | Focus | Status |
+| --- | --- | --- |
+| [master](https://github.com/mmpmendes/ja2-sour-cream/tree/master) | Upstream-aligned native game | Stable foundation |
+| [android-enhancement](https://github.com/mmpmendes/ja2-sour-cream/tree/android-enhancement) | Android launcher and gameplay controls, optional private save sync | Android work |
+| [web-enhancement](https://github.com/mmpmendes/ja2-sour-cream/tree/web-enhancement) | WebAssembly engine, browser launcher and private self-hosted game/save service | Tested single-player baseline |
+| [experimental/sc13-coop-native](https://github.com/mmpmendes/ja2-sour-cream/tree/experimental/sc13-coop-native) | Original engine changes for cooperative multiplayer | Experimental snapshot |
+| [experimental/sc13-coop-server](https://github.com/mmpmendes/ja2-sour-cream/tree/experimental/sc13-coop-server) | Cooperative server, session coordination and browser prototype | Experimental snapshot |
+
+The Web launcher supports an authenticated, self-hosted deployment, browser
+game-data caching, portable saves, independent interface language selection
+(including European Portuguese), and account/device management. Android and
+Web save synchronization use the private service rather than making game
+saves public. See the installation and development documentation below.
+
+### Cooperative multiplayer — work in progress
+
+The goal is to play the **same original campaign** together, with an independent
+screen, camera, IMP and controlled mercenaries for each player. The server is
+authoritative for shared campaign time, ownership, recruitment, economy and
+combat ordering. A fixed group can save, pause and reconnect; combat is
+serialized while peaceful exploration is intended to support distinct sectors.
+The design initially targets two players and is intended to scale after the
+two-player acceptance tests pass.
+
+The experimental snapshots contain prototype engine/server code and isolated
+QA fixtures, not a finished multiplayer release. Native peaceful-sector
+movement, local checkpoints, and limited map/actor/NPC reconciliation have
+been demonstrated in disposable tests; the combined multiplayer campaign and
+complete playthrough are **not yet validated**. Do not deploy the experimental
+branches over a production server or use personal campaign saves for testing.
+Feature flags and QA-only commands are not supported public gameplay APIs.
+
+### Getting started
+
+- **Native PC:** follow [the original build instructions](COMPILATION.md) and
+  [upstream game setup](#how-to-start-the-game).
+- **Browser/self-hosted:** use the web-enhancement branch and
+  [the Portuguese installation guide](https://github.com/mmpmendes/ja2-sour-cream/blob/web-enhancement/deploy/selfhost/INSTALL-PT.md).
+- **Android:** use the android-enhancement branch and
+  [Android build and device testing](https://github.com/mmpmendes/ja2-sour-cream/blob/android-enhancement/docs/ANDROID_BUILD_AND_DEVICE_TEST.md).
+- **Development:** see [local development](docs/LOCAL_DEVELOPMENT.md).
+  The public experimental branches are snapshots for safekeeping and review,
+  not releases; do not assume all checks have passed for their current state.
+
+### Security, data and contributions
+
+Keep original proprietary game data, personal save files and credentials
+outside the repository and Docker image. Use only disposable test state
+for experimental multiplayer. Report security issues responsibly; do not post
+credentials, server details, or private save files in public issues.
+
+Sour Cream builds on the work of the JA2 Stracciatella community. The upstream
+credits, original setup instructions and license information below remain
+applicable. See [CONTRIBUTING.md](CONTRIBUTING.md) and the original source-code
+license before contributing or redistributing.
+
 ## How to start the game
 
 1. Install *Jagged Alliance 2* on your computer. Data files from the original game will be used by JA2 Stracciatella.
