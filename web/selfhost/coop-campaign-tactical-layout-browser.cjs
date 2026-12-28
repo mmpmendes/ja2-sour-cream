@@ -93,10 +93,83 @@ const fs=require('node:fs');
     assert.equal(result.residual,0,"cover renderer left changed overlay pixels");assert.equal(result.changed>0,count>0);
     proof.push({slot,profile,contacts,count,micros,pixelsRestored:result.changed});
     if(count)fs.writeFileSync(artifact+'/view-'+slot+'-actual-original-cover.png',Buffer.from(result.shown.picture.split(',')[1],'base64'));
+    if(process.env.SC13_LOCAL_COVER_PROOF==='1'){
+     const local=await page.evaluate(async({tiles,center,profile,slot})=>{
+      const {encodeFrame}=await import('/coop/projection.mjs'),c=window.coopReplica.get(),s=c.state,fs=Module.FS;
+      let seq=c.lastDraw.seq+10;
+      const draw=state=>{
+       fs.writeFile('/sc13-v2-frame',encodeFrame(state,c.profile,c.view,++seq,c.camera.x,c.camera.y,profile));
+       if(Module._sc13ReplicaV2Draw()!==1||fs.analyzePath('/sc13-v2-error').exists)throw Error('local cover frame rejected');
+       return fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n').filter(r=>r.startsWith('A ')||r.startsWith('G '));
+      };
+      const compute=()=>tiles.map(t=>Module._sc13ReplicaV2KnownTileCover(profile,t.grid,6));
+      const original=draw(s),first=compute(),second=compute();
+      const foreign=profile===51?52:51,denied=[Module._sc13ReplicaV2KnownTileCover(foreign,center,6),Module._sc13ReplicaV2KnownTileCover(profile,-1,6),Module._sc13ReplicaV2KnownTileCover(profile,center,255)];
+      const ordinary=draw(s),without={...s,actors:s.actors.filter(a=>a.owner!==0||a.team!==1)};
+      draw(without);const removed=compute(),noContact=Module._sc13ReplicaV2KnownTileCover(profile,center,6);
+      const restored=draw(s),again=compute();draw(s);
+      return {first,second,removed,noContact,again,denied,original,ordinary,restored,generation:c.generation,world:c.world,request:c.request};
+     },{tiles,center,profile,slot});
+     assert.equal(local.generation,manifest.generation);assert.equal(local.world,manifest.world);assert(!local.request);
+     assert.deepEqual(local.denied,[0,0,0]);assert.deepEqual(local.original,local.ordinary);assert.deepEqual(local.original,local.restored);
+     assert.equal(local.noContact,0);assert(local.removed.every(c=>c===0));
+     assert.deepEqual(local.first,local.second);assert.deepEqual(local.first,local.again);
+     assert(local.first.every(c=>c>=1&&c<=5));
+     const matches=local.first.filter((colour,i)=>colour===tiles[i].colour).length;
+     proof.at(-1).localMatches=matches;proof.at(-1).localTotal=tiles.length;
+     proof.at(-1).localRepeatAndRemoval=true;
+     console.log('Local cover QA (not exact native parity)',slot,matches,'of',tiles.length);
+    }
+
    }
    assert(proof.some(p=>p.contacts>0&&p.count>0)&&proof.some(p=>p.contacts===0&&p.count===0));
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
    console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
+  }
+  if(process.env.SC13_COVER_UI_CASE==='1'){
+   const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&s.round&&!s.error));
+   const contacts=initial.map(s=>s.state.actors.filter(a=>a.owner===0&&a.team===1).length);
+   assert(contacts[0]>0&&contacts[1]===0);
+   const results=[];
+   for(const [i,page] of pages.entries()){
+    const s=initial[i],peer=initial[1-i],cover=page.locator('#replica-cover'),sight=page.locator('#replica-sight'),canvas=page.locator('#canvas'),status=page.locator('#replica-sight-status');
+    const view=()=>page.evaluate(()=>window.coopReplica.get());
+    assert(await cover.isVisible()&&await cover.isEnabled());
+    await canvas.scrollIntoViewIfNeeded();
+    const pos=await page.evaluate(()=>{const v=window.coopReplica.get(),a=v.state.actors.find(x=>x.owner===v.view&&x.id===v.selectedProfile),n=Module._sc13ReplicaV2GridScreen(a.grid),c=Module.canvas,r=c.getBoundingClientRect();return {x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};});
+    await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('Delete');
+    await page.waitForFunction(has=>{const v=window.coopReplica.get(),status=document.querySelector('#replica-sight-status').textContent;return v.lastDraw?.overlayMode==='cover'&&(has?v.lastDraw.sightTiles>0:status.includes('sem contactos conhecidos')&&v.lastDraw.sightTiles===0);},!!contacts[i],{timeout:15000});
+    const shown=await view();assert.equal(shown.generation,s.generation);assert.equal(shown.world,s.world);
+    assert.equal(await cover.getAttribute('aria-pressed'),'true');assert.equal(await sight.getAttribute('aria-pressed'),'false');
+    await page.keyboard.press('=');await page.waitForFunction(()=>document.querySelector('#replica-sight-status').textContent.includes('raio 5'));
+    assert.equal(await page.locator('#replica-team-walk').getAttribute('aria-pressed'),'false');
+    await page.mouse.click(pos.x,pos.y);assert.equal((await view()).generation,s.generation);
+    await page.keyboard.press('-');await page.waitForFunction(()=>document.querySelector('#replica-sight-status').textContent.includes('raio 4'));
+    await page.screenshot({path:artifact+'/cover-ui-'+s.view+'.png',fullPage:false});
+    await page.keyboard.up('Delete');await page.waitForFunction(()=>{const v=window.coopReplica.get();return v.lastDraw?.sightTiles===0&&v.lastDraw?.overlayMode===null;},{},{timeout:10000});
+    assert.equal(await cover.getAttribute('aria-pressed'),'false');
+    if(i===0){
+     await page.locator('#replica-shortcuts summary').click();await page.locator('#shortcut-cover').selectOption('shift+q');await page.locator('#replica-shortcuts summary').click();
+     await canvas.scrollIntoViewIfNeeded();const box=await canvas.boundingBox();await canvas.focus();await page.mouse.move(box.x+box.width*.5,box.y+box.height*.32);
+     await page.keyboard.down('Shift');await page.keyboard.down('q');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.overlayMode==='cover'&&window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:15000});
+     await page.locator('#replica-shortcuts summary').click();await page.locator('#shortcut-cover').focus();await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
+     await page.keyboard.up('q');await page.keyboard.up('Shift');await page.locator('#replica-shortcut-reset').click();await page.locator('#replica-shortcuts summary').click();
+     // Touch toggle and transition to the separate End mode.
+     await cover.click();await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.overlayMode==='cover'&&window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:15000});
+     await sight.click();await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.overlayMode==='los'&&window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:15000});assert.equal(await cover.getAttribute('aria-pressed'),'false');
+     const observe=page.locator('#replica-observe');
+     if(await observe.isVisible()){
+      await observe.selectOption(String(peer.view));await page.waitForFunction(()=>{const v=window.coopReplica.get();return v.observeSlot!==0&&!!v.observedFrame&&v.lastDraw?.observed!==0&&v.lastDraw?.sightTiles===0;},{},{timeout:15000});
+      assert(await cover.isHidden());await observe.selectOption('0');await page.waitForFunction(()=>window.coopReplica.get().observeSlot===0&&window.coopReplica.get().lastDraw?.observed===0);
+     }else await sight.click();
+    }
+    const final=await view();assert.equal(final.generation,s.generation);assert.equal(final.world,s.world);assert(!final.request&&!final.lastCommand);
+    assert.deepEqual(final.state.actors,s.state.actors);
+    results.push({view:s.view,profile:s.selectedProfile,contacts:contacts[i],shown:shown.lastDraw.sightTiles});
+   }
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,coverUI:results}));
+   console.log('PASS original local cover hold/release, no hidden-contact colours, radius, remap, focus and separate LOS',JSON.stringify(results));return;
   }
   if(process.env.SC13_SIGHT_UI_CASE==='1'){
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));

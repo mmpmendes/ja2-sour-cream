@@ -16,7 +16,7 @@ function itemLabel(id){
 const slotLabel=slot=>({0:'Capacete',1:'Colete',2:'Calças',3:'Cabeça 1',4:'Cabeça 2',5:'Mão principal',6:'Mão secundária'})[slot]??('Bolso '+slot);
 
 let shortcutBindings=shortcutDefaults();
-let sightViewEnabled=false,sightActive=false,sightKey=null,sightPointer=null,sightRadius=4,sightPacket=null,sightPending=false,sightTicket=0,sightLastFetch=0,sightReceived=0,sightPaintedCentre=null;
+let sightViewEnabled=false,coverViewEnabled=false,sightMode="los",sightActive=false,sightKey=null,sightPointer=null,sightRadius=4,sightPacket=null,sightPending=false,sightTicket=0,sightLastFetch=0,sightReceived=0,sightPaintedCentre=null;
 
 let account,ready=false,selected=false,started=false,busy=false,engineReady=null,socket=null,state=null,view=null,profile=null,epoch=null,lastRev=0,frameSeq=0,camera=null,lastDraw=null,frames=0,deltas=0,snapshots=0,resyncs=0,error=null,desired=true,skipNext=false;
 let selectedProfile=null,localSector=[9,1,0];
@@ -108,7 +108,8 @@ function rememberRequest(){
 const commandPanel=()=>{
  $('replica-commands').hidden=!commandEnabled||!!observeSlot; $('replica-observe').disabled=!!request||!!teamWalk;
  const active=canAct()&&!teamWalk&&!teamMode;
- const sightButton=$('replica-sight');sightButton.hidden=!sightViewEnabled||!!observeSlot||state?.sector?.[2]!==0;sightButton.disabled=!sightAvailable();sightButton.setAttribute('aria-pressed',String(sightActive));sightButton.textContent='Linha de visão ('+labelForKey(shortcutBindings.sight)+')';
+ const sightButton=$('replica-sight');sightButton.hidden=!sightViewEnabled||!!observeSlot||state?.sector?.[2]!==0;sightButton.disabled=!sightAvailable();sightButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='los'));sightButton.textContent='Linha de visão ('+labelForKey(shortcutBindings.sight)+')';
+ const coverButton=$('replica-cover');coverButton.hidden=!coverViewEnabled||!!observeSlot||state?.sector?.[2]!==0;coverButton.disabled=!sightAvailable('cover');coverButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='cover'));coverButton.textContent='Cobertura ('+labelForKey(shortcutBindings.cover)+')';
  $('replica-sight-status').hidden=!sightActive;
 
  const teamBtn=$('replica-team-walk'),teamCancel=$('replica-team-cancel');
@@ -238,26 +239,27 @@ $('replica-server').addEventListener('click',async()=>{
    selected=true;say('Dados verificados prontos.');
  }catch(e){fail(e);}finally{busy=false;controls();}
 });
-function sightAvailable(){
- return sightViewEnabled&&!observeSlot&&state?.v===2&&state.sector?.[2]===0&&commandReady&&allPresent&&!commandBusy&&!request&&!teamWalk&&!npcBusy&&!npcView?.active&&!surrenderView&&
+function sightAvailable(mode="los"){
+ return sightViewEnabled&&(mode!=="cover"||coverViewEnabled&&typeof Module._sc13ReplicaV2KnownTileCover==="function")&&!observeSlot&&state?.v===2&&state.sector?.[2]===0&&commandReady&&allPresent&&!commandBusy&&!request&&!teamWalk&&!npcBusy&&!npcView?.active&&!surrenderView&&
    socket?.readyState===WebSocket.OPEN&&state.privates.some(p=>p.profile===selectedProfile&&p.life>=15&&!p.condition?.collapsed);
 }
 function sightMatches(){
- return sightPacket&&sightAvailable()&&sightPacket.epoch===epoch&&sightPacket.generation===generation&&sightPacket.rev===state.rev&&sightPacket.profile===selectedProfile&&sightPacket.sector.join(',')===state.sector.join(',');
+ return sightPacket&&sightAvailable(sightMode)&&sightPacket.epoch===epoch&&sightPacket.generation===generation&&sightPacket.rev===state.rev&&sightPacket.profile===selectedProfile&&sightPacket.sector.join(',')===state.sector.join(',');
 }
 function stopSight(){
- const was=sightActive||sightPacket;sightActive=false;sightKey=null;sightPacket=null;sightPending=false;sightTicket++;sightLastFetch=0;sightPaintedCentre=null;
- if(was){$('replica-sight-status').hidden=true;$('replica-sight').setAttribute('aria-pressed','false');render();}
+ const was=sightActive||sightPacket;sightActive=false;sightKey=null;sightPacket=null;sightPending=false;sightTicket++;sightLastFetch=0;sightPaintedCentre=null;sightMode='los';
+ if(was){$('replica-sight-status').hidden=true;$('replica-sight').setAttribute('aria-pressed','false');$('replica-cover').setAttribute('aria-pressed','false');render();}
 }
-function beginSight(key=null){
- if(!sightAvailable()||sightActive)return;
- sightActive=true;sightKey=key;mapPointer=null;$('replica-sight').setAttribute('aria-pressed','true');$('replica-sight-status').hidden=false;
- $('replica-sight-status').textContent='Linha de visão no terreno observado · raio '+sightRadius;
+function beginSight(key=null,mode='los'){
+ if(!sightAvailable(mode)||sightActive&&sightMode===mode)return;
+ if(sightActive)stopSight();
+ sightActive=true;sightMode=mode;sightKey=key;mapPointer=null;$(mode==='cover'?'replica-cover':'replica-sight').setAttribute('aria-pressed','true');$('replica-sight-status').hidden=false;
+ $('replica-sight-status').textContent=(mode==='cover'?'Cobertura estimada no terreno observado':'Linha de visão no terreno observado')+' · raio '+sightRadius;
  refreshSight();
 }
 async function refreshSight(){
  if(!sightActive)return;
- if(!sightAvailable()){stopSight();return;}
+ if(!sightAvailable(sightMode)){stopSight();return;}
  if(sightPacket&&(!sightMatches()||performance.now()-sightReceived>1800)){sightPacket=null;render();}
  const now=performance.now();if(sightPending||now-sightLastFetch<180||(sightMatches()&&now-sightReceived<1200))return;
  const context={epoch,generation},rev=state.rev,sector=state.sector.join(','),actor=selectedProfile,ticket=++sightTicket;
@@ -265,10 +267,10 @@ async function refreshSight(){
  try{
   const path='/api/coop/campaigns/'+campaign+'/sight/'+actor+'?epoch='+context.epoch+'&generation='+context.generation+'&revision='+rev;
   const r=await fetch(path,{cache:'no-store',headers:{'X-SourCream-Account':account,'X-SourCream-Sync':'1'},signal:AbortSignal.timeout(2000)});
-  if(ticket!==sightTicket||!sightActive||!sightAvailable()||epoch!==context.epoch||generation!==context.generation||state.rev!==rev||state.sector.join(',')!==sector||selectedProfile!==actor)return;
+  if(ticket!==sightTicket||!sightActive||!sightAvailable(sightMode)||epoch!==context.epoch||generation!==context.generation||state.rev!==rev||state.sector.join(',')!==sector||selectedProfile!==actor)return;
   if(r.status===202)return;
   if(!r.ok){sightPacket=null;render();return;}
-  const reply=await r.json();if(ticket!==sightTicket||!sightActive||!sightAvailable()||epoch!==context.epoch||generation!==context.generation||state.rev!==rev||selectedProfile!==actor)return;
+  const reply=await r.json();if(ticket!==sightTicket||!sightActive||!sightAvailable(sightMode)||epoch!==context.epoch||generation!==context.generation||state.rev!==rev||selectedProfile!==actor)return;
   sightPacket=validateSightRanges(state,view,selectedProfile,context,reply);sightReceived=performance.now();render();
  }catch{if(ticket===sightTicket){sightPacket=null;render();}}finally{if(ticket===sightTicket)sightPending=false;}
 }
@@ -309,26 +311,27 @@ function draw(){
  };
  const localAlreadyCurrent=lastDraw?.rev===frame.rev&&lastDraw?.selected===selectedProfile&&lastDraw?.observed===0&&lastDraw?.x===pos.x&&lastDraw?.y===pos.y;
  const base=()=>drawFrame(observeSlot?encodeObservationFrame(frame,observeSlot,seq,pos.x,pos.y,observeRooms):encodeFrame(frame,profile,view,seq,pos.x,pos.y,selectedProfile??profile,known,knownRooms));
- const willDrawSight=sightActive&&sightMatches()&&typeof Module._sc13ReplicaV2KnownTileSight==='function';
+ const isCover=sightMode==='cover',willDrawSight=sightActive&&sightMatches()&&typeof Module._sc13ReplicaV2KnownTileSight==='function'&&(!isCover||typeof Module._sc13ReplicaV2KnownTileCover==='function');
  let drewBase=false,drawnSight=[];
- if(!willDrawSight||!localAlreadyCurrent){base();drewBase=true;}
+ if(!willDrawSight||!localAlreadyCurrent||isCover){base();drewBase=true;}
  if(willDrawSight){
   const centre=sightCentre();sightPaintedCentre=centre;
   if(centre!==null){
    const cx=centre%160,cy=Math.floor(centre/160);
    drawnSight=sightPacket.cells.filter(c=>Math.abs(c.grid%160-cx)<=sightRadius&&Math.abs(Math.floor(c.grid/160)-cy)<=sightRadius)
-    .map(c=>({grid:c.grid,colour:Module._sc13ReplicaV2KnownTileSight(selectedProfile,c.grid,c.range)})).filter(c=>c.colour>0);
+    .map(c=>({grid:c.grid,colour:isCover?Module._sc13ReplicaV2KnownTileCover(selectedProfile,c.grid,state.actors.find(a=>a.owner===view&&a.id===selectedProfile)?.height??0):Module._sc13ReplicaV2KnownTileSight(selectedProfile,c.grid,c.range)})).filter(c=>c.colour>0);
    if(drawnSight.length){
-    const context={epoch,generation},overlay={...context,view,profile:selectedProfile,rev:state.rev,sector:state.sector,mode:'los',center:centre,radius:sightRadius,tiles:drawnSight};
+    const context={epoch,generation},overlay={...context,view,profile:selectedProfile,rev:state.rev,sector:state.sector,mode:sightMode,center:centre,radius:sightRadius,tiles:drawnSight};
     if(drewBase)seq=++frameSeq;drawFrame(encodeColourOverlayFrame(state,profile,view,seq,pos.x,pos.y,selectedProfile,context,overlay,known,knownRooms));
    }
   }
   if(!drawnSight.length&&!drewBase)base();
-  $('replica-sight-status').textContent='Linha de visão no terreno observado · raio '+sightRadius+(drawnSight.length?' · '+drawnSight.length+' casas':' · sem casas observadas aqui');
+  const visibleContact=state.actors.some(a=>a.owner===0&&a.team===1);
+  $('replica-sight-status').textContent=(isCover?'Cobertura estimada (contactos visíveis)':'Linha de visão no terreno observado')+' · raio '+sightRadius+(drawnSight.length?' · '+drawnSight.length+' casas':isCover&&!visibleContact?' · sem contactos conhecidos':' · sem casas observadas aqui');
  }
  const lines=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n'),m=lines.shift().split(' ').map(Number);
  const colourRows=lines.filter(x=>x.startsWith('C ')).map(x=>x.split(' ').slice(1).map(Number));
- if(colourRows.length!==drawnSight.length||drawnSight.some(c=>!colourRows.some(r=>r[0]===c.grid&&r[1]===c.colour)))throw Error('Apresentação da linha de visão divergente.');
+ if(colourRows.length!==drawnSight.length||drawnSight.some(c=>!colourRows.some(r=>r[0]===c.grid&&r[1]===c.colour)))throw Error('Apresentação do indicador tático divergente.');
  if(m[0]!==seq||m[3]!==engineReady[2]||m[4]!==engineReady[3]||m[5]!==frame.actors.length||m[6]!==(frame.ground??[]).length)throw Error('Projeção/relógio local divergentes.');
  const actors=lines.filter(x=>x.startsWith('A ')).map(x=>x.split(' ').slice(1).map(Number));
  for(const a of frame.actors){
@@ -343,7 +346,7 @@ function draw(){
  const expectedRooms=knownRooms??[];
  if((knownRooms!==null||observeRooms)&&(roomRows.length!==expectedRooms.length+1||roomRows[0]?.length!==1||roomRows[0][0]!==0||expectedRooms.some(r=>!roomRows.some(x=>x.length===2&&x[0]===r&&x[1]===1)))||
     knownRooms===null&&!observeRooms&&roomRows.length!==0)throw Error('Apresentação das salas divergente.');
- frames++;lastDraw={seq,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');
+ frames++;lastDraw={seq,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,overlayMode:sightActive?sightMode:null};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');
 }
 let pendingDraw=false,renderMismatch=null;
 function render(){if(!shownFrame()||pendingDraw)return;pendingDraw=true;requestAnimationFrame(()=>{try{draw();}catch(e){fail(e);}finally{pendingDraw=false;}});}
@@ -436,7 +439,7 @@ function connect(){
      const d=JSON.parse(e.data);
      if(d.modeSwitch==='normal'&&d.campaign===campaign){location.assign('/coop?resume='+encodeURIComponent(campaign));return;}
      if(dropReply&&d.command?.result==='applied'){dropReply=false;retry=false;ws.close();return;}
-     generation=d.generation;sightViewEnabled=d.sightViewEnabled===true;commandEnabled=d.commandEnabled===true;motionEnabled=d.motionEnabled===true;lootEnabled=d.lootEnabled===true;moneyEnabled=d.moneyEnabled===true;allPresent=d.online===d.required;
+     generation=d.generation;sightViewEnabled=d.sightViewEnabled===true;coverViewEnabled=d.coverViewEnabled===true;commandEnabled=d.commandEnabled===true;motionEnabled=d.motionEnabled===true;lootEnabled=d.lootEnabled===true;moneyEnabled=d.moneyEnabled===true;allPresent=d.online===d.required;
      $('replica-comms').hidden=!d.communicationsEnabled;
      commandReady=d.phase==='paused'&&d.paused;combatActionsEnabled=d.combatActionsEnabled===true;realtimeWaitEnabled=d.realtimeWaitEnabled===true;doorActionEnabled=d.doorActionEnabled===true;roomViewEnabled=d.roomViewEnabled===true;gameAimEnabled=d.gameAimEnabled===true;pathStopEnabled=d.pathStopEnabled===true;stealthEnabled=d.stealthEnabled===true;aidEnabled=d.aidEnabled===true;realtimeAidEnabled=d.realtimeAidEnabled===true;withdrawalEnabled=d.withdrawalEnabled===true;undergroundEnabled=d.undergroundEnabled===true;exitOffers=Array.isArray(d.exitOffers)?d.exitOffers.filter(x=>Number.isInteger(x.actor)&&Number.isInteger(x.grid)&&x.grid>=0&&x.grid<=25599):[];npcEnabled=d.npcEnabled===true;realtimeNpcEnabled=d.realtimeNpcEnabled===true;npcStoryEnabled=d.npcStoryEnabled===true;rpcEnabled=d.rpcEnabled===true;rpcSalaryEnabled=d.rpcSalaryEnabled===true;npcBusy=d.npcBusy===true;commandBusy=d.commandBusy===true;npcView=d.npc??null;surrenderView=d.surrender??null;if(npcChoiceRequest&&d.npcChoice?.requestId===npcChoiceRequest.requestId&&d.npcChoice.result!=='pending')npcChoiceRequest=null;hostile=d.encounter?.stage==='tactical';round=d.round??null;world=d.world;
      if(request&&d.command?.requestId===request.requestId&&d.command.result!=='pending'){
@@ -541,32 +544,35 @@ $('replica-team-walk').addEventListener('click',selectTeamAll);
 // implemented in this replica: equals must never select the team in that mode.
 const overlayKeys=new Set();
 const shortcutEditing=e=>!!e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),#replica-shortcuts');
-$('replica-sight').addEventListener('click',()=>{if(sightActive)stopSight();else beginSight();});
+$('replica-sight').addEventListener('click',()=>{if(sightActive&&sightMode==='los')stopSight();else beginSight();});
+$('replica-cover').addEventListener('click',()=>{if(sightActive&&sightMode==='cover')stopSight();else beginSight(null,'cover');});
 $('canvas').addEventListener('pointermove',e=>{sightPointer={x:e.clientX,y:e.clientY};if(sightActive&&sightCentre()!==sightPaintedCentre)render();});
 $('canvas').addEventListener('pointerleave',()=>{sightPointer=null;if(sightActive)render();});
 window.addEventListener('keydown',e=>{
  const editing=shortcutEditing(e);
- if(!editing&&(e.key==='Delete'||e.key==='End'&&(!sightViewEnabled||shortcutBindings.sight==='end')))overlayKeys.add(e.key);
+ if(!editing&&(e.key==='Delete'&&(!coverViewEnabled||shortcutBindings.cover==='delete')||e.key==='End'&&(!sightViewEnabled||shortcutBindings.sight==='end')))overlayKeys.add(e.key);
  if(sightKey&&(e.code||e.key)===sightKey&&e.repeat){e.preventDefault();e.stopPropagation();return;}
  if(!editing&&sightActive&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(['=','+','-'].includes(e.key)||!e.shiftKey&&e.code==='Equal')){
   e.preventDefault();e.stopPropagation();
   sightRadius=Math.max(4,Math.min(11,sightRadius+(e.key==='-'?-1:1)));render();return;
  }
- if(!editing&&!e.repeat&&bindingForEvent(e)===shortcutBindings.sight&&sightAvailable()){
-  e.preventDefault();e.stopPropagation();beginSight(e.code||e.key);return;
+ if(!editing&&!e.repeat){
+  const key=bindingForEvent(e),mode=key===shortcutBindings.sight?'los':key===shortcutBindings.cover?'cover':null;
+  if(mode&&sightAvailable(mode)){e.preventDefault();e.stopPropagation();beginSight(e.code||e.key,mode);return;}
  }
- if(sightKey&&(editing||e.ctrlKey||e.altKey||e.metaKey||e.key==='Shift'&&!shortcutBindings.sight.startsWith('shift+')))stopSight();
+ if(sightKey&&(editing||e.ctrlKey||e.altKey||e.metaKey||e.key==='Shift'&&!shortcutBindings[sightMode==='cover'?'cover':'sight'].startsWith('shift+')))stopSight();
  const overlayHeld=sightActive||overlayKeys.has('Delete')||overlayKeys.has('End')&&!e.shiftKey;
  const id=actionForEvent(shortcutBindings,e,{overlayHeld,editing});
- if(!id||id==='sight'||!canAct()||teamWalk||npcView?.active||surrenderView)return;
+ if(!id||id==='sight'||id==='cover'||!canAct()||teamWalk||npcView?.active||surrenderView)return;
  const button=$(shortcutActions[id].button);
  if(button.disabled||button.hidden||button.closest('[hidden]')||id==='team'&&!teamAvailable())return;
  e.preventDefault();e.stopPropagation();button.click();
 },true);
 window.addEventListener('keyup',e=>{
  overlayKeys.delete(e.key);
- if(sightKey&&((e.code||e.key)===sightKey||e.key==='Shift'&&shortcutBindings.sight.startsWith('shift+')))stopSight();
+ if(sightKey&&((e.code||e.key)===sightKey||e.key==='Shift'&&shortcutBindings[sightMode==='cover'?'cover':'sight'].startsWith('shift+')))stopSight();
  if(e.key==='Shift'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!shortcutEditing(e)&&overlayKeys.has('End')&&shortcutBindings.sight==='end'&&sightAvailable())beginSight('End');
+ if(e.key==='Shift'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!shortcutEditing(e)&&overlayKeys.has('Delete')&&shortcutBindings.cover==='delete'&&sightAvailable('cover'))beginSight('Delete','cover');
 },true);
 window.addEventListener('blur',()=>{overlayKeys.clear();stopSight();});
 document.addEventListener('focusin',e=>{if(sightActive&&shortcutEditing(e))stopSight();});

@@ -4,7 +4,7 @@ using System.Globalization;
 // opponent projection. The authenticated client calculates on known geometry.
 sealed partial class CoopLobby
 {
-    bool sightViewEnabled;
+    bool sightViewEnabled,coverViewEnabled;
     sealed record SightCell(int Grid,int Range);
     sealed record SightEnvelope(int View,int Profile,long Epoch,long Generation,long Rev,int[] Sector,int Center,SightCell[] Cells);
     IResult SightRead(HttpContext http,string id,int actor,long epoch,long generation,long revision)

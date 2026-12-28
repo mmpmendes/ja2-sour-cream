@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {defaults,normalizeBindings,loadBindings,saveBindings,bindingConflict,actionForEvent,availableKeys} from './coop-shortcuts.mjs';
 const store=new Map(),storage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)};
 const original=defaults();
-assert.deepEqual(original,{team:'=',crouch:'c',stand:'s',stealth:'z',endTurn:'d',sight:'end'});
+assert.deepEqual(original,{team:'=',crouch:'c',stand:'s',stealth:'z',endTurn:'d',sight:'end',cover:'delete'});
 for(const [action,key] of Object.entries(original))assert.equal(actionForEvent(original,{key}),action);
 assert.equal(actionForEvent(original,{key:'C',shiftKey:true}),null);
 assert.equal(actionForEvent(original,{key:'+',code:'Equal'}),'team');
@@ -12,13 +12,15 @@ for(const field of ['repeat','ctrlKey','altKey','metaKey','isComposing'])assert.
 for(const context of ['editing','overlayHeld'])assert.equal(actionForEvent(original,{key:'='},{[context]:true}),null);
 assert.equal(bindingConflict(original,'team','c'),'crouch');
 assert.equal(bindingConflict(original,'team','end'),'sight');
+assert.equal(bindingConflict(original,'team','delete'),'cover');
 assert.equal(actionForEvent(original,{key:'End'}),'sight');
 assert.equal(actionForEvent(original,{key:'End',shiftKey:true}),null);
-const {sight,...oldBindings}=original;
+const {cover,sight,...oldBindings}=original;
+assert.deepEqual(normalizeBindings({...oldBindings,sight:'shift+q'}),{...original,sight:'shift+q'});
 assert.deepEqual(normalizeBindings({...oldBindings,team:'shift+q'}),{...original,team:'shift+q'});
 
 assert.equal(bindingConflict(original,'team','shift+q'),null);
-for(const key of ['delete','-','shift+j','enter','f1','r'])assert(!availableKeys().includes(key));
+for(const key of ['-','shift+j','enter','f1','r'])assert(!availableKeys().includes(key));
 const changed={...original,team:'shift+q'};
 assert(saveBindings(storage,'a',changed));
 assert.deepEqual(loadBindings(storage,'a'),changed);
