@@ -1590,6 +1590,15 @@ static void BtnDoorMenuCallback(GUI_BUTTON* btn, UINT32 reason)
 }
 
 
+// The co-op command represents the ordinary Open button only. Reuse
+// the real menu callback, including original AP and all door mechanics.
+bool CoopChooseNormalDoorOpen(SOLDIERTYPE& actor)
+{
+    if (!gfInOpenDoorMenu || gOpenDoorMenu.fMenuHandled || gOpenDoorMenu.pSoldier != &actor) return false;
+    BtnDoorMenuCallback(iActionIcons[OPEN_DOOR_ICON], MSYS_CALLBACK_REASON_POINTER_UP);
+    return !gfInOpenDoorMenu;
+}
+
 BOOLEAN HandleOpenDoorMenu( )
 {
 	if ( gOpenDoorMenu.fMenuHandled )

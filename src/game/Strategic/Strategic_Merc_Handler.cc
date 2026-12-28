@@ -35,6 +35,7 @@
 #include "JAScreens.h"
 #include "Soldier_Macros.h"
 #include "Finances.h"
+#include "CoopRpcBudget.h"
 #include "Quests.h"
 
 #include "ContentManager.h"
@@ -222,8 +223,17 @@ void MercDailyUpdate()
 				//if the player owes money
 				if (iMoneyOwedToMerc != 0)
 				{
+					// The cooperative native worker may pay only from the actual
+                    // employer's personal wallet, including preceding original
+                    // finance rows. Keep original salary arrears/quit rules.
+                    bool canAfford=LaptopSaveInfo.iCurrentBalance>=iMoneyOwedToMerc;
+                    if(CoopRpcBudget::session.enabled){
+                        const auto decision=CoopRpcBudget::session.decide(s->ubProfile,iMoneyOwedToMerc,LaptopSaveInfo.iCurrentBalance);
+                        if(decision==CoopRpcBudget::Decision::Invalid)continue;
+                        canAfford=decision==CoopRpcBudget::Decision::Allowed;
+                    }
 					//if the player can afford to pay them
-					if (LaptopSaveInfo.iCurrentBalance >= iMoneyOwedToMerc)
+					if (canAfford)
 					{
 						//add the transaction to the player
 						AddTransactionToPlayersBook(PAYMENT_TO_NPC, s->ubProfile, GetWorldTotalMin(), -iMoneyOwedToMerc);

@@ -46,6 +46,7 @@ enum
 };
 
 void AddTransactionToPlayersBook(UINT8 ubCode, UINT8 ubSecondCode, UINT32 uiDate, INT32 iAmount);
+void DepositMercMoney(UINT8 profile, UINT32 amount);
 INT32 GetProjectedTotalDailyIncome( void );
 
 ST::string SPrintMoney(INT32 amount);

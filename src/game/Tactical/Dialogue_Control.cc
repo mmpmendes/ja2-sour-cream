@@ -28,6 +28,7 @@
 #include "Map_Screen_Interface.h"
 #include "MapScreen.h"
 #include "Meanwhile.h"
+#include "CoopNarrativeJournal.h"
 #include "MercProfile.h"
 #include "Mercs.h"
 #include "MercTextBox.h"
@@ -814,6 +815,7 @@ BOOLEAN ExecuteCharacterDialogue(UINT8 const ubCharacterNum, UINT16 const usQuot
 		return( FALSE );
 	}
 
+	if(gfInMeanwhile&&CoopNarrativeJournal::active)CoopNarrativeJournal::record(GetProfile(ubCharacterNum).zNickname,gzQuoteStr);
 	SetFaceTalking(*face, zSoundString, gzQuoteStr);
 	CreateTalkingUI(bUIHandlerID, *face, ubCharacterNum, gzQuoteStr);
 

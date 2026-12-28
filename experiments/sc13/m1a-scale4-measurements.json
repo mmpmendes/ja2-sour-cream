@@ -1,0 +1,2136 @@
+{
+  "initial": {
+    "revision": 0,
+    "selected": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "globalSelection": 156,
+    "units": [
+      {
+        "profile": 51,
+        "present": 1,
+        "grid": 15281,
+        "final": 15281,
+        "animation": 1,
+        "height": 6,
+        "ap": 15,
+        "life": 55
+      },
+      {
+        "profile": 52,
+        "present": 1,
+        "grid": 15121,
+        "final": 15121,
+        "animation": 1,
+        "height": 6,
+        "ap": 17,
+        "life": 55
+      },
+      {
+        "profile": 53,
+        "present": 1,
+        "grid": 15280,
+        "final": 15280,
+        "animation": 1,
+        "height": 6,
+        "ap": 16,
+        "life": 55
+      },
+      {
+        "profile": 54,
+        "present": 1,
+        "grid": 15282,
+        "final": 15282,
+        "animation": 1,
+        "height": 6,
+        "ap": 16,
+        "life": 55
+      }
+    ]
+  },
+  "finalState": {
+    "revision": 8,
+    "selected": [
+      51,
+      52,
+      53,
+      54
+    ],
+    "globalSelection": 156,
+    "units": [
+      {
+        "profile": 51,
+        "present": 1,
+        "grid": 15441,
+        "final": 15441,
+        "animation": 2,
+        "height": 3,
+        "ap": 15,
+        "life": 55
+      },
+      {
+        "profile": 52,
+        "present": 1,
+        "grid": 15122,
+        "final": 15122,
+        "animation": 2,
+        "height": 3,
+        "ap": 17,
+        "life": 55
+      },
+      {
+        "profile": 53,
+        "present": 1,
+        "grid": 15281,
+        "final": 15281,
+        "animation": 2,
+        "height": 3,
+        "ap": 16,
+        "life": 55
+      },
+      {
+        "profile": 54,
+        "present": 1,
+        "grid": 15283,
+        "final": 15283,
+        "animation": 15,
+        "height": 3,
+        "ap": 16,
+        "life": 55
+      }
+    ]
+  },
+  "actions": [
+    {
+      "client": 1,
+      "target": 51,
+      "action": "select",
+      "grid": 0,
+      "status": "selected",
+      "id": 1,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          200,
+          200,
+          200
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 11.210256999999956
+    },
+    {
+      "client": 2,
+      "target": 52,
+      "action": "select",
+      "grid": 0,
+      "status": "selected",
+      "id": 2,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          200,
+          200
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 5.925163999999995
+    },
+    {
+      "client": 3,
+      "target": 53,
+      "action": "select",
+      "grid": 0,
+      "status": "selected",
+      "id": 3,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          200
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.1495780000000195
+    },
+    {
+      "client": 4,
+      "target": 54,
+      "action": "select",
+      "grid": 0,
+      "status": "selected",
+      "id": 4,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 7.033300000000054
+    },
+    {
+      "client": 1,
+      "target": 52,
+      "action": "select",
+      "grid": 15121,
+      "status": "forbidden",
+      "id": 5,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.01964299999986
+    },
+    {
+      "client": 1,
+      "target": 52,
+      "action": "walk",
+      "grid": 15121,
+      "status": "forbidden",
+      "id": 6,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 5.88163099999997
+    },
+    {
+      "client": 1,
+      "target": 52,
+      "action": "crouch",
+      "grid": 15121,
+      "status": "forbidden",
+      "id": 7,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.6177940000000035
+    },
+    {
+      "client": 2,
+      "target": 53,
+      "action": "select",
+      "grid": 15280,
+      "status": "forbidden",
+      "id": 8,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.592225999999982
+    },
+    {
+      "client": 2,
+      "target": 53,
+      "action": "walk",
+      "grid": 15280,
+      "status": "forbidden",
+      "id": 9,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.651998000000049
+    },
+    {
+      "client": 2,
+      "target": 53,
+      "action": "crouch",
+      "grid": 15280,
+      "status": "forbidden",
+      "id": 10,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 5.565763999999945
+    },
+    {
+      "client": 3,
+      "target": 54,
+      "action": "select",
+      "grid": 15282,
+      "status": "forbidden",
+      "id": 11,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.7265789999999015
+    },
+    {
+      "client": 3,
+      "target": 54,
+      "action": "walk",
+      "grid": 15282,
+      "status": "forbidden",
+      "id": 12,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.368712999999843
+    },
+    {
+      "client": 3,
+      "target": 54,
+      "action": "crouch",
+      "grid": 15282,
+      "status": "forbidden",
+      "id": 13,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 5.524175999999898
+    },
+    {
+      "client": 4,
+      "target": 51,
+      "action": "select",
+      "grid": 15281,
+      "status": "forbidden",
+      "id": 14,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 7.20815999999968
+    },
+    {
+      "client": 4,
+      "target": 51,
+      "action": "walk",
+      "grid": 15281,
+      "status": "forbidden",
+      "id": 15,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 10.829095999999936
+    },
+    {
+      "client": 4,
+      "target": 51,
+      "action": "crouch",
+      "grid": 15281,
+      "status": "forbidden",
+      "id": 16,
+      "state": {
+        "revision": 0,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.289201999999932
+    },
+    {
+      "client": 1,
+      "target": 51,
+      "action": "walk",
+      "grid": 15441,
+      "status": "moved",
+      "id": 17,
+      "state": {
+        "revision": 1,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 0,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15121,
+            "final": 15121,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 269.1775459999999
+    },
+    {
+      "client": 2,
+      "target": 52,
+      "action": "walk",
+      "grid": 15122,
+      "status": "moved",
+      "id": 18,
+      "state": {
+        "revision": 2,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 0,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15280,
+            "final": 15280,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 264.19053600000007
+    },
+    {
+      "client": 3,
+      "target": 53,
+      "action": "walk",
+      "grid": 15281,
+      "status": "moved",
+      "id": 19,
+      "state": {
+        "revision": 3,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 0,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15282,
+            "final": 15282,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 266.19871299999977
+    },
+    {
+      "client": 4,
+      "target": 54,
+      "action": "walk",
+      "grid": 15283,
+      "status": "moved",
+      "id": 20,
+      "state": {
+        "revision": 4,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 1,
+            "height": 6,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15283,
+            "final": 15283,
+            "animation": 0,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 268.90738599999986
+    },
+    {
+      "client": 1,
+      "target": 51,
+      "action": "crouch",
+      "grid": 0,
+      "status": "applied",
+      "id": 21,
+      "state": {
+        "revision": 5,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 2,
+            "height": 3,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 1,
+            "height": 6,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15283,
+            "final": 15283,
+            "animation": 0,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.365316000000348
+    },
+    {
+      "client": 2,
+      "target": 52,
+      "action": "crouch",
+      "grid": 0,
+      "status": "applied",
+      "id": 22,
+      "state": {
+        "revision": 6,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 2,
+            "height": 3,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 2,
+            "height": 3,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 1,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15283,
+            "final": 15283,
+            "animation": 0,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.486385000000155
+    },
+    {
+      "client": 3,
+      "target": 53,
+      "action": "crouch",
+      "grid": 0,
+      "status": "applied",
+      "id": 23,
+      "state": {
+        "revision": 7,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 2,
+            "height": 3,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 2,
+            "height": 3,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 2,
+            "height": 3,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15283,
+            "final": 15283,
+            "animation": 0,
+            "height": 6,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 6.6073340000002645
+    },
+    {
+      "client": 4,
+      "target": 54,
+      "action": "crouch",
+      "grid": 0,
+      "status": "applied",
+      "id": 24,
+      "state": {
+        "revision": 8,
+        "selected": [
+          51,
+          52,
+          53,
+          54
+        ],
+        "globalSelection": 156,
+        "units": [
+          {
+            "profile": 51,
+            "present": 1,
+            "grid": 15441,
+            "final": 15441,
+            "animation": 2,
+            "height": 3,
+            "ap": 15,
+            "life": 55
+          },
+          {
+            "profile": 52,
+            "present": 1,
+            "grid": 15122,
+            "final": 15122,
+            "animation": 2,
+            "height": 3,
+            "ap": 17,
+            "life": 55
+          },
+          {
+            "profile": 53,
+            "present": 1,
+            "grid": 15281,
+            "final": 15281,
+            "animation": 2,
+            "height": 3,
+            "ap": 16,
+            "life": 55
+          },
+          {
+            "profile": 54,
+            "present": 1,
+            "grid": 15283,
+            "final": 15283,
+            "animation": 15,
+            "height": 3,
+            "ap": 16,
+            "life": 55
+          }
+        ]
+      },
+      "engineCommandMs": 5.512764000000061
+    }
+  ],
+  "paintSamples": [
+    {
+      "action": "select",
+      "client": 1,
+      "paintMs": 61.399999998509884
+    },
+    {
+      "action": "select",
+      "client": 2,
+      "paintMs": 63.899999998509884
+    },
+    {
+      "action": "select",
+      "client": 3,
+      "paintMs": 63.599999994039536
+    },
+    {
+      "action": "select",
+      "client": 4,
+      "paintMs": 63.5
+    },
+    {
+      "action": "select",
+      "client": 1,
+      "paintMs": 64.59999999403954
+    },
+    {
+      "action": "walk",
+      "client": 1,
+      "paintMs": 64.39999999850988
+    },
+    {
+      "action": "crouch",
+      "client": 1,
+      "paintMs": 64.80000000447035
+    },
+    {
+      "action": "select",
+      "client": 2,
+      "paintMs": 64.70000000298023
+    },
+    {
+      "action": "walk",
+      "client": 2,
+      "paintMs": 64.39999999850988
+    },
+    {
+      "action": "crouch",
+      "client": 2,
+      "paintMs": 64.39999999850988
+    },
+    {
+      "action": "select",
+      "client": 3,
+      "paintMs": 64.59999999403954
+    },
+    {
+      "action": "walk",
+      "client": 3,
+      "paintMs": 64.89999999850988
+    },
+    {
+      "action": "crouch",
+      "client": 3,
+      "paintMs": 64.5
+    },
+    {
+      "action": "select",
+      "client": 4,
+      "paintMs": 64.19999999552965
+    },
+    {
+      "action": "walk",
+      "client": 4,
+      "paintMs": 64.29999999701977
+    },
+    {
+      "action": "crouch",
+      "client": 4,
+      "paintMs": 64.89999999850988
+    },
+    {
+      "action": "pan",
+      "client": 1,
+      "paintMs": 48.20000000298023
+    },
+    {
+      "action": "walk",
+      "client": 1,
+      "paintMs": 314.6000000014901
+    },
+    {
+      "action": "walk",
+      "client": 2,
+      "paintMs": 314.59999999403954
+    },
+    {
+      "action": "walk",
+      "client": 3,
+      "paintMs": 314.3999999985099
+    },
+    {
+      "action": "walk",
+      "client": 4,
+      "paintMs": 314.3999999985099
+    },
+    {
+      "action": "crouch",
+      "client": 1,
+      "paintMs": 65
+    },
+    {
+      "action": "crouch",
+      "client": 2,
+      "paintMs": 64.60000000149012
+    },
+    {
+      "action": "crouch",
+      "client": 3,
+      "paintMs": 64.60000000149012
+    },
+    {
+      "action": "crouch",
+      "client": 4,
+      "paintMs": 48
+    }
+  ],
+  "phases": [
+    {
+      "name": "two-baseline",
+      "clients": 2,
+      "targetFpsPerClient": 15,
+      "elapsedMs": 12084.223879,
+      "frameCount": 362,
+      "aggregateFps": 29.95641289210842,
+      "aggregateMbps": 16.63006793090216,
+      "perClient": [
+        {
+          "client": 1,
+          "frames": 181,
+          "fps": 15.000828775070445,
+          "bytes": 12422539,
+          "mbps": 8.236392507873363,
+          "paintMs": {
+            "count": 181,
+            "p50": 46.600000001490116,
+            "p95": 63.19999999552965,
+            "min": 46.19999999552965,
+            "max": 63.400000005960464,
+            "mean": 47.69337016599284
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 2,
+          "frames": 181,
+          "fps": 15.000331499031242,
+          "bytes": 12697644,
+          "mbps": 8.418513558306522,
+          "paintMs": {
+            "count": 181,
+            "p50": 62.600000001490116,
+            "p95": 63.19999999552965,
+            "min": 45.899999998509884,
+            "max": 63.29999999701977,
+            "mean": 61.30441988930518
+          },
+          "uniqueHashes": 5
+        }
+      ],
+      "engineMs": {
+        "count": 362,
+        "p50": 8.115,
+        "p95": 8.491,
+        "min": 7.571,
+        "max": 10.05,
+        "mean": 8.117707182320444
+      },
+      "bridgeMs": {
+        "count": 362,
+        "p50": 17.468090000000302,
+        "p95": 18.04777699999977,
+        "min": 11.003216000000975,
+        "max": 22.353548000000046,
+        "mean": 15.884800022099432
+      },
+      "encodeMs": {
+        "count": 362,
+        "p50": 1.526878000000579,
+        "p95": 1.6532659999993484,
+        "min": 1.385599999999613,
+        "max": 2.0449869999993098,
+        "mean": 1.5367917513812828
+      },
+      "bytes": {
+        "count": 362,
+        "p50": 69613,
+        "p95": 71135,
+        "min": 67241,
+        "max": 71135,
+        "mean": 69392.77071823204
+      },
+      "resources": {
+        "engine": {
+          "cpuPctOneCore": 24.74300401861994,
+          "rssBeforeKiB": 75588,
+          "rssAfterKiB": 75588
+        },
+        "encoder": {
+          "cpuPctOneCore": 4.220378611871628,
+          "rssBeforeKiB": 22772,
+          "rssAfterKiB": 22800
+        },
+        "bridge": {
+          "cpuPctOneCore": 8.026994614736234,
+          "rssBeforeKiB": 129460,
+          "rssAfterKiB": 131788
+        }
+      }
+    },
+    {
+      "name": "four-unshaped",
+      "clients": 4,
+      "targetFpsPerClient": 15,
+      "elapsedMs": 12075.107979,
+      "frameCount": 721,
+      "aggregateFps": 59.70961098268453,
+      "aggregateMbps": 32.57709270046437,
+      "perClient": [
+        {
+          "client": 1,
+          "frames": 181,
+          "fps": 15.000082873384189,
+          "bytes": 12423589,
+          "mbps": 8.236679097673555,
+          "paintMs": {
+            "count": 181,
+            "p50": 42.600000001490116,
+            "p95": 59.29999999701977,
+            "min": 41.80000000447035,
+            "max": 59.69999999552965,
+            "mean": 45.153038674173104
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 2,
+          "frames": 180,
+          "fps": 14.989008060759167,
+          "bytes": 12628152,
+          "mbps": 8.412598760910754,
+          "paintMs": {
+            "count": 180,
+            "p50": 50.5,
+            "p95": 66.30000000447035,
+            "min": 42.79999999701977,
+            "max": 76,
+            "mean": 51.65277777798474
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 3,
+          "frames": 180,
+          "fps": 14.968690489058528,
+          "bytes": 11523564,
+          "mbps": 7.666340570971433,
+          "paintMs": {
+            "count": 180,
+            "p50": 49.600000001490116,
+            "p95": 66.30000000447035,
+            "min": 49.399999998509884,
+            "max": 82.89999999850988,
+            "mean": 52.47333333326711
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 4,
+          "frames": 180,
+          "fps": 14.949545284664259,
+          "bytes": 12596184,
+          "mbps": 8.369209916531705,
+          "paintMs": {
+            "count": 180,
+            "p50": 50.5,
+            "p95": 67.09999999403954,
+            "min": 49.399999998509884,
+            "max": 91.5,
+            "mean": 53.259444444461
+          },
+          "uniqueHashes": 5
+        }
+      ],
+      "engineMs": {
+        "count": 721,
+        "p50": 8.477,
+        "p95": 8.926,
+        "min": 7.638,
+        "max": 11.261,
+        "mean": 8.45528571428572
+      },
+      "bridgeMs": {
+        "count": 721,
+        "p50": 17.163273999998637,
+        "p95": 18.41487000000052,
+        "min": 11.329321999997774,
+        "max": 24.83379799999966,
+        "mean": 15.846816947295443
+      },
+      "encodeMs": {
+        "count": 721,
+        "p50": 1.5415549999997893,
+        "p95": 1.6653489999989688,
+        "min": 1.2715839999982563,
+        "max": 2.1676489999990736,
+        "mean": 1.5541704757281256
+      },
+      "bytes": {
+        "count": 721,
+        "p50": 69492,
+        "p95": 71135,
+        "min": 61449,
+        "max": 71756,
+        "mean": 68199.01386962552
+      },
+      "resources": {
+        "engine": {
+          "cpuPctOneCore": 51.01403656773047,
+          "rssBeforeKiB": 75588,
+          "rssAfterKiB": 75588
+        },
+        "encoder": {
+          "cpuPctOneCore": 8.778389409382191,
+          "rssBeforeKiB": 22800,
+          "rssAfterKiB": 22864
+        },
+        "bridge": {
+          "cpuPctOneCore": 16.977073857767444,
+          "rssBeforeKiB": 131808,
+          "rssAfterKiB": 155140
+        }
+      }
+    },
+    {
+      "name": "four-last-shaped",
+      "clients": 4,
+      "targetFpsPerClient": 15,
+      "elapsedMs": 12097.502104000003,
+      "frameCount": 596,
+      "aggregateFps": 49.26636878227402,
+      "aggregateMbps": 26.73272459221718,
+      "perClient": [
+        {
+          "client": 1,
+          "frames": 181,
+          "fps": 15.00008287339345,
+          "bytes": 12424349,
+          "mbps": 8.23718296786577,
+          "paintMs": {
+            "count": 181,
+            "p50": 45.5,
+            "p95": 62.19999999552965,
+            "min": 44,
+            "max": 62.29999999701977,
+            "mean": 47.38176795564468
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 2,
+          "frames": 180,
+          "fps": 14.965081476554706,
+          "bytes": 12628152,
+          "mbps": 8.3991699368141,
+          "paintMs": {
+            "count": 180,
+            "p50": 50.5,
+            "p95": 61.5,
+            "min": 32.899999998509884,
+            "max": 83.89999999850988,
+            "mean": 47.89777777762049
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 3,
+          "frames": 180,
+          "fps": 14.945697299818084,
+          "bytes": 11523564,
+          "mbps": 7.65456441595915,
+          "paintMs": {
+            "count": 180,
+            "p50": 50.5,
+            "p95": 66.89999999850988,
+            "min": 32.80000000447035,
+            "max": 83,
+            "mean": 50.59555555586186
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 4,
+          "frames": 55,
+          "fps": 4.547747211404657,
+          "bytes": 3848834,
+          "mbps": 2.5459671404595534,
+          "paintMs": {
+            "count": 55,
+            "p50": 216.69999999552965,
+            "p95": 233.39999999850988,
+            "min": 216.20000000298023,
+            "max": 233.60000000149012,
+            "mean": 219.88727272721854
+          },
+          "uniqueHashes": 5
+        }
+      ],
+      "engineMs": {
+        "count": 596,
+        "p50": 8.342,
+        "p95": 8.89,
+        "min": 7.646,
+        "max": 12.362,
+        "mean": 8.356360738255033
+      },
+      "bridgeMs": {
+        "count": 596,
+        "p50": 17.235930999999255,
+        "p95": 18.26546700000472,
+        "min": 11.203573999999207,
+        "max": 22.915100000005623,
+        "mean": 15.711437917785252
+      },
+      "encodeMs": {
+        "count": 596,
+        "p50": 1.540022000001045,
+        "p95": 1.7742550000002666,
+        "min": 1.3416570000044885,
+        "max": 2.4174609999972745,
+        "mean": 1.5685541409395851
+      },
+      "bytes": {
+        "count": 596,
+        "p50": 68580,
+        "p95": 71135,
+        "min": 61449,
+        "max": 71756,
+        "mean": 67827.01174496644
+      },
+      "resources": {
+        "engine": {
+          "cpuPctOneCore": 41.661493064204876,
+          "rssBeforeKiB": 75588,
+          "rssAfterKiB": 75588
+        },
+        "encoder": {
+          "cpuPctOneCore": 7.274228947718312,
+          "rssBeforeKiB": 22864,
+          "rssAfterKiB": 22868
+        },
+        "bridge": {
+          "cpuPctOneCore": 14.052487739910374,
+          "rssBeforeKiB": 153700,
+          "rssAfterKiB": 156524
+        }
+      }
+    },
+    {
+      "name": "two-repeat",
+      "clients": 2,
+      "targetFpsPerClient": 15,
+      "elapsedMs": 12077.223872000002,
+      "frameCount": 362,
+      "aggregateFps": 29.973775748188757,
+      "aggregateMbps": 16.63915102757151,
+      "perClient": [
+        {
+          "client": 1,
+          "frames": 181,
+          "fps": 15.000828775070445,
+          "bytes": 12421352,
+          "mbps": 8.235605503066468,
+          "paintMs": {
+            "count": 181,
+            "p50": 44.600000001490116,
+            "p95": 60.29999999701977,
+            "min": 43.79999999701977,
+            "max": 60.30000000447035,
+            "mean": 50.127624309400495
+          },
+          "uniqueHashes": 5
+        },
+        {
+          "client": 2,
+          "frames": 181,
+          "fps": 15.000580132929613,
+          "bytes": 12697992,
+          "mbps": 8.418883824234218,
+          "paintMs": {
+            "count": 181,
+            "p50": 60.20000000298023,
+            "p95": 60.600000001490116,
+            "min": 43.79999999701977,
+            "max": 60.70000000298023,
+            "mean": 54.29337016575409
+          },
+          "uniqueHashes": 5
+        }
+      ],
+      "engineMs": {
+        "count": 362,
+        "p50": 8.121,
+        "p95": 8.509,
+        "min": 7.538,
+        "max": 11.245,
+        "mean": 8.175870165745856
+      },
+      "bridgeMs": {
+        "count": 362,
+        "p50": 17.3840909999999,
+        "p95": 17.908793000002333,
+        "min": 11.34716599999956,
+        "max": 22.077716000007058,
+        "mean": 15.895323505525095
+      },
+      "encodeMs": {
+        "count": 362,
+        "p50": 1.5302039999951376,
+        "p95": 1.620904999996128,
+        "min": 1.3769030000039493,
+        "max": 1.950769000002765,
+        "mean": 1.5386050856354538
+      },
+      "bytes": {
+        "count": 362,
+        "p50": 69699,
+        "p95": 71135,
+        "min": 67241,
+        "max": 71135,
+        "mean": 69390.45303867404
+      },
+      "resources": {
+        "engine": {
+          "cpuPctOneCore": 24.922946133162476,
+          "rssBeforeKiB": 75588,
+          "rssAfterKiB": 75588
+        },
+        "encoder": {
+          "cpuPctOneCore": 4.471226216580644,
+          "rssBeforeKiB": 22868,
+          "rssAfterKiB": 22868
+        },
+        "bridge": {
+          "cpuPctOneCore": 7.9488466072544774,
+          "rssBeforeKiB": 156528,
+          "rssAfterKiB": 158680
+        }
+      }
+    }
+  ],
+  "allFourOwnMoves": true,
+  "allCrossOwnershipRejected": true,
+  "independentCameras": true
+}

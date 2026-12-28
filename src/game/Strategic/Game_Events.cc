@@ -5,6 +5,10 @@
 #include "Game_Clock.h"
 #include "Text.h"
 #include "Logger.h"
+#include "CoopGroupOwner.h"
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
 
 STRATEGICEVENT									*gpEventList = NULL;
 
@@ -56,11 +60,42 @@ static void AdjustClockToEventStamp(STRATEGICEVENT* pEvent, UINT32* puiAdjustmen
 }
 
 
+// Preserve original timestamps and the slots of every non-arrival event.
+// Only reorder simultaneous live group arrivals by stable original group ID.
+// That prevents arrival processing order depending on which independent
+// player happened to post their route first. No additional event/time is
+// generated here; InterruptTime leaves the remaining due nodes in the
+// original serialized queue.
+static void OrderCoopGroupArrivals(STRATEGICEVENT*& head, UINT32 limit)
+{
+    STRATEGICEVENT** anchor=&head;
+    while(*anchor&&(*anchor)->uiTimeStamp<=limit){
+        auto* current=*anchor;
+        const auto timestamp=current->uiTimeStamp;
+        std::vector<STRATEGICEVENT*> bucket,arrivals;
+        for(;current&&current->uiTimeStamp==timestamp;current=current->next){
+            bucket.push_back(current);
+            if(current->ubCallbackID==EVENT_GROUP_ARRIVAL&&!(current->ubFlags&SEF_DELETION_PENDING))arrivals.push_back(current);
+        }
+        if(arrivals.size()>1){
+            std::stable_sort(arrivals.begin(),arrivals.end(),[](auto* a,auto* b){return a->uiParam<b->uiParam;});
+            auto next=arrivals.begin();
+            for(auto*& e:bucket)if(e->ubCallbackID==EVENT_GROUP_ARRIVAL&&!(e->ubFlags&SEF_DELETION_PENDING))e=*next++;
+            for(auto* e:bucket){*anchor=e;anchor=&e->next;}
+            *anchor=current;
+        }else anchor=&bucket.back()->next;
+    }
+}
+
 void ProcessPendingGameEvents(UINT32 uiAdjustment, const UINT8 ubWarpCode)
 {
 	STRATEGICEVENT *curr, *pEvent, *prev, *temp;
 	BOOLEAN fDeleteEvent = FALSE;
 
+    if(!gfProcessingGameEvents&&ubWarpCode==WARPTIME_PROCESS_EVENTS_NORMALLY&&
+       CoopGroupOwner::enabled&&std::getenv("SC13_SESSION_ENCOUNTER_QUEUE")){
+        OrderCoopGroupArrivals(gpEventList,guiGameClock+uiAdjustment);
+    }
 	gfTimeInterrupt = FALSE;
 	gfProcessingGameEvents = TRUE;
 
@@ -382,3 +417,24 @@ void LoadStrategicEventsFromSavedGame(HWFILE const f)
 		anchor  = &sev->next;
 	}
 }
+
+#ifdef WITH_UNITTESTS
+#include "gtest/gtest.h"
+TEST(CoopEncounterQueue,SameTimestampGroupOrderPreservesOtherEventsAndFuture)
+{
+    STRATEGICEVENT a{},b{},c{},d{},e{},f{};
+    a.uiTimeStamp=b.uiTimeStamp=c.uiTimeStamp=d.uiTimeStamp=100;
+    a.ubCallbackID=c.ubCallbackID=d.ubCallbackID=EVENT_GROUP_ARRIVAL;
+    b.ubCallbackID=EVENT_HOURLY_UPDATE;
+    a.uiParam=31;c.uiParam=30;d.uiParam=12;d.ubFlags=SEF_DELETION_PENDING;
+    e.uiTimeStamp=f.uiTimeStamp=101;e.ubCallbackID=f.ubCallbackID=EVENT_GROUP_ARRIVAL;e.uiParam=40;f.uiParam=11;
+    a.next=&b;b.next=&c;c.next=&d;d.next=&e;e.next=&f;
+    auto* head=&a;OrderCoopGroupArrivals(head,100);
+    ASSERT_EQ(head,&c);EXPECT_EQ(c.next,&b);EXPECT_EQ(b.next,&a);EXPECT_EQ(a.next,&d);EXPECT_EQ(d.next,&e);EXPECT_EQ(e.next,&f);
+    EXPECT_EQ(d.ubFlags,SEF_DELETION_PENDING);EXPECT_EQ(f.next,nullptr);
+    // When the next timestamp is actually due, sort it too. Existing
+    // serialized original arrival order is canonical, not wall-clock order.
+    OrderCoopGroupArrivals(head,101);EXPECT_EQ(d.next,&f);EXPECT_EQ(f.next,&e);EXPECT_EQ(e.next,nullptr);
+    OrderCoopGroupArrivals(head,101);EXPECT_EQ(head,&c);EXPECT_EQ(d.next,&f);
+}
+#endif

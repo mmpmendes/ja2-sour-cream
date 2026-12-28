@@ -1128,6 +1128,21 @@ void ActivatePreBattleAutoresolveAction()
 	}
 }
 
+bool CoopPreBattleReady()
+{
+	return CanAcceptPreBattleAction();
+}
+
+bool CoopPreBattleAutoResolveAvailable()
+{
+	return CanAcceptPreBattleAction() && iPBButton[0] && iPBButton[0]->Enabled();
+}
+
+bool CoopPreBattleEnterAvailable()
+{
+	return CanAcceptPreBattleAction() && iPBButton[1] && iPBButton[1]->Enabled();
+}
+
 void ActivatePreBattleEnterSectorAction()
 {
 	if (iPBButton[1]->Enabled())

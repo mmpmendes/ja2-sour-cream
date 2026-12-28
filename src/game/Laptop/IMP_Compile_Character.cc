@@ -688,4 +688,46 @@ TEST_F(IMPSlotTest, aCharacterMadeInAFreeSlotCarriesWhatItWasGiven)
 	}
 	LaptopSaveInfo.fIMPCompletedFlag = FALSE;
 }
+
+// M0 experimental test, not a multiplayer feature. Use the actual IMP compiler
+// and the existing per-campaign max_characters policy, with disposable profiles.
+TEST_F(IMPSlotTest, coopM0TwoIndependentIMPProfiles)
+{
+    auto* policy = const_cast<GamePolicy*>(GCM->getGamePolicy());
+    const auto oldMax = policy->imp_max_characters;
+    const auto oldCompleted = LaptopSaveInfo.fIMPCompletedFlag;
+    auto slotA = GetIMPSlotInProgress();
+    ASSERT_NE(slotA, NO_PROFILE);
+    MERCPROFILESTRUCT backupA = gMercProfiles[slotA];
+    policy->imp_max_characters = 2;
+    EXPECT_TRUE(CanCreateAnotherIMPCharacter());
+    fCharacterIsMale = TRUE;
+    LaptopSaveInfo.iVoiceId = 0;
+    pFullName = "M0 Alpha"; pNickName = "Alpha";
+    iHealth = iStrength = iDexterity = iWisdom = iLeadership = 55;
+    iAgility = 61;
+    iMarksmanship = iMedical = iMechanical = iExplosives = 55;
+    iSkillA = iSkillB = iPersonality = iAttitude = 0;
+    CreateACharacterFromPlayerEnteredStats(); MarkIMPCharacterCreated(slotA);
+    auto slotB = GetIMPSlotInProgress();
+    EXPECT_NE(slotA, slotB); EXPECT_NE(slotB, NO_PROFILE);
+    EXPECT_TRUE(CanCreateAnotherIMPCharacter());
+    if (slotB != NO_PROFILE && slotB != slotA) {
+        MERCPROFILESTRUCT backupB = gMercProfiles[slotB];
+        fCharacterIsMale = FALSE; LaptopSaveInfo.iVoiceId = 5;
+        pFullName = "M0 Bravo"; pNickName = "Bravo"; iAgility = 79;
+        CreateACharacterFromPlayerEnteredStats(); MarkIMPCharacterCreated(slotB);
+        EXPECT_EQ(GetNumberOfIMPCharactersCreated(), 2);
+        EXPECT_FALSE(CanCreateAnotherIMPCharacter());
+        EXPECT_EQ(gMercProfiles[slotA].zNickname, "Alpha");
+        EXPECT_EQ(gMercProfiles[slotB].zNickname, "Bravo");
+        EXPECT_EQ(gMercProfiles[slotA].bAgility, 61);
+        EXPECT_EQ(gMercProfiles[slotB].bAgility, 79);
+        EXPECT_TRUE(MercProfile(slotA).isIMPMerc()); EXPECT_TRUE(MercProfile(slotB).isIMPMerc());
+        gMercProfiles[slotB] = backupB;
+    }
+    gMercProfiles[slotA] = backupA;
+    policy->imp_max_characters = oldMax;
+    LaptopSaveInfo.fIMPCompletedFlag = oldCompleted;
+}
 #endif

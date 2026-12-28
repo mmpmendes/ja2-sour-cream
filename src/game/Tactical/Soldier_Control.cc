@@ -1859,6 +1859,16 @@ void EVENT_SetSoldierPositionXY(SOLDIERTYPE* const s, const FLOAT x, const FLOAT
 {
 	EVENT_InternalSetSoldierPosition(s, GETWORLDINDEXFROMWORLDCOORDS(y, x), x, y, flags);
 }
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+void CoopReplicaSetProjectedPosition(SOLDIERTYPE* const s, const GridNo grid, const FLOAT x, const FLOAT y)
+{
+	// Only the isolated browser presentation instance calls this. Keep
+	// the original projected grid and animation interpolation independent;
+	// the authoritative simulation continues using its original functions.
+	EVENT_InternalSetSoldierPosition(s, grid, x, y, SSP_NONE);
+}
+#endif
+
 
 
 void SetSoldierHeight(SOLDIERTYPE* const s, FLOAT const new_height)

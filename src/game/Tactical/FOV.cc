@@ -186,8 +186,20 @@ void ExamineSlantRoofFOVSlots( )
 }
 
 
-void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocators)
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+// Only the isolated renderer sets this. The synthetic replica actors
+// must not reveal geometry, ground items, or emit original sight events.
+static bool coopAuthoritativeRoomReveal=false;
+void CoopReplicaSuppressLocalFov(bool enabled){coopAuthoritativeRoomReveal=enabled;}
+#endif
+static void RevealRoofsAndItemsImpl(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocators, CoopObservedVisibility* observed)
 {
+    // Query-only uses the original traversal and local visitation markers.
+    // It never invokes a reveal, changes the original world, or exposes
+    // the shared OUR_TEAM previously revealed room flags.
+    const bool query=observed!=nullptr;
+    std::vector<UINT8> queryVisited;
+    if(query)queryVisited.resize(WORLD_MAX);
 	const UINT8 ubLevel = pSoldier->bLevel;
 	STRUCTURE*  pStructure, *pDummy;
 	UINT32  maincnt,markercnt,marker,tilesLeftToSee,cnt,prevmarker;
@@ -228,17 +240,15 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 	{
 		return;
 	}
-	gubGridNoValue++;
-
-	if ( gubGridNoValue == 255 )
-	{
-		//Reset!
-		std::fill(std::begin(gubGridNoMarkers), std::end(gubGridNoMarkers), 0);
-		gubGridNoValue = 1;
-	}
-
-	// OK, look for doors
-	MercLooksForDoors(*pSoldier);
+    if(!query){
+	    gubGridNoValue++;
+	    if ( gubGridNoValue == 255 )
+	    {
+		    std::fill(std::begin(gubGridNoMarkers), std::end(gubGridNoMarkers), 0);
+		    gubGridNoValue = 1;
+	    }
+	    MercLooksForDoors(*pSoldier);
+    }
 
 	dir = pSoldier->bDirection;
 
@@ -284,7 +294,7 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 		fStopRevealingItemsAfterThisTile = FALSE;
 
 #ifdef _DEBUG
-		if (_KeyDown(SDLK_NUMLOCKCLEAR))
+		if (!query && _KeyDown(SDLK_NUMLOCKCLEAR))
 		{
 			std::fill(std::begin(gubFOVDebugInfoInfo), std::end(gubFOVDebugInfoInfo), 0);
 			SetRenderFlags( RENDER_FLAG_FULL );
@@ -363,7 +373,7 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 			}
 
 #ifdef _DEBUG
-			if (_KeyDown(SDLK_NUMLOCKCLEAR))
+			if (!query && _KeyDown(SDLK_NUMLOCKCLEAR))
 			{
 				gubFOVDebugInfoInfo[ marker ] = (UINT8)markercnt;
 				RenderFOVDebug( );
@@ -388,7 +398,13 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 
 			if ( IS_TRAVELCOST_DOOR( ubMovementCost ) )
 			{
-				ubMovementCost = DoorTravelCost(pSoldier, marker, ubMovementCost, pSoldier->bTeam == OUR_TEAM, &iDoorGridNo);
+                // For per-owner presentation use actual intact door
+                // geometry, not OUR_TEAM's shared perceived state. The
+                // original return-door-cost mode cannot see through a
+                // closed door merely because its lock could be opened.
+                ubMovementCost = query
+                    ? InternalDoorTravelCost(pSoldier, marker, ubMovementCost, FALSE, &iDoorGridNo, TRUE)
+                    : DoorTravelCost(pSoldier, marker, ubMovementCost, pSoldier->bTeam == OUR_TEAM, &iDoorGridNo);
 				pStructure = FindStructure( (INT16) iDoorGridNo, STRUCTURE_ANYDOOR );
 				if ( pStructure != NULL && pStructure->fFlags & STRUCTURE_TRANSPARENT)
 				{
@@ -453,10 +469,10 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 			}
 
 			// Check if it's been done already!
-			if ( gubGridNoMarkers[ marker ] != gubGridNoValue )
-			{
-				// Mark gridno
-				gubGridNoMarkers[ marker ] = gubGridNoValue;
+            if (query ? !queryVisited[marker] : gubGridNoMarkers[marker] != gubGridNoValue)
+            {
+                if(query)queryVisited[marker]=1;
+                else gubGridNoMarkers[marker]=gubGridNoValue;
 
 				// check and see if the gridno changed
 				// if the gridno is the same, avoid redundancy and break
@@ -537,7 +553,8 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 
 						// NOTE: don't allow object viewing if gassed XXX
 
-						if (itemsToo && fRevealItems ) // && itemIndex < MAXOBJECTLIST)
+                        if(query&&itemsToo&&fRevealItems)observed->groundTiles.push_back(static_cast<int>(marker));
+						if (!query && itemsToo && fRevealItems ) // && itemIndex < MAXOBJECTLIST)
 						{
 							// OK, look for corpses...
 							LookForAndMayCommentOnSeeingCorpse( pSoldier, (INT16)marker, ubLevel );
@@ -605,6 +622,17 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 						break;
 					}
 
+                    if(query){
+                        if(ubLevel==FIRST_LEVEL){
+                            const int room=GetRoom(static_cast<UINT16>(marker));
+                            if(room>NO_ROOM&&room<MAX_ROOMS){
+                                observed->rooms.push_back(room);
+                                static const SGPSector ringSector(BOXING_SECTOR_X,BOXING_SECTOR_Y,BOXING_SECTOR_Z);
+                                if(room==ROOM_SURROUNDING_BOXING_RING&&gWorldSector==ringSector)
+                                    observed->rooms.push_back(BOXING_RING);
+                            }
+                        }
+                    }else{
 					// CHECK FOR SLANT ROOF!
 					{
 						STRUCTURE* pStructure;
@@ -660,6 +688,7 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 
 					// Check for blood....
 					UpdateBloodGraphics( (INT16)marker, ubLevel );
+                    }
 
 					if (Blocking != NOTHING_BLOCKING &&
 						Blocking != BLOCKING_TOPLEFT_DOOR &&
@@ -685,7 +714,25 @@ void RevealRoofsAndItems(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocator
 		} // end of one path
 	} // end of path loop
 	// Loop through all availible slant roofs we collected and perform cool stuff on them
-	ExamineSlantRoofFOVSlots( );
-	//pSoldier->needToLookForItems = FALSE;
-	//LookForDoors(pSoldier,UNAWARE);
+    if(!query)ExamineSlantRoofFOVSlots();
+}
+
+void RevealRoofsAndItems(SOLDIERTYPE* pSoldier, BOOLEAN showLocators)
+{
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+    if(coopAuthoritativeRoomReveal)return;
+#endif
+    RevealRoofsAndItemsImpl(pSoldier,showLocators,nullptr);
+}
+
+CoopObservedVisibility CoopQueryObservedVisibility(SOLDIERTYPE* soldier)
+{
+    CoopObservedVisibility result;
+    if(soldier&&soldier->bTeam==OUR_TEAM&&soldier->bLevel==FIRST_LEVEL&&gWorldSector.z==0)
+        RevealRoofsAndItemsImpl(soldier,FALSE,&result);
+    for(auto* values:{&result.rooms,&result.groundTiles}){
+        std::sort(values->begin(),values->end());
+        values->erase(std::unique(values->begin(),values->end()),values->end());
+    }
+    return result;
 }

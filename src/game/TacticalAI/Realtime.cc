@@ -10,6 +10,11 @@
 #include "NPC.h"
 #include "Render_Fun.h"
 #include "Quests.h"
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+extern void CoopRealtimeAiMark(const SOLDIERTYPE&,unsigned);
+#else
+static void CoopRealtimeAiMark(const SOLDIERTYPE&,unsigned){}
+#endif
 
 
 static INT8 RTPlayerDecideAction(SOLDIERTYPE* pSoldier)
@@ -203,6 +208,7 @@ void RTHandleAI( SOLDIERTYPE * pSoldier )
 			{
 				if (!(gTacticalStatus.uiFlags & ENGAGED_IN_CONV))
 				{
+					CoopRealtimeAiMark(*pSoldier,4);
 					pSoldier->bAction = RTDecideAction( pSoldier );
 				}
 			}
@@ -245,4 +251,5 @@ void RTHandleAI( SOLDIERTYPE * pSoldier )
 
 	// perform the chosen action
 	pSoldier->bActionInProgress = ExecuteAction(pSoldier); // if started, mark us as busy
+	CoopRealtimeAiMark(*pSoldier,8);
 }

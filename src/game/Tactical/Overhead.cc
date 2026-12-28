@@ -1,4 +1,8 @@
 #include "Overhead.h"
+#include "TeamTurns.h"
+#include "CoopRoundState.h"
+#include "CoopGroupOwner.h"
+#include "CoopAidJournal.h"
 
 #include "Adjacency.h"
 #include "AI.h"
@@ -3778,6 +3782,7 @@ void HandlePlayerServices(SOLDIERTYPE& s)
 
 	OBJECTTYPE&  in_hand     = s.inv[HANDPOS];
 	UINT16 const kit_pts     = TotalPoints(&in_hand);
+	const int beforeAP=s.bActionPoints,beforeBleeding=tgt->bBleeding,beforeLife=tgt->bLife;
 	UINT32 const points_used = SoldierDressWound(&s, tgt, kit_pts, kit_pts);
 
 	// Determine if they are all banagded
@@ -3791,6 +3796,9 @@ void HandlePlayerServices(SOLDIERTYPE& s)
 	}
 
 	UseKitPoints(in_hand, points_used, s);
+    if(CoopAidJournal::enabled&&((gTacticalStatus.uiFlags&INCOMBAT)||CoopAidJournal::realtime)&&points_used&&s.bTeam==OUR_TEAM&&tgt->bTeam==OUR_TEAM){
+        CoopAidJournal::record({s.ubProfile,CoopGroupOwner::owner(s.ubProfile),tgt->ubProfile,CoopGroupOwner::owner(tgt->ubProfile),beforeAP,s.bActionPoints,kit_pts,TotalPoints(&in_hand),beforeBleeding,tgt->bBleeding,beforeLife,tgt->bLife,GetWorldTotalSeconds()});
+    }
 
 	// Whether or not recipient is all bandaged, check if we've used them up
 	if (TotalPoints(&in_hand) > 0) return;
@@ -3948,6 +3956,7 @@ void EnterCombatMode( UINT8 ubStartingTeam )
 
 	CommonEnterCombatModeCode( );
 
+    if(CoopStartScheduledCombat(true))return;
 	if (ubStartingTeam == OUR_TEAM)
 	{
 		// OK, make sure we have a selected guy
@@ -3983,6 +3992,7 @@ void ExitCombatMode( )
 
 	// Leave combat mode
 	gTacticalStatus.uiFlags &= (~INCOMBAT);
+    if(CoopRounds::state.enabled)CoopRounds::state.stop();
 
 	EndTopMessage( );
 
@@ -5892,6 +5902,24 @@ static void EndBattleWithUnconsciousGuysCallback(MessageBoxReturnValue const bEx
 {
 	// Enter mapscreen.....
 	CheckAndHandleUnloadingOfCurrentWorld();
+}
+
+bool CoopAcknowledgeResolvedBattleNotice(bool approvedSurrender)
+{
+    // The original capture/defeat notice has one OK button and no decision.
+    // Do not invoke the callback ourselves or acknowledge any other modal.
+    if(guiCurrentScreen!=MSG_BOX_SCREEN||!gfInMsgBox||gMsgBox.usFlags!=MSG_BOX_FLAG_OK||
+       gMsgBox.ExitCallback!=EndBattleWithUnconsciousGuysCallback||gMsgBox.bHandled!=MSG_BOX_RETURN_NONE)return false;
+    if((gTacticalStatus.uiFlags&INCOMBAT)||gTacticalStatus.fEnemyInSector){
+        // Original consent-based capture may present its informational
+        // OK before the original callback unloads the sector. Only after
+        // explicit surrender and no uncaptured living player in-sector
+        // can this exact original notice be acknowledged.
+        if(!approvedSurrender)return false;
+        CFOR_EACH_IN_TEAM(s,OUR_TEAM)if(s->bActive&&s->bInSector&&s->bLife>0&&s->bAssignment!=ASSIGNMENT_POW)return false;
+    }
+    gMsgBox.bHandled=MSG_BOX_RETURN_OK;
+    return true;
 }
 
 

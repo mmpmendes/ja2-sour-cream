@@ -10,6 +10,7 @@
 #include "Game_Clock.h"
 #include "Soldier_Create.h"
 #include "Merc_Hiring.h"
+#include "CoopGroupOwner.h"
 #include "Game_Event_Hook.h"
 #include "Message.h"
 #include "StrategicMap.h"
@@ -223,6 +224,8 @@ static void CheckForValidArrivalSector(void);
 
 void MercArrivesCallback(SOLDIERTYPE& s)
 {
+	const int coopOldEnd=s.iEndofContractTime;
+	const bool coopInTransit=s.bAssignment==IN_TRANSIT;
 	UINT32 uiTimeOfPost;
 	static const SGPSector start(gamepolicy(start_sector));
 
@@ -319,6 +322,7 @@ void MercArrivesCallback(SOLDIERTYPE& s)
 
 	//set when the merc's contract is finished
 	s.iEndofContractTime = GetMidnightOfFutureDayInMinutes(s.iTotalContractLength) + GetHourWhenContractDone(&s) * 60;
+	CoopGroupOwner::arrival(s.ubProfile,coopOldEnd,s.iEndofContractTime,s.iTotalContractLength,s.ubGroupID,s.bAssignment,coopInTransit);
 
 	// Do initial check for bad items
 	if (s.bTeam == OUR_TEAM)

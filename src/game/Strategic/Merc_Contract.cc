@@ -7,6 +7,7 @@
 #include "Soldier_Profile.h"
 #include "History.h"
 #include "Finances.h"
+#include "CoopDepartureJournal.h"
 #include "Game_Clock.h"
 #include "Soldier_Add.h"
 #include "Dialogue_Control.h"
@@ -224,6 +225,94 @@ static void HandleNotifyPlayerCanAffordInsurance(SOLDIERTYPE* pSoldier, UINT8 ub
 static void HandleNotifyPlayerCantAffordInsurance(void);
 
 
+struct AimRenewalTerms {INT32 charge,length;UINT8 history,finances,action;};
+static bool GetAimRenewalTerms(ProfileID pid,UINT8 ubDesiredAction,AimRenewalTerms& terms)
+{
+	// Set the contract length and the charge
+	int64_t charge;
+	INT32 contract_length;
+	UINT8 history_contract_type;
+	UINT8 finances_contract_type;
+	MERCPROFILESTRUCT const& p = GetProfile(pid);
+	switch (ubDesiredAction)
+	{
+		case CONTRACT_EXTEND_1_DAY:
+			charge                 = p.sSalary;
+			contract_length        = 1;
+			history_contract_type  = HISTORY_EXTENDED_CONTRACT_1_DAY;
+			finances_contract_type = EXTENDED_CONTRACT_BY_1_DAY;
+			break;
+
+		case CONTRACT_EXTEND_1_WEEK:
+			charge                 = p.uiWeeklySalary;
+			contract_length        = 7;
+			history_contract_type  = HISTORY_EXTENDED_CONTRACT_1_WEEK;
+			finances_contract_type = EXTENDED_CONTRACT_BY_1_WEEK;
+			break;
+
+		case CONTRACT_EXTEND_2_WEEK:
+			charge                 = p.uiBiWeeklySalary;
+			contract_length        = 14;
+			history_contract_type  = HISTORY_EXTENDED_CONTRACT_2_WEEK;
+			finances_contract_type = EXTENDED_CONTRACT_BY_2_WEEKS;
+			break;
+
+		default:
+			return false;
+	}
+
+	if(charge<0||charge>INT32_MAX)return false;
+	terms={static_cast<INT32>(charge),contract_length,history_contract_type,finances_contract_type,ubDesiredAction};
+	return true;
+}
+
+static int ActionForDays(INT32 days)
+{
+	switch(days){case 1:return CONTRACT_EXTEND_1_DAY;case 7:return CONTRACT_EXTEND_1_WEEK;case 14:return CONTRACT_EXTEND_2_WEEK;default:return -1;}
+}
+
+INT32 AimRenewalPrice(ProfileID pid,INT32 days)
+{
+	AimRenewalTerms terms;const auto action=ActionForDays(days);
+	return action>=0&&GetAimRenewalTerms(pid,static_cast<UINT8>(action),terms)?terms.charge:-1;
+}
+
+static bool SetAimContractDates(SOLDIERTYPE& s,const AimRenewalTerms& terms,bool replacement)
+{
+	const int64_t start=replacement?
+		std::max<int64_t>(GetWorldTotalMin(),s.bAssignment==IN_TRANSIT?s.uiTimeSoldierWillArrive:0):s.iEndofContractTime;
+	const int64_t end=start+int64_t(terms.length)*1440;
+	const int64_t days=replacement?terms.length:int64_t(s.iTotalContractLength)+terms.length;
+	if(start<0||end>INT32_MAX||days<=0||days>INT32_MAX)return false;
+	s.iTotalContractLength=static_cast<INT32>(days);
+	s.bTypeOfLastContract=terms.action;
+	s.iEndofContractTime=static_cast<INT32>(end);
+	return true;
+}
+
+static void FinishAimRenewal(SOLDIERTYPE& s,const AimRenewalTerms& terms,bool replacement)
+{
+	if(terms.action==CONTRACT_EXTEND_2_WEEK)s.iTimeCanSignElsewhere=s.iEndofContractTime;
+	else if(replacement)s.iTimeCanSignElsewhere=GetWorldTotalMin();
+	const UINT32 now=GetWorldTotalMin();
+	AddTransactionToPlayersBook(terms.finances,s.ubProfile,now,-terms.charge);
+	AddHistoryToPlayersLog(terms.history,s.ubProfile,now,s.sSector);
+}
+
+// A restricted cooperative renewal proof: insurance extensions need a
+// separate consent/cost flow; never silently charge or change their policy.
+bool CoopAimRenewContract(SOLDIERTYPE& s,INT32 days,INT32 charge,bool replacement)
+{
+	AimRenewalTerms terms;const auto action=ActionForDays(days);
+	if(action<0||!s.bActive||s.bLife<OKLIFE||s.ubWhatKindOfMercAmI!=MERC_TYPE__AIM_MERC||
+	   s.usLifeInsurance||s.bAssignment==ASSIGNMENT_POW||s.iEndofContractTime<=0||
+	   static_cast<UINT32>(s.iEndofContractTime)<=GetWorldTotalMin()||
+	   !GetAimRenewalTerms(s.ubProfile,static_cast<UINT8>(action),terms)||charge<=0||charge!=terms.charge||
+	   LaptopSaveInfo.iCurrentBalance<charge||!WillMercRenew(&s,FALSE))return false;
+	if(!SetAimContractDates(s,terms,replacement))return false;
+	FinishAimRenewal(s,terms,replacement);return true;
+}
+
 // This is used only to EXTEND the contract of an AIM merc already on the team
 BOOLEAN MercContractHandling(SOLDIERTYPE* const s, UINT8 const ubDesiredAction)
 {
@@ -231,38 +320,9 @@ BOOLEAN MercContractHandling(SOLDIERTYPE* const s, UINT8 const ubDesiredAction)
 	 * mercs can extend contract) */
 	if (s->ubWhatKindOfMercAmI != MERC_TYPE__AIM_MERC) return FALSE;
 
-	// Set the contract length and the charge
-	INT32 contract_charge;
-	INT32 contract_length;
-	UINT8 history_contract_type;
-	UINT8 finances_contract_type;
-	MERCPROFILESTRUCT const& p = GetProfile(s->ubProfile);
-	switch (ubDesiredAction)
-	{
-		case CONTRACT_EXTEND_1_DAY:
-			contract_charge        = p.sSalary;
-			contract_length        = 1;
-			history_contract_type  = HISTORY_EXTENDED_CONTRACT_1_DAY;
-			finances_contract_type = EXTENDED_CONTRACT_BY_1_DAY;
-			break;
-
-		case CONTRACT_EXTEND_1_WEEK:
-			contract_charge        = p.uiWeeklySalary;
-			contract_length        = 7;
-			history_contract_type  = HISTORY_EXTENDED_CONTRACT_1_WEEK;
-			finances_contract_type = EXTENDED_CONTRACT_BY_1_WEEK;
-			break;
-
-		case CONTRACT_EXTEND_2_WEEK:
-			contract_charge        = p.uiBiWeeklySalary;
-			contract_length        = 14;
-			history_contract_type  = HISTORY_EXTENDED_CONTRACT_2_WEEK;
-			finances_contract_type = EXTENDED_CONTRACT_BY_2_WEEKS;
-			break;
-
-		default:
-			return FALSE;
-	}
+	AimRenewalTerms terms;
+	if(!GetAimRenewalTerms(s->ubProfile,ubDesiredAction,terms))return FALSE;
+	const auto contract_charge=terms.charge,contract_length=terms.length;
 
 	// Check if the merc has enough money
 	if (LaptopSaveInfo.iCurrentBalance < contract_charge) return FALSE;
@@ -281,12 +341,9 @@ BOOLEAN MercContractHandling(SOLDIERTYPE* const s, UINT8 const ubDesiredAction)
 
 	// These calcs need to be done before Getting/Calculating the insurance costs
 
-	// Set the contract length and the charge
-	s->iTotalContractLength += contract_length;
-	s->bTypeOfLastContract   = ubDesiredAction;
-
-	// Determine the end of the contract
-	s->iEndofContractTime += contract_length * 1440;
+	if(!SetAimContractDates(*s,terms,false)){
+		LockMapScreenInterface(false);return FALSE;
+	}
 
 	if (s->usLifeInsurance && s->bAssignment != ASSIGNMENT_POW)
 	{
@@ -323,19 +380,7 @@ BOOLEAN MercContractHandling(SOLDIERTYPE* const s, UINT8 const ubDesiredAction)
 
 	LockMapScreenInterface(false);
 
-	/* ATE: Setup when they can be signed again! If they are 2-weeks this can be
-	 * extended otherwise don't change from current */
-	if (ubDesiredAction == CONTRACT_EXTEND_2_WEEK)
-	{
-		s->iTimeCanSignElsewhere = s->iEndofContractTime;
-	}
-
-	/* Add entries in the finacial and history pages for the extending of the
-	 * merc's contract */
-	UINT32 const now = GetWorldTotalMin();
-	AddTransactionToPlayersBook(finances_contract_type, s->ubProfile, now, -contract_charge);
-	AddHistoryToPlayersLog(history_contract_type, s->ubProfile, now, s->sSector);
-
+	FinishAimRenewal(*s,terms,false);
 	return TRUE;
 }
 
@@ -677,6 +722,7 @@ void StrategicRemoveMerc(SOLDIERTYPE& s)
 		AddHistoryToPlayersLog(ubHistoryCode, s.ubProfile, GetWorldTotalMin(), s.sSector);
 	}
 
+	const auto coopRefundStart=CoopFinanceJournal::rows.size();
 	//if the merc was a POW, remember it becuase the merc cant show up in AIM or MERC anymore
 	if (s.bAssignment == ASSIGNMENT_POW)
 	{
@@ -687,6 +733,9 @@ void StrategicRemoveMerc(SOLDIERTYPE& s)
 		//Determine how much of a Medical deposit is going to be refunded to the player
 		CalculateMedicalDepositRefund(s);
 	}
+
+	CoopDepartureJournal::record(s.ubProfile,s.ubWhatKindOfMercAmI,ubHistoryCode,p.bMercStatus,
+		s.bLife,s.bLifeMax,s.usMedicalDeposit,coopRefundStart);
 
 	TacticalRemoveSoldier(s);
 

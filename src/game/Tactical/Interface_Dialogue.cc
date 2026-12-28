@@ -1,3 +1,7 @@
+#include "CoopNpcDialogue.h"
+#include "CoopNpcStoryScope.h"
+#include "CoopGroupOwner.h"
+#include "CoopRpcOwner.h"
 #include "Interface_Dialogue.h"
 
 #include "AI.h"
@@ -893,6 +897,38 @@ static void TalkPanelAdvanceCallback(MOUSE_REGION* pRegion, UINT32 reason)
 }
 
 
+// Co-op bridge invokes the same original callbacks and readiness checks as
+// the existing desktop/touch dialogue panel. No script/fact is substituted.
+static CoopNpcDialogueView CoopReadRpcSalaryOffer();
+static bool CoopRespondRpcSalaryOffer(bool accept);
+CoopNpcDialogueView CoopReadNpcDialogue()
+{
+    CoopNpcDialogueView view=CoopReadRpcSalaryOffer();
+    if(view.active)return view;
+    if(!gfInTalkPanel||!gTalkPanel.face||!gpSrcSoldier||!gpDestSoldier)return view;
+    view.active=true;view.source=gubSrcSoldierProfile;view.target=gTalkPanel.ubCharNum;
+    view.talking=gTalkPanel.face->fTalking;view.ready=TalkingMenuAcceptsChoice();
+    if(gTalkPanel.fRenderSubTitlesNow||gTalkPanel.fSetupSubTitles)view.subtitle=gTalkPanel.zQuoteStr.to_std_string();
+    return view;
+}
+
+bool CoopChooseNpcDialogue(int source,int target,int choice)
+{
+    const auto view=CoopReadNpcDialogue();
+    if(!view.active||view.source!=source||view.target!=target)return false;
+    if(view.salary>0)return (choice==11||choice==12)&&CoopRespondRpcSalaryOffer(choice==11);
+    if(choice==8){
+        if(!view.talking||gTalkPanel.fHandled)return false;
+        InternalShutupaYoFace(gTalkPanel.face,FALSE);return true;
+    }
+    if(!view.ready)return false;
+    if(choice>=0&&choice<=3){TalkPanelClickCallback(&gTalkPanel.Regions[choice],MSYS_CALLBACK_REASON_LBUTTON_UP);return true;}
+    if(choice==5&&CoopRpcOwner::enabled&&CoopRpcOwner::allowed(target)){TalkPanelClickCallback(&gTalkPanel.Regions[5],MSYS_CALLBACK_REASON_LBUTTON_UP);return true;}
+    if(choice==6){Converse(gTalkPanel.ubCharNum,gubSrcSoldierProfile,NPC_WHOAREYOU);return true;}
+    if(choice==7){DoneTalkingButtonClickCallback(nullptr,MSYS_CALLBACK_REASON_LBUTTON_UP);return true;}
+    return false;
+}
+
 static void TalkPanelNameRegionClickCallback(MOUSE_REGION* pRegion, UINT32 iReason)
 {
 	if ((iReason & MSYS_CALLBACK_REASON_POINTER_UP) && TalkingMenuAcceptsChoice())
@@ -1547,6 +1583,25 @@ static void HandleStuffForNPCEscorted(UINT8 ubNPC)
 
 static void StartDialogueMessageBox(UINT8 ubProfileID, UINT16 usMessageBoxType);
 static BOOLEAN NPCOpenThing(SOLDIERTYPE* pSoldier, BOOLEAN fDoor);
+// The original scripted rebel transition is still executed by the original
+// action; only scope the affected player group to its initiating owner.
+static bool CoopAuthorizeRebelTransition(const SGPSector& to)
+{
+    if(!CoopNpcStory::enabled)return true;
+    auto& context=CoopNpcStory::scope;
+    const auto* actor=context.active?FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(context.profile)):nullptr;
+    if(!actor||context.triggered||actor->ubGroupID!=context.group||CoopGroupOwner::owner(actor->ubProfile)!=context.slot||
+       !actor->bActive||!actor->bInSector||actor->sSector!=context.source||gWorldSector!=context.source||
+       context.source.x!=10||context.source.y!=1||to.x!=10||to.y!=1||to.z<0||to.z>1||std::abs(to.z-context.source.z)!=1){context.invalid=true;return false;}
+    auto* g=GetGroup(context.group);if(!g||!g->fPlayer||g->fVehicle||g->fBetweenSectors||!g->pPlayerList){context.invalid=true;return false;}
+    CFOR_EACH_PLAYER_IN_GROUP(member,g){const auto* s=member->pSoldier;
+        if(!s||!s->bActive||!s->bInSector||s->bLife<OKLIFE||s->bCollapsed||s->bAssignment!=actor->bAssignment||CoopGroupOwner::owner(s->ubProfile)!=context.slot){context.invalid=true;return false;}}
+    context.destination=to;context.triggered=true;return true;
+}
+static bool CoopRebelTransitionMember(const SOLDIERTYPE& s){
+    return s.ubGroupID==CoopNpcStory::scope.group&&CoopGroupOwner::owner(s.ubProfile)==CoopNpcStory::scope.slot;
+}
+
 static void DoneFadeOutActionBasement(void);
 static void DoneFadeOutActionLeaveBasement(void);
 static void CarmenLeavesSectorCallback(void);
@@ -1600,6 +1655,8 @@ void HandleNPCDoAction( UINT8 ubTargetNPC, UINT16 usActionCode, UINT8 ubQuoteNum
 
 			case NPC_ACTION_GOTO_HIDEOUT:
 			{
+                static const SGPSector basement(10, 1, 1);
+                if(!CoopAuthorizeRebelTransition(basement))break;
 				// OK, we want to goto the basement level!
 
 				//DEF: First thing, Add the exit grid to the map temps file
@@ -1616,11 +1673,10 @@ void HandleNPCDoAction( UINT8 ubTargetNPC, UINT16 usActionCode, UINT8 ubQuoteNum
 				// Squad here to search for...
 
 				INT8 bNumDone = 0;
-				static const SGPSector basement(10, 1, 1);
 				FOR_EACH_IN_TEAM(pSoldier, OUR_TEAM)
 				{
 					// Are we in this sector, On the current squad?
-					if (pSoldier->bLife >= OKLIFE && pSoldier->bInSector && pSoldier->bAssignment == CurrentSquad())
+					if (pSoldier->bLife >= OKLIFE && pSoldier->bInSector && (CoopNpcStory::enabled?CoopRebelTransitionMember(*pSoldier):pSoldier->bAssignment == CurrentSquad()))
 					{
 						gfTacticalTraversal = TRUE;
 						SetGroupSectorValue(basement, *GetGroup(pSoldier->ubGroupID));
@@ -1903,10 +1959,11 @@ void HandleNPCDoAction( UINT8 ubTargetNPC, UINT16 usActionCode, UINT8 ubQuoteNum
 				// For one, loop through our current squad and move them over
 				INT8 bNumDone = 0;
 				static const SGPSector upstairs(10, 1);
+                if(!CoopAuthorizeRebelTransition(upstairs))break;
 				FOR_EACH_IN_TEAM(pSoldier, OUR_TEAM)
 				{
 					// Are we in this sector, On the current squad?
-					if (pSoldier->bLife >= OKLIFE && pSoldier->bInSector)
+					if (pSoldier->bLife >= OKLIFE && pSoldier->bInSector && (!CoopNpcStory::enabled||CoopRebelTransitionMember(*pSoldier)))
 					{
 						gfTacticalTraversal = TRUE;
 						SetGroupSectorValue(upstairs, *GetGroup(pSoldier->ubGroupID));
@@ -4160,6 +4217,35 @@ static UINT16 gusDialogueMessageBoxType;
 
 static void DialogueMessageBoxCallBack(MessageBoxReturnValue);
 
+static bool CoopIsRpcSalaryModal(){
+    return CoopRpcOwner::payroll&&gfInMsgBox&&gMsgBox.usFlags==MSG_BOX_FLAG_YESNO&&
+        gMsgBox.ExitCallback==DialogueMessageBoxCallBack&&gpDestSoldier&&CoopRpcOwner::paidCandidate(gpDestSoldier->ubProfile)&&
+        (gusDialogueMessageBoxType==NPC_ACTION_ASK_ABOUT_PAYING_RPC_WITH_DAILY_SALARY||
+         gusDialogueMessageBoxType==NPC_ACTION_REDUCE_CONRAD_SALARY_CONDITIONS||
+         (gusDialogueMessageBoxType==NPC_ACTION_ASK_ABOUT_PAYING_RPC&&gpDestSoldier->ubProfile==CONRAD));
+}
+bool CoopRpcSalaryModalHandling(int target,bool accepted){
+    return CoopIsRpcSalaryModal()&&gpDestSoldier->ubProfile==target&&
+        gMsgBox.bHandled==(accepted?MSG_BOX_RETURN_YES:MSG_BOX_RETURN_NO);
+}
+static CoopNpcDialogueView CoopReadRpcSalaryOffer(){
+    CoopNpcDialogueView v;
+    if(!CoopIsRpcSalaryModal()||gMsgBox.bHandled!=MSG_BOX_RETURN_NONE)return v;
+    const auto salary=GetProfile(gpDestSoldier->ubProfile).sSalary;if(salary<=0)return v;
+    v.active=v.ready=true;v.source=gubSrcSoldierProfile;v.target=gpDestSoldier->ubProfile;v.salary=salary;
+    return v;
+}
+static bool CoopRespondRpcSalaryOffer(bool accept){
+    if(!CoopReadRpcSalaryOffer().active)return false;
+    gMsgBox.bHandled=accept?MSG_BOX_RETURN_YES:MSG_BOX_RETURN_NO;return true;
+}
+
+std::string CoopNpcModalDiagnostic(){
+    return std::to_string(int(gfInMsgBox))+" "+std::to_string(int(gMsgBox.usFlags))+" "+
+        std::to_string(int(gMsgBox.ExitCallback==DialogueMessageBoxCallBack))+" "+
+        std::to_string(int(gMsgBox.bHandled))+" type "+std::to_string(gusDialogueMessageBoxType)+
+        " profile "+std::to_string(gpDestSoldier?int(gpDestSoldier->ubProfile):-1);
+}
 
 static void StartDialogueMessageBox(UINT8 ubProfileID, UINT16 usMessageBoxType)
 {

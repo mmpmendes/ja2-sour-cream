@@ -1,5 +1,11 @@
 #pragma once
 
+#include <vector>
+#include <string_theory/string>
+
+// The same localized question records used by the original IMP laptop.
+std::vector<ST::string> ReadIMPQuestionRecords(int question, bool male);
+
 void PrintImpText(void);
 
 

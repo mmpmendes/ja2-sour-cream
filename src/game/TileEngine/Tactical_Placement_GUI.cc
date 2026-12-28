@@ -14,6 +14,7 @@
 #include "VObject_Blitters.h"
 #include "Line.h"
 #include "Tactical_Placement_GUI.h"
+#include "CoopGroupOwner.h"
 #include "Overhead_Map.h"
 #include "Interface.h"
 #include "Font_Control.h"
@@ -617,6 +618,30 @@ static void SpreadPlacementsCallback(GUI_BUTTON* btn, UINT32 reason)
 	}
 }
 
+
+bool CoopSpreadApprovedPlacement(int ownersMask)
+{
+    if(!CoopGroupOwner::enabled||!gfTacticalPlacementGUIActive||ownersMask<=0||giPlacements<=0||
+       !iTPButtons[SPREAD_BUTTON]||!iTPButtons[SPREAD_BUTTON]->Enabled())return false;
+    int actualMask=0;
+    for(int i=0;i<giPlacements;++i){
+        if(!gMercPlacement[i].pSoldier)return false;
+        const int slot=CoopGroupOwner::owner(gMercPlacement[i].pSoldier->ubProfile);
+        if(slot<1||slot>10)return false;
+        actualMask|=1<<(slot-1);
+    }
+    if(actualMask!=ownersMask)return false;
+    SpreadPlacementsCallback(iTPButtons[SPREAD_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+    EnsureDoneButtonStatus();
+    if(!gfEveryonePlaced||!iTPButtons[DONE_BUTTON]||!iTPButtons[DONE_BUTTON]->Enabled())return false;
+    DoneOverheadPlacementClickCallback(iTPButtons[DONE_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+    return true;
+}
+
+bool CoopSpreadOwnedPlacement(int slot)
+{
+    return slot>=1&&slot<=10&&CoopSpreadApprovedPlacement(1<<(slot-1));
+}
 
 static void GroupPlacementsCallback(GUI_BUTTON* btn, UINT32 reason)
 {

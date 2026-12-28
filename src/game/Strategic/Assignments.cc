@@ -935,6 +935,11 @@ static JoinSquadResult CanCharacterSquad(SOLDIERTYPE const& s, INT8 const squad_
 }
 
 
+bool CoopCanJoinSquad(const SOLDIERTYPE& s, INT8 squad)
+{
+	return squad >= 0 && squad < ON_DUTY && CanCharacterSquad(s, squad) == CHARACTER_CAN_JOIN_SQUAD;
+}
+
 bool IsCharacterInTransit(SOLDIERTYPE const& s)
 {
 	return s.bAssignment == IN_TRANSIT;
@@ -5995,18 +6000,34 @@ static void SetSoldierAssignmentDoctor(SOLDIERTYPE& s)
 }
 
 
-static void SetSoldierAssignmentTrainTown(SOLDIERTYPE& s)
+bool CoopSetMedicalAssignment(SOLDIERTYPE& s,int assignment)
+{
+    if(assignment==DOCTOR&&CanCharacterDoctor(&s))SetSoldierAssignmentDoctor(s);
+    else if(assignment==PATIENT&&CanCharacterPatient(&s))SetSoldierAssignmentPatient(s);
+    else return false;
+    return s.bAssignment==assignment;
+}
+
+static void SetSoldierAssignmentTrainTown(SOLDIERTYPE& s,bool approved=false)
 {
 	if (!CanCharacterTrainMilitia(&s)) return;
 	PreSetAssignment(s, TRAIN_TOWN);
 	if (s.bAssignment != TRAIN_TOWN) SetTimeOfAssignmentChangeForMerc(&s);
-	if (!pMilitiaTrainerSoldier &&
+	if (!approved&&!pMilitiaTrainerSoldier &&
 			!SectorInfo[s.sSector.AsByte()].fMilitiaTrainingPaid)
 	{
 		// show a message to confirm player wants to charge cost
 		HandleInterfaceMessageForCostOfTrainingMilitia(&s);
 	}
 	PostSetAssignment(s, TRAIN_TOWN);
+}
+
+
+bool SetApprovedMilitiaTrainingAssignment(SOLDIERTYPE& s)
+{
+	if(!CanCharacterTrainMilitia(&s))return false;
+	SetSoldierAssignmentTrainTown(s,true);
+	return s.bAssignment==TRAIN_TOWN;
 }
 
 

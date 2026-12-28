@@ -1,4 +1,5 @@
 #include "Squads.h"
+#include "CoopGroupOwner.h"
 #include "Assignments.h"
 #include "ContentManager.h"
 #include "Debug.h"
@@ -88,6 +89,13 @@ BOOLEAN AddCharacterToSquad(SOLDIERTYPE* const s, INT8 const bSquadValue)
 	// run through list of people in squad, find first free slo
 
 	if (fExitingVehicleToSquad) return FALSE;
+	if(CoopGroupOwner::enabled){
+		FOR_EACH_SLOT_IN_SQUAD(i,bSquadValue){
+			const auto* other=*i;
+			if(other&&other!=s&&!CoopGroupOwner::compatible(s->ubProfile,other->ubProfile))return FALSE;
+		}
+	}
+
 
 	// ATE: If any vehicle exists in this squad AND we're not set to
 	// a driver or or passenger, when return false

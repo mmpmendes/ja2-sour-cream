@@ -256,6 +256,7 @@ INT16 gsCiviliansEatenByMonsters = -1;
 //Dynamic globals -- to conserve memory, all global variables are allocated upon entry
 //and deleted before we leave.
 static AUTORESOLVE_STRUCT* gpAR;
+static bool sCoopAutoResolve=false;
 static SOLDIERCELL*        gpMercs;
 static SOLDIERCELL*        gpCivs;
 static SOLDIERCELL*        gpEnemies;
@@ -1456,6 +1457,27 @@ static void RejectSurrenderCallback(GUI_BUTTON* btn, UINT32 reason);
 static void RetreatButtonCallback(GUI_BUTTON* btn, UINT32 reason);
 
 
+void CoopPrepareAutoResolve(){sCoopAutoResolve=true;}
+void CoopFreezeAutoResolveClock(){if(sCoopAutoResolve&&gpAR)gpAR->uiPrevTime=gpAR->uiCurrTime=GetJA2Clock();}
+// -1 original simulation running, -2 original surrender decision required,
+// 0 not entered yet, positive original battle result. The ordinary original
+// Finish/Done callbacks still perform all actual simulation and cleanup.
+int CoopAutoResolveStep(){
+    if(!sCoopAutoResolve||!gpAR)return 0;
+    if(gpAR->fEnteringAutoResolve)return -1;
+    if(gpAR->fPendingSurrender)return -2;
+    if(gpAR->ubBattleStatus==BATTLE_IN_PROGRESS){
+        if(gpAR->uiTimeSlice!=0xffffffff&&gpAR->iButton[FINISH_BUTTON]&&gpAR->iButton[FINISH_BUTTON]->Enabled())
+            FinishButtonCallback(gpAR->iButton[FINISH_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+        return -1;
+    }
+    if(!gpAR->fExitAutoResolve){
+        auto& button=gpAR->iButton[gpAR->ubBattleStatus==BATTLE_VICTORY?DONEWIN_BUTTON:DONELOSE_BUTTON];
+        if(button&&button->Enabled())DoneButtonCallback(button,MSYS_CALLBACK_REASON_POINTER_UP);
+    }
+    return gpAR->ubBattleStatus;
+}
+
 static void CreateAutoResolveInterface(void)
 {
 	AUTORESOLVE_STRUCT* const ar = gpAR;
@@ -1814,7 +1836,10 @@ static void RemoveAutoResolveInterface()
 
 	//Warp the game time accordingly
 
-	WarpGameTime(ar.uiTotalElapsedBattleTimeInMilliseconds / 1000, WARPTIME_NO_PROCESSING_OF_EVENTS);
+	// Co-op strategic time is frozen for the entire encounter,
+	// including an approved original automatic resolution. Solo unchanged.
+	if(!sCoopAutoResolve)WarpGameTime(ar.uiTotalElapsedBattleTimeInMilliseconds / 1000, WARPTIME_NO_PROCESSING_OF_EVENTS);
+	sCoopAutoResolve=false;
 
 	// Deallocate all of the global memory.
 	// Everything internal to them, should have already been deleted.

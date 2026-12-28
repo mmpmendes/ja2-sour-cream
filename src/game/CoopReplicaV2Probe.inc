@@ -1,0 +1,307 @@
+// SC13 M1a.2 isolated presentation proof, compiled only with explicit
+// SC13_REPLICA_V2_EXPERIMENT. The browser never loads an authoritative save.
+#include "GameScreen.h"
+#include "Game_Init.h"
+#include "RenderWorld.h"
+#include "StrategicMap.h"
+#include "Map_Information.h"
+#include "Strategic.h"
+#include "Squads.h"
+#include "Soldier_Create.h"
+#include "Soldier_Control.h"
+#include "Soldier_Add.h"
+#include "Animation_Data.h"
+#include "Animation_Control.h"
+#include "Soldier_Profile.h"
+#include "Soldier_Profile_Type.h"
+#include "Overhead.h"
+#include "WorldDef.h"
+#include "FOV.h"
+#include "Render_Fun.h"
+#include "WorldMan.h"
+#include "Keys.h"
+#include "Items.h"
+#include "ItemModel.h"
+#include "Handle_Items.h"
+#include "World_Items.h"
+#include "Video.h"
+#include "Isometric_Utils.h"
+#include "UILayout.h"
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <vector>
+#include <cmath>
+#include <emscripten/emscripten.h>
+extern ScreenID guiCurrentScreen;
+namespace {
+bool v2Ready=false;
+struct V2Actor {
+    int id,owner,team,body,grid;float x,y;int direction,animation,frame,height,level,held,face;
+    std::string name,head,pants,vest,skin;
+};
+struct V2Ground {int id,grid,level,item,count,local=-1;};
+std::map<int,SOLDIERTYPE*> v2Actors;
+std::map<int,V2Ground> v2Ground;
+std::map<int,bool> v2DoorBaseline,v2AppliedDoors;
+bool v2RoomMode=false;
+std::set<int> v2AppliedRooms;
+bool v2ReloadMap(const SGPSector& sector){
+    SetSelectedMan(nullptr);
+    for(const auto& [id,p]:v2Actors)if(p&&p->bTeam==OUR_TEAM)RemoveCharacterFromSquads(p);
+    TrashAllSoldiers();v2Actors.clear();v2Ground.clear();v2AppliedDoors.clear();v2DoorBaseline.clear();v2AppliedRooms.clear();
+    gWorldSector=sector;
+    LoadWorld(GetMapFileName(sector,FALSE));
+    TrashAllSoldiers();
+    for(size_t i=0;i<gWorldItems.size();++i)if(gWorldItems[i].fExists)RemoveItemFromPool(gWorldItems[i]);
+    return gfWorldLoaded;
+}
+bool v2RevealRoom(int room){
+    bool exists=false;
+    for(int grid=0;grid<WORLD_MAX;++grid)if(GetRoom(grid)==room){
+        exists=true;
+        // The geometry-only subset of the original RemoveRoomRoof.
+        // Never reveal hidden objects or trigger locators/dialogue.
+        SetGridNoRevealedFlag(grid);
+        RemoveRoofIndexFlagsFromTypeRange(grid,FIRSTROOF,SECONDSLANTROOF,LEVELNODE_REVEAL);
+        SetRecalculateWireFrameFlagRadius(grid,2);
+    }
+    return exists;
+}
+int v2RoomState(int room){
+    if(room<=NO_ROOM||room>=MAX_ROOMS)return -1;
+    bool exists=false,shown=true;
+    for(int grid=0;grid<WORLD_MAX;++grid)if(GetRoom(grid)==room){
+        exists=true;if(!(gpWorldLevelData[grid].uiFlags&MAPELEMENT_REVEALED))shown=false;
+    }
+    return exists?int(shown):-1;
+}
+void v2Error(const char* msg){std::ofstream("/sc13-v2-error")<<msg;}
+ST::string v2Text(const std::string& encoded){
+    if(encoded=="-")return {};
+    if(encoded.size()>128||encoded.size()%2)throw std::runtime_error("invalid visual string");
+    std::string out;
+    auto digit=[](char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;throw std::runtime_error("invalid hex");};
+    for(size_t i=0;i<encoded.size();i+=2)out+=char(digit(encoded[i])*16+digit(encoded[i+1]));
+    return ST::string(out.c_str());
+}
+SOLDIERTYPE* v2Create(const V2Actor& a) {
+    SOLDIERCREATE_STRUCT c{};
+    c.ubProfile=a.owner?a.id:NO_PROFILE;
+    c.fCopyProfileItemsOver=FALSE;
+    c.sSector=gWorldSector;c.bDirection=a.direction;c.sInsertionGridNo=a.grid;
+    c.bTeam=a.owner?OUR_TEAM:a.team;c.bBodyType=a.body;
+    c.bLife=c.bLifeMax=55;c.bAgility=c.bDexterity=c.bStrength=c.bWisdom=c.bLeadership=55;
+    c.bMarksmanship=c.bMedical=c.bMechanical=c.bExplosive=55;c.bExpLevel=1;c.bMorale=c.bAIMorale=50;
+    c.fVisible=TRUE;c.name=v2Text(a.name);c.HeadPal=v2Text(a.head);c.PantsPal=v2Text(a.pants);c.VestPal=v2Text(a.vest);c.SkinPal=v2Text(a.skin);
+    if(a.owner){
+        // Minimal visual identity only, not a local copy of the authoritative profile.
+        auto& p=gMercProfiles[a.id];p.zNickname=c.name;p.zName=c.name;
+        p.HAIR=c.HeadPal;p.PANTS=c.PantsPal;p.VEST=c.VestPal;p.SKIN=c.SkinPal;
+        p.ubBodyType=a.body;p.ubFaceIndex=a.face;p.bLife=p.bLifeMax=55;
+        p.bAgility=p.bDexterity=p.bStrength=p.bWisdom=p.bLeadership=55;
+        p.bMarksmanship=p.bMedical=p.bMechanical=p.bExplosive=55;p.bExpLevel=1;
+    }
+    auto* p=TacticalCreateSoldier(c);if(!p)return nullptr;
+    if(a.owner&&!AddCharacterToSquad(p,a.owner-1)){TacticalRemoveSoldier(*p);return nullptr;}
+    p->sSector=gWorldSector;p->ubStrategicInsertionCode=INSERTION_CODE_GRIDNO;p->usStrategicInsertionData=a.grid;
+    p->sInsertionGridNo=a.grid;
+    if(!p->bInSector)AddSoldierToSector(p);
+    return p->bInSector?p:nullptr;
+}
+bool v2Apply(){
+    if(!std::filesystem::exists("/sc13-v2-frame"))return true;
+    static unsigned sequence=0;
+    std::ifstream in("/sc13-v2-frame");
+    unsigned next;int x,y,selection,life,ap,actors,items;
+    if(!(in>>next>>x>>y>>selection>>life>>ap>>actors>>items)||next<=sequence||x<100||x>1500||y<100||y>1500||
+        actors<1||actors>40||items<0||items>64||life<0||life>100||ap<-128||ap>127){v2Error("invalid projection header");return true;}
+    std::vector<V2Actor> rows(actors);std::set<int> ids;
+    for(auto& a:rows){
+        if(!(in>>a.id>>a.owner>>a.team>>a.body>>a.grid>>a.x>>a.y>>a.direction>>a.animation>>a.frame>>a.height>>a.level>>a.held>>a.face>>a.name>>a.head>>a.pants>>a.vest>>a.skin)
+            ||!ids.insert(a.id).second||a.owner<0||a.owner>10||(a.owner&&(a.id<0||a.id>=NUM_PROFILES||a.team!=OUR_TEAM))||
+            (!a.owner&&(a.id<1000||a.team<=OUR_TEAM||a.team> CIV_TEAM))||a.body<REGMALE||(a.body>REGFEMALE&&!(a.owner==0&&a.team==CIV_TEAM&&a.body>=FATCIV&&a.body<=CRIPPLECIV))||
+            a.grid<0||a.grid>=WORLD_MAX||!std::isfinite(a.x)||!std::isfinite(a.y)||a.x<0||a.x>=1600||a.y<0||a.y>=1600||
+            a.direction<0||a.direction>=8||a.animation<0||a.animation>=NUMANIMATIONSTATES||a.frame<0||a.frame>9999||a.level!=0||a.held<0||a.held>65535||a.face<0||a.face>255){v2Error("invalid actor");return true;}
+    }
+    auto selected=std::find_if(rows.begin(),rows.end(),[&](const V2Actor&a){return a.id==selection&&a.owner>0;});
+    const bool observing=selection==-1&&life==0&&ap==0&&items==0;
+    if(!observing&&selected==rows.end()){v2Error("owner absent");return true;}
+    std::vector<V2Ground> ground(items);std::set<int> gids;
+    for(auto& g:ground)if(!(in>>g.id>>g.grid>>g.level>>g.item>>g.count)||!gids.insert(g.id).second||g.grid<0||g.grid>=WORLD_MAX||g.level!=0||g.item<=0||g.item>65535||g.count<=0||g.count>MAX_OBJECTS_PER_SLOT){v2Error("invalid ground");return true;}
+    std::map<int,bool> doors;std::set<int> rooms;bool roomMode=false;std::string tag;
+    while(in>>tag){
+        if(tag=="D"){
+            int grid,open;
+            if(roomMode||!(in>>grid>>open)||grid<0||grid>=WORLD_MAX||(open!=0&&open!=1)||doors.size()>=256||!doors.emplace(grid,bool(open)).second){v2Error("invalid door snapshot");return true;}
+        }else if(tag=="R"){
+            int room;
+            if(!(in>>room)||room<NO_ROOM||room>=MAX_ROOMS||gWorldSector.z!=0){v2Error("invalid room snapshot");return true;}
+            if(room==NO_ROOM){
+                if(roomMode){v2Error("duplicate room authority");return true;}
+                roomMode=true;
+            }else if(!roomMode||!rooms.insert(room).second||observing){v2Error("invalid room ID");return true;}
+        }else{v2Error("invalid presentation record");return true;}
+    }
+    in.close();std::filesystem::remove("/sc13-v2-frame");
+    try {
+        // Removing learned room geometry requires a fresh original local
+        // map baseline. It is never a native campaign reload. Suppress
+        // synthetic actor FOV before creating any actors on this map.
+        CoopReplicaSuppressLocalFov(roomMode);
+        if(roomMode!=v2RoomMode||!std::includes(rooms.begin(),rooms.end(),v2AppliedRooms.begin(),v2AppliedRooms.end())){
+            if(!v2ReloadMap(gWorldSector)){v2Error("room baseline reload failed");return true;}
+        }
+        v2RoomMode=roomMode;
+        SetSelectedMan(nullptr);
+        // Remove entities omitted by the next authorized projection.
+        for(auto it=v2Actors.begin();it!=v2Actors.end();){
+            if(ids.count(it->first)){++it;continue;}
+            if(it->second->bTeam==OUR_TEAM)RemoveCharacterFromSquads(it->second);
+            TacticalRemoveSoldier(*it->second);it=v2Actors.erase(it);
+        }
+        for(const auto& a:rows){
+            auto*& p=v2Actors[a.id];if(!p)p=v2Create(a);
+            if(!p){v2Error("create actor failed");return true;}
+            if(p->sGridNo!=a.grid||p->dXPos!=a.x||p->dYPos!=a.y)CoopReplicaSetProjectedPosition(p,a.grid,a.x,a.y);
+            p->bDirection=a.direction;p->bDesiredDirection=a.direction;
+            bool changedHand=p->inv[HANDPOS].usItem!=a.held;
+            if(changedHand){if(a.held)CreateItem(a.held,100,&p->inv[HANDPOS]);else DeleteObj(&p->inv[HANDPOS]);}
+            if(p->usAnimState!=a.animation||changedHand){
+                if(!SetSoldierAnimationSurface(p,a.animation)){v2Error("animation surface failed");return true;}
+                p->usAnimState=a.animation;
+            }
+            p->usAniFrame=a.frame;p->ubDesiredHeight=a.height;
+            p->bVisible=1;p->bLastRenderVisibleValue=1;
+            // Do not infer private stats of other actors.
+            p->bLife=a.id==selection?life:55;p->bActionPoints=a.id==selection?ap:0;
+        }
+        auto eraseGround=[](const V2Ground&g){if(g.local>=0&&size_t(g.local)<gWorldItems.size()&&gWorldItems[g.local].fExists)RemoveItemFromPool(gWorldItems[g.local]);};
+        for(auto it=v2Ground.begin();it!=v2Ground.end();){if(gids.count(it->first)){++it;continue;}eraseGround(it->second);it=v2Ground.erase(it);}
+        for(auto g:ground){
+            auto it=v2Ground.find(g.id);
+            if(it!=v2Ground.end()){
+                const auto& old=it->second;if(old.grid==g.grid&&old.level==g.level&&old.item==g.item&&old.count==g.count)continue;
+                eraseGround(old);v2Ground.erase(it);
+            }
+            OBJECTTYPE o{};CreateItems(g.item,100,g.count,&o);g.local=AddItemToPool(g.grid,&o,VISIBLE,g.level,0,-1);
+            if(g.local<0){v2Error("ground render add failed");return true;}v2Ground[g.id]=g;
+        }
+        // Restore static local geometry whenever the authorized view no
+        // longer supplies a door; this prevents an observation perspective
+        // or epoch change from leaking geometry into a different view.
+        for(const auto& [grid,was]:v2AppliedDoors)if(!doors.count(grid)){
+            const auto prior=v2DoorBaseline.at(grid);
+            if(CoopReplicaDoorState(grid)!=int(prior)&&!CoopReplicaSetDoorState(grid,prior)){v2Error("door baseline restore failed");return true;}
+        }
+        for(const auto& [grid,open]:doors){
+            const auto actual=CoopReplicaDoorState(grid);
+            if(actual<0){v2Error("projected door absent from original map");return true;}
+            v2DoorBaseline.try_emplace(grid,bool(actual));
+            if(actual!=int(open)&&!CoopReplicaSetDoorState(grid,open)){v2Error("door presentation failed");return true;}
+        }
+        v2AppliedDoors=doors;
+        bool roomChanged=false;
+        for(const int room:rooms)if(!v2AppliedRooms.count(room)){
+            if(!v2RevealRoom(room)){v2Error("projected room absent from original map");return true;}
+            roomChanged=true;
+        }
+        if(roomChanged){
+            ExamineSlantRoofFOVSlots();InvalidateWorldRedundency();CalculateWorldWireFrameTiles(FALSE);
+        }
+        v2AppliedRooms=rooms;
+        SetSelectedMan(observing?nullptr:v2Actors.at(selection));gsRenderCenterX=x;gsRenderCenterY=y;
+        SetRenderFlags(RENDER_FLAG_FULL);RenderWorld();InvalidateScreen();RefreshScreen();sequence=next;
+        int localActors=0,localGround=0;CFOR_EACH_SOLDIER(p){if(p->bActive&&p->bInSector)++localActors;}CFOR_EACH_WORLD_ITEM(g){++localGround;}
+        std::ofstream ack("/sc13-v2-ack");ack<<sequence<<' '<<gsRenderCenterX<<' '<<gsRenderCenterY<<' '<<guiGameCycleCounter<<' '<<GetWorldTotalSeconds()<<' '<<localActors<<' '<<localGround<<char(10);
+        for(const auto& [id,p]:v2Actors)ack<<"A "<<id<<' '<<p->sGridNo<<' '<<p->dXPos<<' '<<p->dYPos<<' '<<int(p->bDirection)<<' '<<p->usAnimState<<' '<<p->usAniFrame<<char(10);
+        for(const auto& [id,g]:v2Ground)ack<<"G "<<id<<' '<<g.grid<<' '<<g.item<<' '<<g.count<<char(10);
+        for(const auto& [grid,open]:v2AppliedDoors)ack<<"D "<<grid<<' '<<CoopReplicaDoorState(grid)<<char(10);
+        if(v2RoomMode){
+            ack<<"R 0\n";
+            for(const int room:v2AppliedRooms)ack<<"R "<<room<<' '<<v2RoomState(room)<<char(10);
+        }
+    }catch(...){v2Error("presentation failure");}
+    return true;
+}
+bool replicaV2Tick(){
+    static const bool enabled=std::filesystem::exists("/sc13-v2-enable");
+    static int stage=0,frames=0;
+    if(!enabled)return false;
+    if(stage==0&&guiCurrentScreen==MAINMENU_SCREEN){
+        if(++frames<10)return false;
+        // Initialize a separate local renderer shell from installed assets;
+        // never read any campaign save. All simulated state below is discarded.
+        try {gGameOptions.ubDifficultyLevel=DIF_LEVEL_EASY;InitNewGame();SetPendingNewScreen(MAP_SCREEN);}catch(...){v2Error("fresh init failed");stage=4;return true;}
+        stage=1;frames=0;return false;
+    }
+    if(stage==1&&guiCurrentScreen==MAP_SCREEN){
+        if(++frames<5)return false;
+        SetCurrentWorldSector(SGPSector(9,1));EnterTacticalScreen();stage=2;frames=0;return false;
+    }
+    if((stage==1||stage==2)&&guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded){
+        // Discard all locally generated actors and items from original sector entry.
+        SetSelectedMan(nullptr);TrashAllSoldiers();
+        for(size_t i=0;i<gWorldItems.size();++i)if(gWorldItems[i].fExists)RemoveItemFromPool(gWorldItems[i]);
+        stage=3;v2Ready=true;
+        std::ofstream("/sc13-v2-ready")<<gsRenderCenterX<<' '<<gsRenderCenterY<<' '<<guiGameCycleCounter<<' '<<GetWorldTotalSeconds();
+    }
+    if(stage==4)return true;
+    if(stage!=3)return false;
+    return v2Apply();
+}
+}
+// Local static/rendered geometry only. Used by the presentation test;
+// never reads a native authoritative campaign or any hidden information.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2DoorState(int grid){
+    if(!v2Ready||grid<0||grid>=WORLD_MAX)return -1;
+    return CoopReplicaDoorState(grid);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2RoomState(int room){
+    if(!v2Ready)return -1;return v2RoomState(room);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Draw(){
+    if(!v2Ready)return 0;return v2Apply()?1:0;
+}
+
+// Read the original local item description for an already projected item.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2ItemName(int id){
+    if(!v2Ready||id<=0||id>65535)return 0;
+    const auto* item=GCM->getItem(uint16_t(id),ItemSystem::nothrow);
+    if(!item)return 0;
+    EM_ASM({Module.sc13ReplicaItemLabel=UTF8ToString($0);},item->getShortName().c_str());
+    return 1;
+}
+
+// Explicit local-coordinate query, no simulation or server authority here.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Grid(int x,int y){
+    if(!v2Ready||x<g_ui.m_VIEWPORT_START_X||x>=g_ui.m_VIEWPORT_END_X||
+       y<g_ui.m_VIEWPORT_WINDOW_START_Y||y>=g_ui.m_VIEWPORT_WINDOW_END_Y)return -1;
+    INT16 wx,wy;
+    if(!GetTacticalScreenWorldCoords(x,y,&wx,&wy))return -1;
+    return (wy/CELL_Y_SIZE)*WORLD_COLS+wx/CELL_X_SIZE;
+}
+// QA-only roundtrip projection of a grid's centre into the current viewport.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2GridScreen(int grid){
+    if(!v2Ready||grid<0||grid>=WORLD_MAX)return -1;
+    INT16 wx,wy,x,y;
+    ConvertGridNoToCenterCellXY(grid,&wx,&wy);
+    CellXYToScreenXY(wx,wy,&x,&y);
+    y-=10;
+    if(sc13ReplicaV2Grid(x,y)!=grid)return -1;
+    return (int(x)<<16)|int(y);
+}
+
+// Local base map replacement only: do not run the strategic campaign or
+// acquire local enemies. The next frame will recreate authorized actors.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Sector(int x,int y,int z){
+    if(!v2Ready||x<1||x>16||y<1||y>16||z<0||z>3)return 0;
+    const SGPSector sector(x,y,z);
+    if(gWorldSector==sector)return 1;
+    try{
+        // Direct original map load exercises its tileset/world geometry
+        // without SetCurrentWorldSector's campaign arrival/AI processing.
+        return v2ReloadMap(sector)?1:0;
+    }catch(...){v2Error("local sector presentation failed");return 0;}
+}

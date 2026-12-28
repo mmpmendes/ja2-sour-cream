@@ -42,6 +42,9 @@ void ScheduleMeanwhileEvent(const SGPSector& sector, UINT16 trigger_event, UINT8
 void BeginMeanwhile(UINT8 ubMeanwhileID);
 
 void CheckForMeanwhileOKStart(void);
+// Co-op bridge only starts the original informational meanwhile OK notice.
+bool CoopMeanwhileNoticeActive();
+bool CoopAcknowledgeMeanwhileNotice();
 void EndMeanwhile(void);
 
 

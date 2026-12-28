@@ -13,6 +13,7 @@
 #include "MercTextBox.h"
 #include "Text.h"
 #include "ScreenIDs.h"
+#include "JAScreens.h"
 #include "Animation_Data.h"
 #include "Video.h"
 #include "Message.h"
@@ -177,6 +178,21 @@ static void SurrenderMessageBoxCallBack(MessageBoxReturnValue const ubExitValue)
 	}
 }
 
+
+bool CoopSurrenderOfferPending()
+{
+    return guiCurrentScreen==MSG_BOX_SCREEN&&gfInMsgBox&&gMsgBox.usFlags==MSG_BOX_FLAG_YESNO&&
+        gMsgBox.ExitCallback==SurrenderMessageBoxCallBack&&gMsgBox.bHandled==MSG_BOX_RETURN_NONE;
+}
+
+bool CoopRespondSurrenderOffer(bool accept)
+{
+    if(!CoopSurrenderOfferPending())return false;
+    // Exactly the original message box button result. The ordinary screen
+    // loop invokes the original callback and performs any capture.
+    gMsgBox.bHandled=accept?MSG_BOX_RETURN_YES:MSG_BOX_RETURN_NO;
+    return true;
+}
 
 static void ShutDownQuoteBox(BOOLEAN fForce)
 {

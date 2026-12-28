@@ -14,6 +14,8 @@
 #include "Message.h"
 #include "Text.h"
 #include "TeamTurns.h"
+#include "CoopRoundState.h"
+#include "CoopGroupOwner.h"
 #include "Smell.h"
 #include "Game_Clock.h"
 #include "GameSettings.h"
@@ -139,7 +141,13 @@ void StartPlayerTeamTurn( BOOLEAN fDoBattleSnd, BOOLEAN fEnteringCombatMode )
 
 	if ( !fEnteringCombatMode )
 	{
-		CheckForEndOfCombatMode( TRUE );
+        // The original unseen-turn counter refers to the whole player
+        // faction, not to the number of people controlling that faction.
+        bool increment=true;
+        const auto& schedule=CoopRounds::state;
+        if(schedule.active()&&schedule.current().kind==CoopInitiative::Kind::Player)
+            for(unsigned i=0;i<schedule.index;++i)if(schedule.turns[i].kind==CoopInitiative::Kind::Player){increment=false;break;}
+		CheckForEndOfCombatMode(increment?TRUE:FALSE);
 	}
 
 
@@ -177,6 +185,53 @@ static void FreezeInterfaceForEnemyTurn(void)
 
 
 static void EndInterrupt(BOOLEAN fMarkInterruptOccurred);
+// Original StartInterrupt marks each earned player soldier as not moved.
+// A cooperative interrupt grants authority only to the owners of those
+// soldiers, beginning with the normally selected original interrupter.
+static bool CoopEligibleInterrupter(const SOLDIERTYPE& s)
+{
+    return s.bActive&&s.bInSector&&s.bLife>=OKLIFE&&!s.bCollapsed&&!s.bMoved&&
+        s.bTeam==OUR_TEAM&&CoopGroupOwner::owner(s.ubProfile)>0;
+}
+int CoopInterruptOwner()
+{
+    if(!CoopRounds::state.enabled||!INTERRUPT_QUEUED||gTacticalStatus.ubCurrentTeam!=OUR_TEAM)return 0;
+    const auto* selected=GetSelectedMan();
+    if(selected&&CoopEligibleInterrupter(*selected))return CoopGroupOwner::owner(selected->ubProfile);
+    CFOR_EACH_IN_TEAM(s,OUR_TEAM)if(CoopEligibleInterrupter(*s))return CoopGroupOwner::owner(s->ubProfile);
+    return 0;
+}
+static void RecordPassedInterrupt(SOLDIERTYPE& s)
+{
+    // Exact original rule (used by the original EndInterrupt below too).
+    if(s.bInSector&&!s.bMoved&&s.bActionPoints==s.bIntStartAPs){
+        const UINT8 minAP=MinAPsToAttack(&s,s.sLastTarget,FALSE);
+        if(0<minAP&&minAP<=s.bActionPoints)s.bPassedLastInterrupt=TRUE;
+    }
+}
+bool CoopFinishOwnedInterrupt(int slot)
+{
+    if(slot<=0||CoopInterruptOwner()!=slot)return false;
+    SOLDIERTYPE* next=nullptr;
+    FOR_EACH_IN_TEAM(s,OUR_TEAM)if(CoopEligibleInterrupter(*s)&&CoopGroupOwner::owner(s->ubProfile)!=slot){next=s;break;}
+    if(!next){
+        // The last eligible owner finishes the real original interrupt:
+        // its queue, previous bMoved flags and original interrupted side
+        // are restored by EndInterrupt. The round cursor does not move.
+        EndTurn(ENEMY_TEAM);
+        return true;
+    }
+    FOR_EACH_IN_TEAM(s,OUR_TEAM)if(CoopEligibleInterrupter(*s)&&CoopGroupOwner::owner(s->ubProfile)==slot){
+        RecordPassedInterrupt(*s);
+        s->bMoved=TRUE;
+    }
+    SelectSoldier(next,SELSOLDIER_FORCE_RESELECT);
+    fInterfacePanelDirty=DIRTYLEVEL2;
+    InitPlayerUIBar(TRUE);
+    return true;
+}
+
+static bool CoopAdvanceScheduledTurn();
 
 
 void EndTurn( UINT8 ubNextTeam )
@@ -211,6 +266,9 @@ void EndTurn( UINT8 ubNextTeam )
 		{
 			// Only do this for mercs that are actually in this sector
 			if (!s->bInSector) continue;
+            if(CoopRounds::state.active()&&gTacticalStatus.ubCurrentTeam==OUR_TEAM&&
+               CoopRounds::state.current().kind==CoopInitiative::Kind::Player&&
+               CoopGroupOwner::owner(s->ubProfile)!=CoopRounds::state.current().id)continue;
 
 			s->bMoved = TRUE;
 			// Cancel merc movement if continue path was not used
@@ -222,10 +280,10 @@ void EndTurn( UINT8 ubNextTeam )
 			}
 		}
 
-		gTacticalStatus.ubCurrentTeam  = ubNextTeam;
-
-		BeginTeamTurn( gTacticalStatus.ubCurrentTeam );
-
+        if(!CoopAdvanceScheduledTurn()){
+		    gTacticalStatus.ubCurrentTeam  = ubNextTeam;
+		    BeginTeamTurn( gTacticalStatus.ubCurrentTeam );
+        }
 		BetweenTurnsVisibilityAdjustments();
 	}
 }
@@ -246,8 +304,10 @@ void EndAITurn( void )
 			s->bOldLife = s->bLife;
 		}
 
-		gTacticalStatus.ubCurrentTeam++;
-		BeginTeamTurn( gTacticalStatus.ubCurrentTeam );
+        if(!CoopAdvanceScheduledTurn()&&!(CoopRounds::state.enabled&&CoopStartScheduledCombat(false))){
+		    gTacticalStatus.ubCurrentTeam++;
+		    BeginTeamTurn( gTacticalStatus.ubCurrentTeam );
+        }
 	}
 }
 
@@ -295,93 +355,155 @@ static void EndTurnEvents(void)
 }
 
 
-void BeginTeamTurn( UINT8 ubTeam )
+// The original faction start is shared by solo and cooperative turns.
+// Only OUR_TEAM is subdivided by ownership. No new AP or AI simulation.
+static bool BeginOriginalTeamSlice(UINT8 ubTeam,int owner=0,bool decay=true,bool entering=false)
 {
-	while( 1 )
-	{
-		if ( ubTeam > LAST_TEAM )
-		{
-			// End turn!!
-			ubTeam = OUR_TEAM;
-			gTacticalStatus.ubCurrentTeam = OUR_TEAM;
-			EndTurnEvents();
+    if(!entering){
+        BeginLoggingForBleedMeToos(TRUE);
+        if(decay)DecayPublicOpplist(ubTeam);
+        FOR_EACH_IN_TEAM(i,ubTeam){
+            SOLDIERTYPE& s=*i;
+            if(s.bLife<=0)continue;
+            bool omitted=false;
+            if(owner){
+                if(!s.bInSector)continue;
+                const int memberOwner=CoopGroupOwner::owner(s.ubProfile);
+                if(memberOwner!=owner){
+                    // An incapacitated player has no initiative slot, but the
+                    // original faction turn still needs to process bleeding,
+                    // recovery and other native turn events exactly once.
+                    // Only the first scheduled player slice performs these
+                    // events for owners absent from the entire round order.
+                    const auto& schedule=CoopRounds::state;
+                    omitted=decay&&memberOwner>0&&std::none_of(schedule.turns.begin(),schedule.turns.end(),[&](const auto& t){return t.kind==CoopInitiative::Kind::Player&&t.id==memberOwner;});
+                    if(!omitted)continue;
+                }
+            }
+            const int priorLife=s.bLife,priorBleeding=s.bBleeding;
+            EVENT_BeginMercTurn(s);
+            if(omitted)SLOGI("SC13 native omitted owner round {} profile {} life {}->{} bleeding {}->{}",CoopRounds::state.round,int(s.ubProfile),priorLife,int(s.bLife),priorBleeding,int(s.bBleeding));
+        }
+        if(gTacticalStatus.bBoxingState==LOST_ROUND||gTacticalStatus.bBoxingState==WON_ROUND||gTacticalStatus.bBoxingState==DISQUALIFIED)return true;
+        BeginLoggingForBleedMeToos(FALSE);
+    }
+    if(ubTeam==OUR_TEAM){
+        ClearAIExposedTileMap();
+        if(gTacticalStatus.uiFlags&INCOMBAT){
+            if(owner){
+                SOLDIERTYPE* selected=nullptr;
+                FOR_EACH_IN_TEAM(s,OUR_TEAM)if(s->bInSector){
+                    if(CoopGroupOwner::owner(s->ubProfile)!=owner)s->bMoved=TRUE;
+                    else if(s->bLife>=OKLIFE&&s->bActionPoints>0&&!s->bCollapsed){
+                        if(entering)s->bMoved=FALSE;
+                        if(!selected)selected=s;
+                    }
+                }
+                if(!selected)return false;
+                SelectSoldier(selected,SELSOLDIER_FORCE_RESELECT);
+            }
+            StartPlayerTeamTurn(!entering,entering);
+        }
+        return true;
+    }
+    if(ubTeam==ENEMY_TEAM&&(gTacticalStatus.uiFlags&INCOMBAT)&&gamepolicy(avoid_light_tiles_at_night))BuildAIExposedTileMap();
+    if(BuildAIListForTeam(ubTeam)){
+        SOLDIERTYPE* const s=RemoveFirstAIListEntry();
+        if(s){
+            fInterfacePanelDirty=DIRTYLEVEL2;
+            AddTopMessage(COMPUTER_TURN_MESSAGE);
+            StartNPCAI(*s);
+            return true;
+        }
+    }
+    return false;
+}
 
-		}
-		else if (!IsTeamActive(ubTeam))
-		{
-			// inactive team, skip to the next one
-			ubTeam++;
-			gTacticalStatus.ubCurrentTeam++;
-			// skip back to the top, as we are processing another team now.
-			continue;
-		}
+static std::vector<CoopInitiative::Participant> CoopPresentParticipants()
+{
+    using namespace CoopInitiative;
+    std::vector<Participant> result;
+    FOR_EACH_SOLDIER(s){
+        if(!s->bActive||!s->bInSector||s->bLife<OKLIFE||s->bCollapsed||s->ubBodyType==CROW||
+           (s->uiStatusFlags&SOLDIER_VEHICLE)||AM_AN_EPC(s))continue;
+        Kind kind;int id;
+        if(s->bTeam==OUR_TEAM){
+            id=CoopGroupOwner::owner(s->ubProfile);
+            if(id<1||id>10)continue;
+            kind=Kind::Player;
+        }else{
+            if(s->bTeam>LAST_TEAM||s->bNeutral)continue;
+            kind=s->bTeam==MILITIA_TEAM?Kind::AlliedFaction:Kind::EnemyFaction;
+            id=s->bTeam;
+        }
+        auto it=std::find_if(result.begin(),result.end(),[&](const auto& p){return p.kind==kind&&p.id==id;});
+        if(it==result.end()){result.push_back({kind,static_cast<uint8_t>(id),{}});it=std::prev(result.end());}
+        it->effectiveAgility.push_back(static_cast<uint8_t>(std::clamp<int>(EffectiveAgility(s),0,100)));
+    }
+    return result;
+}
 
+static bool CoopBeginCurrent(bool entering)
+{
+    using namespace CoopInitiative;
+    auto& schedule=CoopRounds::state;
+    // A skipped original AI faction may be empty even after it was
+    // combat-capable at round start. Never spin an empty schedule.
+    for(unsigned attempts=0;attempts<32&&schedule.active();++attempts){
+        if(!(gTacticalStatus.uiFlags&INCOMBAT)){schedule.stop();return true;}
+        const auto turn=schedule.current();
+        const int owner=turn.kind==Kind::Player?turn.id:0;
+        const UINT8 team=owner?OUR_TEAM:turn.id;
+        gTacticalStatus.ubCurrentTeam=team;
+        bool decay=true;
+        if(owner)for(unsigned j=0;j<schedule.index;++j)if(schedule.turns[j].kind==Kind::Player){decay=false;break;}
+        const auto present=CoopPresentParticipants();
+        // A scheduled owner may have become incapacitated before their slot.
+        // Refresh their real surviving units even if selecting an actor fails.
+        if(owner||std::any_of(present.begin(),present.end(),[&](const auto& p){return p.kind==turn.kind&&p.id==turn.id;})){
+            if(!owner)FreezeInterfaceForEnemyTurn();
+            if(BeginOriginalTeamSlice(team,owner,decay,entering&&owner!=0))return true;
+        }
+        entering=false;
+        if(!schedule.advance()){
+            EndTurnEvents();if(!schedule.active()||!(gTacticalStatus.uiFlags&INCOMBAT))return true;schedule.nextRound(CoopPresentParticipants());
+        }
+    }
+    CheckForEndOfCombatMode(FALSE);
+    if(!(gTacticalStatus.uiFlags&INCOMBAT))schedule.stop();
+    return true;
+}
 
-		BeginLoggingForBleedMeToos( TRUE );
+bool CoopStartScheduledCombat(bool entering)
+{
+    auto& schedule=CoopRounds::state;
+    if(!schedule.enabled||!(gTacticalStatus.uiFlags&INCOMBAT)||AreInMeanwhile()||gTacticalStatus.bBoxingState!=NOT_BOXING)return false;
+    auto participants=CoopPresentParticipants();
+    if(!std::any_of(participants.begin(),participants.end(),[](const auto& p){return p.kind==CoopInitiative::Kind::Player;}))return false;
+    schedule.start(participants);
+    return CoopBeginCurrent(entering);
+}
 
-		// decay team's public opplist
-		DecayPublicOpplist( ubTeam );
+static bool CoopAdvanceScheduledTurn()
+{
+    auto& schedule=CoopRounds::state;
+    if(!schedule.active())return false;
+    if(!(gTacticalStatus.uiFlags&INCOMBAT)){schedule.stop();return true;}
+    if(!schedule.advance()){EndTurnEvents();if(!schedule.active()||!(gTacticalStatus.uiFlags&INCOMBAT))return true;schedule.nextRound(CoopPresentParticipants());}
+    return CoopBeginCurrent(false);
+}
 
-		FOR_EACH_IN_TEAM(i, ubTeam)
-		{
-			SOLDIERTYPE& s = *i;
-			if (s.bLife <= 0) continue;
-			// decay personal opplist, and refresh APs and BPs
-			EVENT_BeginMercTurn(s);
-		}
-
-		if (gTacticalStatus.bBoxingState == LOST_ROUND || gTacticalStatus.bBoxingState == WON_ROUND || gTacticalStatus.bBoxingState == DISQUALIFIED )
-		{
-			// we have no business being in here any more!
-			return;
-		}
-
-		BeginLoggingForBleedMeToos( FALSE );
-
-
-
-		if (ubTeam == OUR_TEAM )
-		{
-			// the snapshot is about to go stale
-			ClearAIExposedTileMap();
-
-			// ATE: Check if we are still in a valid battle...
-			// ( they could have blead to death above )
-			if ( ( gTacticalStatus.uiFlags & INCOMBAT ) )
-			{
-				StartPlayerTeamTurn( TRUE, FALSE );
-			}
-			break;
-		}
-		else
-		{
-			// snapshot before the enemy moves
-			if ( ubTeam == ENEMY_TEAM && ( gTacticalStatus.uiFlags & INCOMBAT )
-				&& gamepolicy(avoid_light_tiles_at_night) )
-			{
-				BuildAIExposedTileMap();
-			}
-
-			// Set First enemy merc to AI control
-			if ( BuildAIListForTeam( ubTeam ) )
-			{
-				SOLDIERTYPE* const s = RemoveFirstAIListEntry();
-				if (s != NULL)
-				{
-					// Dirty panel interface!
-					fInterfacePanelDirty = DIRTYLEVEL2;
-					AddTopMessage(COMPUTER_TURN_MESSAGE);
-					StartNPCAI(*s);
-					return;
-				}
-			}
-
-			// This team is dead/inactive/being skipped in boxing
-			// skip back to the top to process the next team
-			ubTeam++;
-			gTacticalStatus.ubCurrentTeam++;
-		}
-	}
+void BeginTeamTurn(UINT8 ubTeam)
+{
+    while(1){
+        if(ubTeam>LAST_TEAM){
+            ubTeam=OUR_TEAM;gTacticalStatus.ubCurrentTeam=OUR_TEAM;EndTurnEvents();
+        }else if(!IsTeamActive(ubTeam)){
+            ++ubTeam;++gTacticalStatus.ubCurrentTeam;continue;
+        }
+        if(BeginOriginalTeamSlice(ubTeam))return;
+        ++ubTeam;++gTacticalStatus.ubCurrentTeam;
+    }
 }
 
 void DisplayHiddenInterrupt( SOLDIERTYPE * pSoldier )
@@ -694,7 +816,6 @@ static void StartInterrupt(void)
 static void EndInterrupt(BOOLEAN fMarkInterruptOccurred)
 {
 	BOOLEAN					fFound;
-	UINT8						ubMinAPsToAttack;
 
 	for (INT32 cnt = gubOutOfTurnPersons; cnt > 0; --cnt)
 	{
@@ -714,17 +835,7 @@ static void EndInterrupt(BOOLEAN fMarkInterruptOccurred)
 	}
 
 	// Loop through all mercs and see if any passed on this interrupt
-	FOR_EACH_IN_TEAM(s, gTacticalStatus.ubCurrentTeam)
-	{
-		if (s->bInSector && !s->bMoved && s->bActionPoints == s->bIntStartAPs)
-		{
-			ubMinAPsToAttack = MinAPsToAttack(s, s->sLastTarget, FALSE);
-			if (0 < ubMinAPsToAttack && ubMinAPsToAttack <= s->bActionPoints)
-			{
-				s->bPassedLastInterrupt = TRUE;
-			}
-		}
-	}
+	FOR_EACH_IN_TEAM(s, gTacticalStatus.ubCurrentTeam)RecordPassedInterrupt(*s);
 
 	if ( !EveryoneInInterruptListOnSameTeam() )
 	{

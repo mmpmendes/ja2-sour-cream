@@ -24,6 +24,7 @@
 
 #include <string_theory/format>
 #include <string_theory/string>
+#include <stdexcept>
 
 
 #define HISTORY_QUEST_TEXT_SIZE 80
@@ -637,6 +638,29 @@ static ST::string ProcessHistoryTransactionString(const HistoryUnit* h)
 	return {};
 }
 
+
+std::vector<CoopQuestHistoryEntry> CoopReadQuestHistory()
+{
+    // Use the same on-disk records and strings as the original laptop page.
+    // Do not call OpenAndReadHistoryFile, which mutates its global UI list.
+    std::vector<CoopQuestHistoryEntry> result;
+    auto* const files=GCM->tempFiles();
+    if(!files->exists(HISTORY_DATA_FILE))return result;
+    AutoSGPFile f(files->openForReading(HISTORY_DATA_FILE));
+    const auto size=f->size();
+    if(size%SIZE_OF_HISTORY_FILE_RECORD||size>SIZE_OF_HISTORY_FILE_RECORD*65536U)throw std::runtime_error("Invalid original quest history size");
+    for(unsigned i=0;i<size/SIZE_OF_HISTORY_FILE_RECORD;++i){
+        BYTE data[SIZE_OF_HISTORY_FILE_RECORD];f->read(data);DataReader d{data};
+        HistoryUnit entry{};entry.ubCode=d.readU8();entry.ubSecondCode=d.readU8();entry.uiDate=d.readU32();
+        entry.sSector.x=d.read<INT16>();entry.sSector.y=d.read<INT16>();entry.sSector.z=d.read<INT8>();d.skip(1);
+        if(entry.ubCode!=HISTORY_QUEST_STARTED&&entry.ubCode!=HISTORY_QUEST_FINISHED)continue;
+        if(entry.ubSecondCode>=MAX_QUESTS||result.size()>=256)throw std::runtime_error("Invalid original quest history record");
+        const bool finished=entry.ubCode==HISTORY_QUEST_FINISHED;
+        result.push_back({i,entry.uiDate,finished,!finished&&gubQuest[entry.ubSecondCode]==QUESTINPROGRESS,
+            entry.sSector.IsValid()?GetSectorIDString(entry.sSector,TRUE):ST::string(pHistoryLocations),ProcessHistoryTransactionString(&entry)});
+    }
+    return result;
+}
 
 // look at what page we are viewing, enable and disable buttons as needed
 static void SetHistoryButtonStates(void)

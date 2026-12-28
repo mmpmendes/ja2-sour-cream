@@ -1,4 +1,6 @@
 #include "Mercs_Files.h"
+#include "Mercs_No_Account.h"
+#include "Overhead.h"
 #include "AIMMembers.h"
 #include "Assignments.h"
 #include "Button_System.h"
@@ -399,12 +401,55 @@ static void DisplayMercsStats(MERCPROFILESTRUCT const& p)
 }
 
 
+static INT8 OriginalMercHire(ProfileID ubMercID)
+{
+	MERC_HIRE_STRUCT HireMercStruct{};
+	HireMercStruct.ubProfileID = ubMercID;
+	HireMercStruct.bWhatKindOfMerc = MERC_TYPE__MERC;
+
+
+	//HireMercStruct.fCopyProfileItemsOver = gfBuyEquipment;
+
+	HireMercStruct.fCopyProfileItemsOver = TRUE;
+
+	HireMercStruct.iTotalContractLength = 1;
+
+	//Specify where the merc is to appear
+	HireMercStruct.sSector                   = g_merc_arrive_sector;
+	HireMercStruct.fUseLandingZoneForArrival = TRUE;
+
+	HireMercStruct.uiTimeTillMercArrives = GetMercArrivalTimeOfDay( );// + ubMercID
+
+
+	//Set the time and ID of the last hired merc will arrive
+	//LaptopSaveInfo.sLastHiredMerc.iIdOfMerc = HireMercStruct.ubProfileID;
+	//LaptopSaveInfo.sLastHiredMerc.uiArrivalTime = HireMercStruct.uiTimeTillMercArrives;
+
+
+	return HireMerc(HireMercStruct);
+}
+
+bool CoopMercHireAvailable(ProfileID pid)
+{
+	if(!CoopMercSiteAvailable()||pid>=NUM_PROFILES||FindSoldierByProfileIDOnPlayerTeam(pid)||NumberOfMercsOnPlayerTeam()>=18)return false;
+	if(LaptopSaveInfo.gubPlayersMercAccountStatus!=MERC_ACCOUNT_VALID&&
+	   LaptopSaveInfo.gubPlayersMercAccountStatus!=MERC_ACCOUNT_VALID_FIRST_WARNING)return false;
+	bool unlocked=false;
+	for(auto listing:GCM->getMERCListings())
+		if(listing->index<=LaptopSaveInfo.gubLastMercIndex&&GetProfileIDFromMERCListing(listing)==pid){unlocked=true;break;}
+	const auto& p=GetProfile(pid);
+	return unlocked&&IsMercHireable(p)&&!IsMercDead(p)&&p.sSalary>0&&p.iMercMercContractLength==0;
+}
+
+bool CoopMercHire(ProfileID pid)
+{
+	return CoopMercHireAvailable(pid)&&OriginalMercHire(pid)==MERC_HIRE_OK;
+}
+
 static BOOLEAN MercFilesHireMerc(UINT8 ubMercID)
 {
-	MERC_HIRE_STRUCT HireMercStruct;
 	INT8	bReturnCode;
 
-	HireMercStruct = MERC_HIRE_STRUCT{};
 	MERCPROFILESTRUCT& p = GetProfile(ubMercID);
 
 	//if the ALT key is down
@@ -428,29 +473,7 @@ static BOOLEAN MercFilesHireMerc(UINT8 ubMercID)
 		return(FALSE);
 	}
 
-	HireMercStruct.ubProfileID = ubMercID;
-	HireMercStruct.bWhatKindOfMerc = MERC_TYPE__MERC;
-
-
-	//HireMercStruct.fCopyProfileItemsOver = gfBuyEquipment;
-
-	HireMercStruct.fCopyProfileItemsOver = TRUE;
-
-	HireMercStruct.iTotalContractLength = 1;
-
-	//Specify where the merc is to appear
-	HireMercStruct.sSector                   = g_merc_arrive_sector;
-	HireMercStruct.fUseLandingZoneForArrival = TRUE;
-
-	HireMercStruct.uiTimeTillMercArrives = GetMercArrivalTimeOfDay( );// + ubMercID
-
-
-	//Set the time and ID of the last hired merc will arrive
-	//LaptopSaveInfo.sLastHiredMerc.iIdOfMerc = HireMercStruct.ubProfileID;
-	//LaptopSaveInfo.sLastHiredMerc.uiArrivalTime = HireMercStruct.uiTimeTillMercArrives;
-
-
-	bReturnCode = HireMerc(HireMercStruct);
+	bReturnCode = OriginalMercHire(ubMercID);
 	//already have 20 mercs on the team
 	if( bReturnCode == MERC_HIRE_OVER_20_MERCS_HIRED )
 	{

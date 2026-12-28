@@ -1,0 +1,120 @@
+{
+  "oneEngineOneState": true,
+  "revisionAfterSingleStep": "2438",
+  "independentCamera": true,
+  "independentLocalSelection": true,
+  "renderRequests": 65,
+  "initial": [
+    {
+      "x": 705,
+      "y": 305,
+      "hash": "c380ae5b1fd28c72d87ac71a78bb2dc66eec7f7406fcec89875e0f9932df7e18",
+      "revision": "2437",
+      "label": "Alpha"
+    },
+    {
+      "x": 885,
+      "y": 485,
+      "hash": "201ea21c8f9c54abc0f1eff3d720bb90872b09d2e6ae29101fb9eeb55e3e7243",
+      "revision": "2437",
+      "label": "Bravo"
+    }
+  ],
+  "afterPan": [
+    {
+      "x": 775,
+      "y": 365,
+      "hash": "93dbb83471d5d5cb8032b9d23fdd2a1f5cf8d3ab3fae90a84762f9bc7ac76ef0",
+      "revision": "2437",
+      "label": "Alpha"
+    },
+    {
+      "x": 885,
+      "y": 485,
+      "hash": "201ea21c8f9c54abc0f1eff3d720bb90872b09d2e6ae29101fb9eeb55e3e7243",
+      "revision": "2437",
+      "label": "Bravo"
+    }
+  ],
+  "engineMs": {
+    "median": 8.241,
+    "p95": 8.928,
+    "min": 7.376,
+    "max": 9.223
+  },
+  "bridgeMs": {
+    "median": 93.08045300000003,
+    "p95": 101.16818400000011,
+    "min": 86.508828,
+    "max": 109.27888900000016
+  },
+  "pngBytes": {
+    "median": 276216,
+    "p95": 287943,
+    "min": 261114,
+    "max": 287943
+  },
+  "averagePngBytes": 275963,
+  "base_commit": "6d4cb3c08261a0283585213cf23c023384eae826",
+  "campaign_fixture": {
+    "profiles": [
+      {
+        "profile": 51,
+        "nickname": "Alpha",
+        "agility": 61
+      },
+      {
+        "profile": 52,
+        "nickname": "Bravo",
+        "agility": 79
+      }
+    ],
+    "balance_before": 45000,
+    "balance_after": 39000,
+    "save_reload": "distinct IDs, attributes, assignments and balance unchanged across new process",
+    "source_fixture_sha256_preserved": true,
+    "both_in_transit": true
+  },
+  "native_unit_tests": {
+    "passed": 165,
+    "failed": 0,
+    "IMP_specific_passed": 3
+  },
+  "engine_rss_kib_before_after": [
+    73944,
+    75048
+  ],
+  "single_frame_codec_sample": [
+    {
+      "codec": "PNG",
+      "bytes": 271768,
+      "median_encode_ms": 19.34
+    },
+    {
+      "codec": "WebP q80",
+      "bytes": 52918,
+      "median_encode_ms": 24.52
+    },
+    {
+      "codec": "WebP q90",
+      "bytes": 86988,
+      "median_encode_ms": 28.53
+    },
+    {
+      "codec": "WebP lossless",
+      "bytes": 123736,
+      "median_encode_ms": 68.15
+    },
+    {
+      "codec": "JPEG q85",
+      "bytes": 66856,
+      "median_encode_ms": 0.77
+    }
+  ],
+  "limitations": [
+    "camera-only prototype with a paused world and one explicit game-loop step",
+    "local browser selection is a test overlay, not in-engine per-user controls",
+    "no audio, no production or WAN, no actual multiplayer combat",
+    "full renderer purity and live per-player UI/audio/render transport not proven"
+  ]
+}

@@ -225,7 +225,26 @@ void PrintImpText(void)
 }
 
 
-static void OffSetQuestionForFemaleSpecificQuestions(INT32* iCurrentOffset);
+static void OffSetQuestionForFemaleSpecificQuestions(INT32* iCurrentOffset, INT32 question);
+
+static INT32 IMPQuestionOffset(INT32 question, bool male)
+{
+	INT32 offset = 0;
+	for (INT32 i = 0; i < question; ++i) offset += iIMPQuestionLengths[i];
+	if (!male) OffSetQuestionForFemaleSpecificQuestions(&offset, question);
+	return offset;
+}
+
+std::vector<ST::string> ReadIMPQuestionRecords(int question, bool male)
+{
+	if (question < 0 || question >= 16) return {};
+	EDTFile texts(EDTFile::IMP_TEXTS);
+	std::vector<ST::string> records;
+	const auto offset = IMPQuestionOffset(question, male);
+	for (int i = 0; i < iIMPQuestionLengths[question]; ++i)
+		records.push_back(texts.at(IMP_QUESTION_1 + offset + i, 0));
+	return records;
+}
 
 
 static void PrintIMPPersonalityQuizQuestionAndAnswers(void)
@@ -235,20 +254,7 @@ static void PrintIMPPersonalityQuizQuestionAndAnswers(void)
 		return;
 	}
 
-	INT32 iOffset = 0;
-
-	// how far into text is the question?
-	for (INT32 iCounter = 0; iCounter < giCurrentPersonalityQuizQuestion; iCounter++)
-	{
-		// incrment until question is found
-		iOffset += iIMPQuestionLengths[iCounter];
-	}
-
-	// handle any female specifc questions
-	if (!fCharacterIsMale)
-	{
-		OffSetQuestionForFemaleSpecificQuestions(&iOffset);
-	}
+	const INT32 iOffset = IMPQuestionOffset(giCurrentPersonalityQuizQuestion, fCharacterIsMale);
 
 	// how many answers are there?
 	INT32 n = iIMPQuestionLengths[giCurrentPersonalityQuizQuestion];
@@ -270,11 +276,11 @@ static void PrintIMPPersonalityQuizQuestionAndAnswers(void)
 }
 
 
-static void OffSetQuestionForFemaleSpecificQuestions(INT32* iCurrentOffset)
+static void OffSetQuestionForFemaleSpecificQuestions(INT32* iCurrentOffset, INT32 question)
 {
 	// find the extra
 	INT32 iExtraOffSet = 0;
-	switch (giCurrentPersonalityQuizQuestion)
+	switch (question)
 	{
 		case 13: iExtraOffSet += iIMPQuestionLengths[9]; /* FALLTHROUGH */
 		case  9: iExtraOffSet += iIMPQuestionLengths[8]; /* FALLTHROUGH */

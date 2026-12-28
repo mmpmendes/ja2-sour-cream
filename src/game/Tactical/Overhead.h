@@ -342,6 +342,8 @@ void SetSoldierNonNeutral( SOLDIERTYPE * pSoldier );
 void SetSoldierNeutral( SOLDIERTYPE * pSoldier );
 
 void         CaptureTimerCallback(void);
+// Co-op bridge acknowledges only the original informational resolved-battle OK notice.
+bool CoopAcknowledgeResolvedBattleNotice(bool approvedSurrender=false);
 SOLDIERTYPE* FindNextActiveSquad(SOLDIERTYPE* pSoldier);
 
 extern BOOLEAN gfSurrendered;

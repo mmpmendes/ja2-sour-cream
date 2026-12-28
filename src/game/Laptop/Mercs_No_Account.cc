@@ -96,17 +96,33 @@ void RenderMercsNoAccount()
 }
 
 
+bool CoopMercSiteAvailable()
+{
+	if(LaptopSaveInfo.fMercSiteHasGoneDownYet&&!LaptopSaveInfo.fFirstVisitSinceServerWentDown)return false;
+	for(const auto bookmark:LaptopSaveInfo.iBookMarkList)if(bookmark==MERC_BOOKMARK)return true;
+	return false;
+}
+
+static bool OpenOriginalMercAccount()
+{
+	if(LaptopSaveInfo.gubPlayersMercAccountStatus!=MERC_NO_ACCOUNT)return false;
+	LaptopSaveInfo.gubPlayersMercAccountStatus=MERC_ACCOUNT_VALID;
+	LaptopSaveInfo.guiPlayersMercAccountNumber=Random(99999);
+	return true;
+}
+
+bool CoopMercOpenAccount()
+{
+	return CoopMercSiteAvailable()&&OpenOriginalMercAccount();
+}
+
 static void BtnOpenAccountBoxButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 {
 	if ((reason & MSYS_CALLBACK_REASON_POINTER_UP) &&
 		guiCurrentLaptopMode == LAPTOP_MODE_MERC_NO_ACCOUNT &&
 		LaptopSaveInfo.gubPlayersMercAccountStatus == MERC_NO_ACCOUNT)
 	{
-		//open an account
-		LaptopSaveInfo.gubPlayersMercAccountStatus = MERC_ACCOUNT_VALID;
-
-		//Get an account number
-		LaptopSaveInfo.guiPlayersMercAccountNumber = Random(99999);
+		if(!OpenOriginalMercAccount())return;
 
 		gusMercVideoSpeckSpeech = SPECK_QUOTE_THANK_PLAYER_FOR_OPENING_ACCOUNT;
 

@@ -23,6 +23,13 @@ void ResetMercAnnoyanceAtPlayer(ProfileID);
 void DisableNewMailMessage(void);
 void DisplayPopUpBoxExplainingMercArrivalLocationAndTime(void);
 
+// Shared original AIM business rules. The cooperative worker uses these
+// without entering the video UI; ordinary AIM calls the same hire routine.
+INT32 AimContractPrice(ProfileID pid,INT16 days,bool buyEquipment);
+bool AimCoopAvailable(ProfileID pid);
+INT8 AimHireContract(ProfileID pid,INT16 days,bool buyEquipment,INT32 total);
+
+
 
 // enumerated types used for the Video Conferencing Display
 enum AIMVideoMode

@@ -154,66 +154,105 @@ static BOOLEAN AddCharacterToPlayersTeam(void)
 	return HireMerc(HireMercStruct) == MERC_HIRE_OK;
 }
 
+// M0 local fixture only: use the existing IMP compilation and hiring pipeline,
+// including original cost/contract bookkeeping, without a multiplayer UI.
+bool M0CreateIMPsForProof(int count)
+{
+    auto* policy = const_cast<GamePolicy*>(GCM->getGamePolicy());
+    if(count!=2 && count!=4 && count!=10) return false;
+    policy->imp_max_characters=count;
+    if(GetNumberOfIMPCharactersCreated()!=0) return false;
+    for(int i=0;i<count;++i) {
+        if(!CanCreateAnotherIMPCharacter() || LaptopSaveInfo.iCurrentBalance<COST_OF_PROFILE) return false;
+        fLoadingCharacterForPreviousImpProfile=FALSE;
+        fCharacterIsMale=(i%2)==0;
+        iPortraitNumber=GetIMPPortraitIndex(fCharacterIsMale,0);
+        LaptopSaveInfo.iVoiceId=GetIMPVoiceIndex(fCharacterIsMale,0);
+        const char* fullNames[]={"M0 Alpha","M0 Bravo","M0 Charlie","M0 Delta","M0 Echo","M0 Foxtrot","M0 Golf","M0 Hotel","M0 India","M0 Juliet"};
+        const char* names[]={"Alpha","Bravo","Charlie","Delta","Echo","Foxtrot","Golf","Hotel","India","Juliet"};
+        pFullName=fullNames[i];pNickName=names[i];
+        iHealth=iStrength=iDexterity=iWisdom=iLeadership=55;
+        const int agility[]={61,79,67,73,71,65,68,72,76,64};iAgility=agility[i];
+        iMarksmanship=iMedical=iMechanical=iExplosives=55;
+        iSkillA=iSkillB=iPersonality=iAttitude=0;
+        auto profile=GetIMPSlotInProgress();
+        CreateACharacterFromPlayerEnteredStats();
+        if(!AddCharacterToPlayersTeam()) return false;
+        MarkIMPCharacterCreated(profile);
+        if(!FindSoldierByProfileID(profile)) return false;
+        AddTransactionToPlayersBook(IMP_PROFILE,profile,GetWorldTotalMin(),-COST_OF_PROFILE);
+        AddHistoryToPlayersLog(HISTORY_CHARACTER_GENERATED,0,GetWorldTotalMin(),SGPSector(-1,-1));
+    }
+    LaptopSaveInfo.sLastHiredMerc.iIdOfMerc=-1;
+    return GetNumberOfIMPCharactersCreated()==count;
+}
+
+// Shared original confirmation transaction, used by the normal IMP UI and the
+// isolated fresh-campaign bootstrap proof. No alternate hiring or pricing.
+ProfileID ConfirmCompiledIMPCharacter()
+{
+	if (!CanCreateAnotherIMPCharacter())
+	{
+		// already made as many I.M.P. characters as allowed, leave
+		return NO_PROFILE;
+	}
+
+	if (LaptopSaveInfo.iCurrentBalance < COST_OF_PROFILE)
+	{
+		// not enough
+		return NO_PROFILE;
+	}
+
+	// Taken before the slot is claimed, after which the first free slot is
+	// the next character's, not this one's.
+	ProfileID const profile = GetIMPSlotInProgress();
+
+	// line moved by CJC Nov 28 2002 to AFTER the check for money
+	if (!AddCharacterToPlayersTeam()) return NO_PROFILE; // only if merc hiring failed: no charge, give it another go
+
+	// holds the profile for the rest of the campaign
+	MarkIMPCharacterCreated(profile);
+
+	SOLDIERTYPE* const pSoldier = FindSoldierByProfileID(profile);
+	if (!pSoldier) return NO_PROFILE;
+
+	if (fLoadingCharacterForPreviousImpProfile && gamepolicy(imp_load_keep_inventory))
+	{
+		IMPSavedProfileLoadInventory(gMercProfiles[profile].zNickname, pSoldier);
+		// re-add letter, since it just got wiped and almost certainly is not present in the import
+		if (pSoldier->ubID == 0 && FindObj(pSoldier, LETTER) == NO_SLOT) {
+			CreateSpecialItem(pSoldier, LETTER);
+		}
+	}
+
+	// charge the player
+	AddTransactionToPlayersBook(IMP_PROFILE, profile, GetWorldTotalMin(), -COST_OF_PROFILE);
+	AddHistoryToPlayersLog(HISTORY_CHARACTER_GENERATED, 0, GetWorldTotalMin(), SGPSector(-1, -1));
+
+	fButtonPendingFlag = TRUE;
+	iCurrentImpPage = IMP_HOME_PAGE;
+
+	// send email notice, naming the character it reports on: by the time the mail
+	// arrives a further I.M.P. may be the one iVoiceId points at
+	if (GCM->getIMPPolicy()->sendsProfileResultsEmail())
+	{
+		AddFutureDayStrategicEvent(EVENT_DAY2_ADD_EMAIL_FROM_IMP, 60 * 7, profile, 2);
+	}
+
+	ResetCharacterStats();
+
+	//Display a popup msg box telling the user when and where the merc will arrive
+	//DisplayPopUpBoxExplainingMercArrivalLocationAndTime();
+
+	//reset the id of the last merc so we dont get the DisplayPopUpBoxExplainingMercArrivalLocationAndTime() pop up box in another screen by accident
+	LaptopSaveInfo.sLastHiredMerc.iIdOfMerc = -1;
+    return profile;
+}
+
 static void BtnIMPConfirmYes(GUI_BUTTON *btn, UINT32 reason)
 {
-	if (iCurrentImpPage == IMP_CONFIRM && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
-	{
-		if (!CanCreateAnotherIMPCharacter())
-		{
-			// already made as many I.M.P. characters as allowed, leave
-			return;
-		}
-
-		if (LaptopSaveInfo.iCurrentBalance < COST_OF_PROFILE)
-		{
-			// not enough
-			return;
-		}
-
-		// Taken before the slot is claimed, after which the first free slot is
-		// the next character's, not this one's.
-		ProfileID const profile = GetIMPSlotInProgress();
-
-		// line moved by CJC Nov 28 2002 to AFTER the check for money
-		if (!AddCharacterToPlayersTeam()) return; // only if merc hiring failed: no charge, give it another go
-
-		// holds the profile for the rest of the campaign
-		MarkIMPCharacterCreated(profile);
-
-		SOLDIERTYPE* const pSoldier = FindSoldierByProfileID(profile);
-		if (!pSoldier) return;
-
-		if (fLoadingCharacterForPreviousImpProfile && gamepolicy(imp_load_keep_inventory))
-		{
-			IMPSavedProfileLoadInventory(gMercProfiles[profile].zNickname, pSoldier);
-			// re-add letter, since it just got wiped and almost certainly is not present in the import
-			if (pSoldier->ubID == 0 && FindObj(pSoldier, LETTER) == NO_SLOT) {
-				CreateSpecialItem(pSoldier, LETTER);
-			}
-		}
-
-		// charge the player
-		AddTransactionToPlayersBook(IMP_PROFILE, profile, GetWorldTotalMin(), -COST_OF_PROFILE);
-		AddHistoryToPlayersLog(HISTORY_CHARACTER_GENERATED, 0, GetWorldTotalMin(), SGPSector(-1, -1));
-
-		fButtonPendingFlag = TRUE;
-		iCurrentImpPage = IMP_HOME_PAGE;
-
-		// send email notice, naming the character it reports on: by the time the mail
-		// arrives a further I.M.P. may be the one iVoiceId points at
-		if (GCM->getIMPPolicy()->sendsProfileResultsEmail())
-		{
-			AddFutureDayStrategicEvent(EVENT_DAY2_ADD_EMAIL_FROM_IMP, 60 * 7, profile, 2);
-		}
-
-		ResetCharacterStats();
-
-		//Display a popup msg box telling the user when and where the merc will arrive
-		//DisplayPopUpBoxExplainingMercArrivalLocationAndTime();
-
-		//reset the id of the last merc so we dont get the DisplayPopUpBoxExplainingMercArrivalLocationAndTime() pop up box in another screen by accident
-		LaptopSaveInfo.sLastHiredMerc.iIdOfMerc = -1;
-	}
+    if (iCurrentImpPage == IMP_CONFIRM && (reason & MSYS_CALLBACK_REASON_POINTER_UP))
+        ConfirmCompiledIMPCharacter();
 }
 
 

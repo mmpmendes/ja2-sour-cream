@@ -3380,6 +3380,14 @@ static void ToggleStealthMode(SOLDIERTYPE& s)
 }
 
 
+bool CoopSetStealthMode(SOLDIERTYPE& s, bool desired)
+{
+	if (AM_A_ROBOT(&s) || !s.bInSector || bool(s.bStealthMode) == desired) return false;
+	ToggleStealthMode(s);
+	return bool(s.bStealthMode) == desired;
+}
+
+
 static void HandleStealthChangeFromUIKeys()
 {
 	// If we have multiple guys selected, make all change stance!

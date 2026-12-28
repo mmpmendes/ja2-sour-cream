@@ -42,6 +42,12 @@ enum
 
 BOOLEAN	MercContractHandling( SOLDIERTYPE	*pSoldier, UINT8 ubDesiredAction );
 
+// Original AIM salary/renewal business rules; co-op replacement forfeits the
+// existing paid period, but keeps the same soldier and equipment.
+INT32 AimRenewalPrice(ProfileID pid,INT32 days);
+bool CoopAimRenewContract(SOLDIERTYPE& s,INT32 days,INT32 charge,bool replacement);
+
+
 void StrategicRemoveMerc(SOLDIERTYPE&);
 void MakeCharacterDialogueEventContractEnding(SOLDIERTYPE&, bool add_rehire_button);
 void MakeCharacterDialogueEventContractEndingNoAskEquip(SOLDIERTYPE&);

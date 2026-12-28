@@ -2803,7 +2803,7 @@ static ScreenID UIHandleIETOnTerrain(UI_EVENT* pUIEvent)
 
 
 static void SetUIbasedOnStance(SOLDIERTYPE* pSoldier, INT8 bNewStance);
-static BOOLEAN SoldierCanAffordNewStance(SOLDIERTYPE* pSoldier, UINT8 ubDesiredStance);
+BOOLEAN SoldierCanAffordNewStance(SOLDIERTYPE* pSoldier, UINT8 ubDesiredStance);
 
 
 void UIHandleSoldierStanceChange(SOLDIERTYPE* s, INT8 bNewStance)
@@ -3581,7 +3581,7 @@ BOOLEAN UIOkForItemPickup( SOLDIERTYPE *pSoldier, INT16 sGridNo )
 }
 
 
-static BOOLEAN SoldierCanAffordNewStance(SOLDIERTYPE* pSoldier, UINT8 ubDesiredStance)
+BOOLEAN SoldierCanAffordNewStance(SOLDIERTYPE* pSoldier, UINT8 ubDesiredStance)
 {
 	INT8  bCurrentHeight;
 	UINT8 bAP = 0, bBP = 0;

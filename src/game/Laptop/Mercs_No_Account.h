@@ -5,4 +5,8 @@ void EnterMercsNoAccount(void);
 void ExitMercsNoAccount(void);
 void RenderMercsNoAccount(void);
 
+// The original site and account gate, without video UI.
+bool CoopMercSiteAvailable();
+bool CoopMercOpenAccount();
+
 #endif

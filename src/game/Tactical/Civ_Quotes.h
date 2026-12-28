@@ -3,6 +3,9 @@
 
 #include "JA2Types.h"
 
+bool CoopSurrenderOfferPending();
+bool CoopRespondSurrenderOffer(bool accept);
+
 
 #define CIV_TYPE_NA		0
 #define CIV_TYPE_ADULT		1

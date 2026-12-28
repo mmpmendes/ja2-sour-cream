@@ -31,5 +31,9 @@ BOOLEAN NPCFirstDraw( SOLDIERTYPE * pSoldier, SOLDIERTYPE * pTargetSoldier );
 void SayCloseCallQuotes(void);
 
 void DisplayHiddenTurnbased(SOLDIERTYPE* pActingSoldier);
+// Returns true when the opt-in original co-op round scheduler owns combat.
+bool CoopStartScheduledCombat(bool entering);
+int CoopInterruptOwner();
+bool CoopFinishOwnedInterrupt(int slot);
 
 #endif

@@ -253,6 +253,7 @@ void ToggleLookCursorMode();
 void TogglePanMode();
 
 void UIHandleSoldierStanceChange(SOLDIERTYPE* s, INT8 bNewStance);
+BOOLEAN SoldierCanAffordNewStance(SOLDIERTYPE* pSoldier, UINT8 ubDesiredStance);
 MouseMoveState GetCursorMovementFlags();
 
 BOOLEAN HandleUIMovementCursor(SOLDIERTYPE*, MouseMoveState, UINT16 usMapPos, MoveUITarget);

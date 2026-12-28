@@ -6,6 +6,7 @@
 #include "RT_Time_Defines.h"
 #include "JAScreens.h"
 #include "ScreenIDs.h"
+#include "CoopAidJournal.h"
 
 
 #define NUM_SEC_PER_STRATEGIC_TURN ( NUM_SEC_IN_MIN * 15 )	// Every fifteen minutes
@@ -36,7 +37,11 @@ void HandleStrategicTurn(void)
 	if ( COUNTERDONE( STRATEGIC_OVERHEAD ) )
 	{
 		// if the game is paused, or we're in mapscreen and time is not being compressed
-		if (GamePaused() ||
+        // A cooperative realtime aid action advances ORIGINAL tactical
+        // service ticks only, never the strategic clock. The bridge keeps
+        // GamePaused and validates the world on the committed checkpoint.
+        const bool coopAid=CoopAidJournal::enabled&&CoopAidJournal::realtime&&guiCurrentScreen==GAME_SCREEN&&!(gTacticalStatus.uiFlags&INCOMBAT);
+		if ((GamePaused()&&!coopAid) ||
 				( ( guiCurrentScreen == MAP_SCREEN ) && !IsTimeBeingCompressed() ) )
 		{
 			// don't do any of this
@@ -44,7 +49,7 @@ void HandleStrategicTurn(void)
 		}
 
 		//Kris -- What to do?
-		if( giTimeCompressMode == NOT_USING_TIME_COMPRESSION )
+		if( giTimeCompressMode == NOT_USING_TIME_COMPRESSION && !coopAid )
 		{
 			SetGameTimeCompressionLevel( TIME_COMPRESS_X1 );
 		}

@@ -46,6 +46,10 @@ extern BOOLEAN gfHighPotentialForAmbush;
 
 void ActivatePreBattleAutoresolveAction(void);
 void ActivatePreBattleEnterSectorAction(void);
+// Co-op uses the ordinary enabled prebattle button, with no debug action.
+bool CoopPreBattleReady();
+bool CoopPreBattleEnterAvailable();
+bool CoopPreBattleAutoResolveAvailable();
 void ActivatePreBattleRetreatAction(void);
 
 void CalculateNonPersistantPBIInfo(void);

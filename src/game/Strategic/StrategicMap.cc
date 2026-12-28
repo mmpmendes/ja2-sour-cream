@@ -1,4 +1,5 @@
 #include "StrategicMap.h"
+#include "CoopGroupOwner.h"
 
 #include "AI.h"
 #include "Ambient_Control.h"
@@ -135,6 +136,7 @@ SGPSector gWorldSector(0, 0, -1);
 static SGPSector gsAdjacentSector;
 static GROUP* gpAdjacentGroup = 0;
 static UINT8  gubAdjacentJumpCode;
+static bool gCoopFinalWithdrawal=false;
 static UINT32 guiAdjacentTraverseTime;
 UINT8			gubTacticalDirection;
 static INT16  gsAdditionalData;
@@ -1750,6 +1752,7 @@ static void DoneFadeOutAdjacentSector(void);
 
 void AllMercsHaveWalkedOffSector( )
 {
+    const bool coopFinal=gCoopFinalWithdrawal;gCoopFinalWithdrawal=false;
 	BOOLEAN fEnemiesInLoadedSector = FALSE;
 
 	if (NumEnemiesInAnySector(gWorldSector))
@@ -1804,7 +1807,7 @@ void AllMercsHaveWalkedOffSector( )
 			//are "in" the sector rather than 75% of the way to the next sector if that is the case.
 			ResetMovementForEnemyGroupsInLocation();
 
-			if( guiAdjacentTraverseTime > 5 )
+			if( guiAdjacentTraverseTime > 5 && !coopFinal )
 			{
 				//Because this final group is retreating, simulate extra time to retreat, so they can't immediately come back.
 				WarpGameTime( 300, WARPTIME_NO_PROCESSING_OF_EVENTS );
@@ -2221,6 +2224,41 @@ BOOLEAN OKForSectorExit( INT8 bExitDirection, UINT16 usAdditionalData, UINT32 *p
 	return( ubReturnVal );
 }
 
+
+// Only a complete, controllable, owned foot squad may use this original
+// no-load exit. The caller still owns timing, presence, turn and receipts.
+// This slice deliberately doesn't implement the last team leaving a battle.
+bool CoopStartOwnedWithdrawal(SOLDIERTYPE* actor,int owner,int direction,bool allowFinal,bool& final){
+    final=false;
+    if(!CoopGroupOwner::enabled||!actor||owner<1||CoopGroupOwner::owner(actor->ubProfile)!=owner||
+       !gfWorldLoaded||(!(gTacticalStatus.uiFlags&INCOMBAT)&&!allowFinal)||!gTacticalStatus.fEnemyInSector||gWorldSector.z!=0||
+       actor->bAssignment<0||actor->bAssignment>=ON_DUTY||actor->bLevel!=0||!OkControllableMerc(actor)||direction<0||direction>3)return false;
+    if((direction==NORTH_STRATEGIC_MOVE&&gWorldSector.y<=1)||(direction==SOUTH_STRATEGIC_MOVE&&gWorldSector.y>=16)||
+       (direction==WEST_STRATEGIC_MOVE&&gWorldSector.x<=1)||(direction==EAST_STRATEGIC_MOVE&&gWorldSector.x>=16))return false;
+    auto* group=GetGroup(actor->ubGroupID);if(!group||!group->fPlayer||group->fVehicle||group->fBetweenSectors||!group->pPlayerList)return false;
+    CFOR_EACH_PLAYER_IN_GROUP(member,group){
+        const auto* s=member->pSoldier;
+        if(!s||CoopGroupOwner::owner(s->ubProfile)!=owner||s->bAssignment!=actor->bAssignment||s->bLevel!=0||!s->bInSector||s->bLife<OKLIFE||s->bCollapsed||!OK_CONTROLLABLE_MERC(s))return false;
+    }
+    bool otherRemains=false;
+    CFOR_EACH_IN_TEAM(s,OUR_TEAM)if(s->bActive&&s->bInSector&&s->bLife>0&&s->ubGroupID!=actor->ubGroupID){otherRemains=true;break;}
+    // The last group uses the original final retreat branch to return to the
+    // map. Do not select it in an encounter that must continue with militia
+    // or an original short-traversal sector transition.
+    if(!otherRemains&&(!allowFinal||CountAllMilitiaInSector(gWorldSector)||(DidGameJustStart()&&gWorldSector.AsByte()==gamepolicy(start_sector))))return false;
+
+    const auto priorSquad=CurrentSquad();auto* prior=GetSelectedMan();
+    if(!SetCurrentSquad(actor->bAssignment,TRUE))return false;
+    SetSelectedMan(actor);UINT32 traverse=0;
+    if(OKForSectorExit(static_cast<INT8>(direction),0,&traverse)!=2||traverse==TRAVERSE_TIME_IMPOSSIBLE||(!otherRemains&&traverse<=5)){
+        SetCurrentSquad(priorSquad,TRUE);SetSelectedMan(prior);return false;
+    }
+    const UINT8 tactical[]={NORTH,EAST,SOUTH,WEST};
+    final=!otherRemains;gCoopFinalWithdrawal=final;
+    // The original final route is retained; only the additional global
+    // five-minute warp would skip simultaneous cooperative encounters.
+    JumpIntoAdjacentSector(tactical[direction],final?JUMP_ALL_LOAD_NEW:JUMP_ALL_NO_LOAD,0);return true;
+}
 
 void SetupNewStrategicGame()
 {

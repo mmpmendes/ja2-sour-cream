@@ -882,6 +882,22 @@ static void PayForTrainingInSector(UINT8 ubSector)
 }
 
 
+bool CoopMilitiaTrainingEligible(const SOLDIERTYPE& s,const SGPSector& sector)
+{
+	return s.bActive&&sector.IsValid()&&sector.z==0&&s.sSector==sector&&
+		!pMilitiaTrainerSoldier&&SectorOursAndPeaceful(sector)&&CanCharacterTrainMilitia(&s)&&
+		!SectorInfo[sector.AsByte()].fMilitiaTrainingPaid;
+}
+
+bool CoopStartMilitiaTraining(SOLDIERTYPE& s,const SGPSector& sector,INT32 expectedCost)
+{
+	if(expectedCost!=MILITIA_TRAINING_COST||GetCurrentBalance()<expectedCost||!CoopMilitiaTrainingEligible(s,sector))return false;
+	if(!SetApprovedMilitiaTrainingAssignment(s))return false;
+	PayForTrainingInSector(sector.AsByte());
+	return true;
+}
+
+
 static void ResetDoneFlagForAllMilitiaTrainersInSector(UINT8 ubSector)
 {
 	FOR_EACH_IN_TEAM(pSoldier, OUR_TEAM)

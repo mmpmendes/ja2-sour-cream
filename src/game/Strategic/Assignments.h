@@ -91,6 +91,9 @@ struct TOWN_TRAINER_TYPE
 
 // can character train militia?
 BOOLEAN CanCharacterTrainMilitia(const SOLDIERTYPE* s);
+// Assignment after an authoritative multiplayer approval (no second solo popup).
+bool SetApprovedMilitiaTrainingAssignment(SOLDIERTYPE& s);
+bool CoopSetMedicalAssignment(SOLDIERTYPE& s, int assignment);
 
 // if merc could train militia here, do they have sufficient loyalty?
 BOOLEAN DoesSectorMercIsInHaveSufficientLoyaltyToTrainMilitia(const SOLDIERTYPE* s);
@@ -102,6 +105,8 @@ bool IsCharacterInTransit(SOLDIERTYPE const&);
 void UpdateAssignments(void);
 
 void MakeSoldiersTacticalAnimationReflectAssignment( SOLDIERTYPE *pSoldier );
+// Restricted cooperative map squad eligibility; original assignment checks.
+bool CoopCanJoinSquad(const SOLDIERTYPE& s, INT8 squad);
 
 // build list of sectors with mercs
 void BuildSectorsWithSoldiersList( void );

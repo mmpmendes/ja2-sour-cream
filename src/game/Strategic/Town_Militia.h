@@ -62,6 +62,12 @@ void HandleContinueOfTownTraining( void );
 void ClearSectorListForCompletedTrainingOfMilitia();
 
 BOOLEAN MilitiaTrainingAllowedInSector(const SGPSector& sMap);
+// Shared cooperative expense business action. Authorization and treasury
+// checks are provided by the authoritative server; native eligibility is
+// checked here again before the original assignment and finance routines.
+bool CoopMilitiaTrainingEligible(const SOLDIERTYPE& s,const SGPSector& sector);
+bool CoopStartMilitiaTraining(SOLDIERTYPE& s,const SGPSector& sector,INT32 expectedCost);
+
 BOOLEAN MilitiaTrainingAllowedInTown( INT8 bTownId );
 
 void AddSectorForSoldierToListOfSectorsThatCompletedMilitiaTraining(SOLDIERTYPE* pSoldier);

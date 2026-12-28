@@ -79,6 +79,8 @@ UINT8 GetTownSectorsUnderControl(INT8 town_id);
 
 
 BOOLEAN OKForSectorExit(INT8 bExitDirection, UINT16 usAdditionalData, UINT32* puiTraverseTimeInMinutes = 0);
+// Co-op only: validated original squad traversal leaving another owner in the sector.
+bool CoopStartOwnedWithdrawal(SOLDIERTYPE* actor,int owner,int direction,bool allowFinal,bool& final);
 void SetupNewStrategicGame();
 
 void LoadStrategicInfoFromSavedFile(HWFILE);

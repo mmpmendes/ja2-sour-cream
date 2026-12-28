@@ -159,51 +159,34 @@ BOOLEAN GetMouseXY( INT16 *psMouseX, INT16 *psMouseY )
 
 BOOLEAN GetMouseWorldCoords( INT16 *psMouseX, INT16 *psMouseY )
 {
-	INT16 sOffsetX, sOffsetY;
-	INT16 sTempPosX_W, sTempPosY_W;
-	INT16 sStartPointX_W, sStartPointY_W;
-
-	// Convert mouse screen coords into offset from center
-	if ( ! ( gViewportRegion.uiFlags & MSYS_MOUSE_IN_AREA ) )
+	if (!(gViewportRegion.uiFlags & MSYS_MOUSE_IN_AREA))
 	{
 		*psMouseX = 0;
 		*psMouseY = 0;
-		return( FALSE );
+		return FALSE;
 	}
-
 	auto const cursorPosition{ GetCursorPos() };
-	sOffsetX = cursorPosition.iX - ( g_ui.m_tacticalMapCenterX ); // + gsRenderWorldOffsetX;
-	sOffsetY = cursorPosition.iY - ( g_ui.m_tacticalMapCenterY ) + 10;// + gsRenderWorldOffsetY;
+	return GetTacticalScreenWorldCoords(cursorPosition.iX, cursorPosition.iY, psMouseX, psMouseY);
+}
 
-	// OK, Let's offset by a value if our interfac level is changed!
-	if ( gsInterfaceLevel != 0 )
+BOOLEAN GetTacticalScreenWorldCoords(INT16 screenX, INT16 screenY, INT16* worldX, INT16* worldY)
+{
+	// Original isometric viewport conversion and ten-pixel cursor offset.
+	INT16 const offsetX = screenX - g_ui.m_tacticalMapCenterX;
+	INT16 const offsetY = screenY - g_ui.m_tacticalMapCenterY + 10;
+	INT16 deltaX, deltaY;
+	FromScreenToCellCoordinates(offsetX, offsetY, &deltaX, &deltaY);
+	INT16 const x = gsRenderCenterX + deltaX;
+	INT16 const y = gsRenderCenterY + deltaY;
+	if (x < 0 || x >= WORLD_COORD_COLS || y < 0 || y >= WORLD_COORD_ROWS)
 	{
-		//sOffsetY -= 50;
+		*worldX = 0;
+		*worldY = 0;
+		return FALSE;
 	}
-
-
-	FromScreenToCellCoordinates( sOffsetX, sOffsetY, &sTempPosX_W, &sTempPosY_W );
-
-	// World start point is Render center plus this distance
-	sStartPointX_W = gsRenderCenterX + sTempPosX_W;
-	sStartPointY_W = gsRenderCenterY + sTempPosY_W;
-
-
-	// check if we are out of bounds..
-	if (sStartPointX_W < 0 || sStartPointX_W >= WORLD_COORD_COLS || sStartPointY_W < 0 || sStartPointY_W >= WORLD_COORD_ROWS)
-	{
-		*psMouseX = 0;
-		*psMouseY = 0;
-		return( FALSE );
-	}
-
-	// Determine Start block and render offsets
-	// Find start block
-	// Add adjustment for render origin as well
-	(*psMouseX) = sStartPointX_W;
-	(*psMouseY) = sStartPointY_W;
-
-	return( TRUE );
+	*worldX = x;
+	*worldY = y;
+	return TRUE;
 }
 
 void GetAbsoluteScreenXYFromMapPos(const GridNo pos, INT16* const psWorldScreenX, INT16* const psWorldScreenY)

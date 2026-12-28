@@ -2,6 +2,12 @@
 #define __HISTORY_H
 
 #include "Types.h"
+#include <string_theory/string>
+#include <vector>
+
+// Read-only original player-visible quest history, excluding private hires/finances.
+struct CoopQuestHistoryEntry { unsigned sequence; UINT32 minute; bool completed; bool active; ST::string location; ST::string text; };
+std::vector<CoopQuestHistoryEntry> CoopReadQuestHistory();
 
 void GameInitHistory(void);
 void EnterHistory(void);

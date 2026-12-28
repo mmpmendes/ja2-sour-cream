@@ -1,0 +1,746 @@
+{
+  "checks": [
+    "no token, fake token, saved campaign path and forged origin rejected",
+    "two independent WASM clients boot from local assets without any save",
+    "own HUD/inventory and actual hidden entities filtered",
+    "local camera does not modify other view or native projection",
+    "server owns actor assignment and rejects forged body fields",
+    "simultaneous independent movement commands converge to actual native state",
+    "actual owner inventory drop changes only permitted ground; pickup restores exact item",
+    "disconnect and reconnect full snapshot, no duplicate execution",
+    "deliberately omitted delta triggers automatic full resync",
+    "actual lost HTTP acknowledgement retried with same id; native action executes once",
+    "source projection equals local rendered state; revoked token cannot resume or act"
+  ],
+  "records": [
+    {
+      "view": 1,
+      "command": {
+        "v": 1,
+        "id": 1,
+        "op": "crouch",
+        "actor": 52,
+        "arg": 0,
+        "rev": 1
+      },
+      "http": 403,
+      "result": {
+        "status": "forbidden",
+        "id": 1
+      }
+    },
+    {
+      "view": 1,
+      "command": {
+        "v": 1,
+        "id": 2,
+        "op": "select",
+        "actor": 51,
+        "arg": 0,
+        "rev": 1
+      },
+      "http": 200,
+      "result": {
+        "status": "selected",
+        "engineId": 1,
+        "ms": 7.111360999999306,
+        "id": 2
+      }
+    },
+    {
+      "view": 2,
+      "command": {
+        "v": 1,
+        "id": 1,
+        "op": "select",
+        "actor": 52,
+        "arg": 0,
+        "rev": 1
+      },
+      "http": 200,
+      "result": {
+        "status": "selected",
+        "engineId": 2,
+        "ms": 4.990160999999716,
+        "id": 1
+      }
+    },
+    {
+      "view": 1,
+      "command": {
+        "v": 1,
+        "id": 3,
+        "op": "walk",
+        "actor": 51,
+        "arg": 15282,
+        "rev": 1
+      },
+      "http": 200,
+      "result": {
+        "status": "moved",
+        "engineId": 3,
+        "ms": 275.45229200000176,
+        "id": 3
+      }
+    },
+    {
+      "view": 2,
+      "command": {
+        "v": 1,
+        "id": 2,
+        "op": "walk",
+        "actor": 52,
+        "arg": 15122,
+        "rev": 1
+      },
+      "http": 200,
+      "result": {
+        "status": "moved",
+        "engineId": 4,
+        "ms": 272.05132500000036,
+        "id": 2
+      }
+    },
+    {
+      "view": 1,
+      "command": {
+        "v": 1,
+        "id": 4,
+        "op": "drop",
+        "actor": 51,
+        "arg": 11,
+        "rev": 12
+      },
+      "http": 200,
+      "result": {
+        "status": "dropped",
+        "engineId": 5,
+        "ms": 5.902926999999181,
+        "id": 4
+      }
+    },
+    {
+      "view": 1,
+      "command": {
+        "v": 1,
+        "id": 5,
+        "op": "pickup",
+        "actor": 51,
+        "arg": 4,
+        "rev": 13
+      },
+      "http": 200,
+      "result": {
+        "status": "picked",
+        "engineId": 6,
+        "ms": 6.013205000001108,
+        "id": 5
+      }
+    },
+    {
+      "view": 2,
+      "command": {
+        "v": 1,
+        "id": 3,
+        "op": "crouch",
+        "actor": 52,
+        "arg": 0,
+        "rev": 12
+      },
+      "http": 200,
+      "result": {
+        "status": "applied",
+        "engineId": 7,
+        "ms": 5.812926999999036,
+        "id": 3
+      }
+    },
+    {
+      "view": 2,
+      "command": {
+        "v": 1,
+        "id": 4,
+        "op": "stand",
+        "actor": 52,
+        "arg": 0,
+        "rev": 13
+      },
+      "http": 200,
+      "result": {
+        "status": "applied",
+        "engineId": 8,
+        "ms": 5.907224999999016,
+        "id": 4
+      }
+    },
+    {
+      "view": 2,
+      "command": {
+        "v": 1,
+        "id": 5,
+        "op": "crouch",
+        "actor": 52,
+        "arg": 0,
+        "rev": 14
+      },
+      "http": 200,
+      "result": {
+        "status": "applied",
+        "engineId": 9,
+        "ms": 5.965394000000742,
+        "id": 5
+      }
+    },
+    {
+      "view": 2,
+      "command": {
+        "v": 1,
+        "id": 6,
+        "op": "stand",
+        "actor": 52,
+        "arg": 0,
+        "rev": 15
+      },
+      "http": 200,
+      "result": {
+        "status": "applied",
+        "engineId": 10,
+        "ms": 5.5610299999989365,
+        "id": 6
+      }
+    }
+  ],
+  "transport": [
+    {
+      "view": 1,
+      "kind": "snapshot",
+      "rev": 1,
+      "bytes": 1135
+    },
+    {
+      "view": 2,
+      "kind": "snapshot",
+      "rev": 1,
+      "bytes": 1086
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 3,
+      "bytes": 697
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 3,
+      "bytes": 697
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 4,
+      "bytes": 419
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 4,
+      "bytes": 419
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 5,
+      "bytes": 419
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 5,
+      "bytes": 419
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 6,
+      "bytes": 419
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 6,
+      "bytes": 419
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 7,
+      "bytes": 699
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 7,
+      "bytes": 699
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 8,
+      "bytes": 413
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 8,
+      "bytes": 413
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 9,
+      "bytes": 699
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 9,
+      "bytes": 699
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 10,
+      "bytes": 702
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 10,
+      "bytes": 702
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 11,
+      "bytes": 701
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 11,
+      "bytes": 701
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 12,
+      "bytes": 701
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 12,
+      "bytes": 701
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 13,
+      "bytes": 614
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 14,
+      "bytes": 612
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 13,
+      "bytes": 418
+    },
+    {
+      "view": 1,
+      "kind": "snapshot",
+      "rev": 15,
+      "bytes": 1141
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 16,
+      "bytes": 417
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 14,
+      "bytes": 417
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 17,
+      "bytes": 418
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 15,
+      "bytes": 418
+    },
+    {
+      "view": 1,
+      "kind": "snapshot",
+      "rev": 17,
+      "bytes": 1141
+    },
+    {
+      "view": 1,
+      "kind": "delta",
+      "rev": 18,
+      "bytes": 417
+    },
+    {
+      "view": 2,
+      "kind": "delta",
+      "rev": 16,
+      "bytes": 417
+    }
+  ],
+  "final": [
+    {
+      "state": {
+        "v": 1,
+        "kind": "snapshot",
+        "view": 1,
+        "rev": 18,
+        "sector": [
+          9,
+          1,
+          0
+        ],
+        "actors": [
+          {
+            "id": 51,
+            "owner": 1,
+            "team": 0,
+            "body": 0,
+            "grid": 15282,
+            "x": 825,
+            "y": 955,
+            "direction": 2,
+            "animation": 1,
+            "frame": 24,
+            "height": 6,
+            "level": 0,
+            "held": 203,
+            "face": 200,
+            "name": "416c706861",
+            "head": "42524f574e48454144",
+            "pants": "424c41434b50414e5453",
+            "vest": "574849544556455354",
+            "skin": "424c41434b534b494e"
+          },
+          {
+            "id": 52,
+            "owner": 2,
+            "team": 0,
+            "body": 3,
+            "grid": 15122,
+            "x": 821.4,
+            "y": 945,
+            "direction": 2,
+            "animation": 0,
+            "frame": 36,
+            "height": 6,
+            "level": 0,
+            "held": 203,
+            "face": 208,
+            "name": "427261766f",
+            "head": "42524f574e48454144",
+            "pants": "424c41434b50414e5453",
+            "vest": "574849544556455354",
+            "skin": "54414e534b494e"
+          }
+        ],
+        "private": {
+          "profile": 51,
+          "life": 55,
+          "ap": 15,
+          "inventory": [
+            {
+              "slot": 0,
+              "item": 176,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 1,
+              "item": 161,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 5,
+              "item": 203,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 6,
+              "item": 4,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 11,
+              "item": 214,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 12,
+              "item": 71,
+              "count": 3,
+              "condition": 15
+            },
+            {
+              "slot": 13,
+              "item": 201,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 14,
+              "item": 137,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 15,
+              "item": 227,
+              "count": 1,
+              "condition": 100
+            }
+          ]
+        },
+        "ground": []
+      },
+      "camera": 1,
+      "frames": 17,
+      "events": 16,
+      "snapshots": 3,
+      "resyncs": 1,
+      "skipped": 1,
+      "streamClosed": false,
+      "fail": null,
+      "lastAck": {
+        "http": 200,
+        "body": {
+          "v": 1,
+          "id": 5,
+          "op": "pickup",
+          "actor": 51,
+          "arg": 4,
+          "rev": 13
+        },
+        "data": {
+          "status": "picked",
+          "engineId": 6,
+          "ms": 6.013205000001108,
+          "id": 5
+        }
+      },
+      "pendingCommand": null,
+      "lastDraw": {
+        "seq": 17,
+        "rev": 18,
+        "x": 825,
+        "y": 955,
+        "actors": 2,
+        "ground": 0,
+        "clock": 111601,
+        "cycle": 138
+      },
+      "ready": [
+        705,
+        305,
+        138,
+        111601
+      ]
+    },
+    {
+      "state": {
+        "v": 1,
+        "kind": "snapshot",
+        "view": 2,
+        "rev": 16,
+        "sector": [
+          9,
+          1,
+          0
+        ],
+        "actors": [
+          {
+            "id": 51,
+            "owner": 1,
+            "team": 0,
+            "body": 0,
+            "grid": 15282,
+            "x": 825,
+            "y": 955,
+            "direction": 2,
+            "animation": 1,
+            "frame": 24,
+            "height": 6,
+            "level": 0,
+            "held": 203,
+            "face": 200,
+            "name": "416c706861",
+            "head": "42524f574e48454144",
+            "pants": "424c41434b50414e5453",
+            "vest": "574849544556455354",
+            "skin": "424c41434b534b494e"
+          },
+          {
+            "id": 52,
+            "owner": 2,
+            "team": 0,
+            "body": 3,
+            "grid": 15122,
+            "x": 821.4,
+            "y": 945,
+            "direction": 2,
+            "animation": 0,
+            "frame": 36,
+            "height": 6,
+            "level": 0,
+            "held": 203,
+            "face": 208,
+            "name": "427261766f",
+            "head": "42524f574e48454144",
+            "pants": "424c41434b50414e5453",
+            "vest": "574849544556455354",
+            "skin": "54414e534b494e"
+          }
+        ],
+        "private": {
+          "profile": 52,
+          "life": 55,
+          "ap": 17,
+          "inventory": [
+            {
+              "slot": 0,
+              "item": 176,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 1,
+              "item": 161,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 5,
+              "item": 203,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 6,
+              "item": 4,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 11,
+              "item": 214,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 12,
+              "item": 71,
+              "count": 3,
+              "condition": 15
+            },
+            {
+              "slot": 13,
+              "item": 201,
+              "count": 1,
+              "condition": 100
+            },
+            {
+              "slot": 14,
+              "item": 137,
+              "count": 1,
+              "condition": 100
+            }
+          ]
+        },
+        "ground": []
+      },
+      "camera": 0,
+      "frames": 15,
+      "events": 15,
+      "snapshots": 1,
+      "resyncs": 0,
+      "skipped": 0,
+      "streamClosed": true,
+      "fail": null,
+      "lastAck": {
+        "http": 200,
+        "body": {
+          "v": 1,
+          "id": 6,
+          "op": "stand",
+          "actor": 52,
+          "arg": 0,
+          "rev": 15
+        },
+        "data": {
+          "status": "applied",
+          "engineId": 10,
+          "ms": 5.5610299999989365,
+          "id": 6,
+          "replay": true
+        }
+      },
+      "pendingCommand": null,
+      "lastDraw": {
+        "seq": 15,
+        "rev": 16,
+        "x": 835,
+        "y": 955,
+        "actors": 2,
+        "ground": 0,
+        "clock": 111601,
+        "cycle": 139
+      },
+      "ready": [
+        705,
+        305,
+        139,
+        111601
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "view": 1,
+      "bytes": 11764,
+      "events": 18
+    },
+    {
+      "view": 2,
+      "bytes": 8625,
+      "events": 15
+    }
+  ],
+  "audit": "1 5 0 4\n2 5 0 4\n",
+  "commands": 10
+}

@@ -1,4 +1,5 @@
 #include "Map_Screen_Interface.h"
+#include "CoopGroupOwner.h"
 #include "ContentManager.h"
 #include "Dialogue_Control.h"
 #include "Directories.h"
@@ -3867,6 +3868,27 @@ static MoveError CanCharacterMoveInStrategic(SOLDIERTYPE& s)
 
 	// Passed all checks - this character may move strategically!
 	return ME_OK;
+}
+
+
+// Cooperative orders target an explicit original movement group, never
+// other characters merely selected by the local map UI.
+MoveError CoopCanOwnedFootGroupMove(SOLDIERTYPE& s,int slot)
+{
+    if(!CoopGroupOwner::enabled||slot<=0||CoopGroupOwner::owner(s.ubProfile)!=slot||
+       s.bAssignment<0||s.bAssignment>=ON_DUTY||s.ubGroupID==0)return ME_CUSTOM;
+    const auto* g=GetSoldierGroup(s);
+    if(!g||!g->fPlayer||g->fVehicle||g->fBetweenSectors)return ME_CUSTOM;
+    int count=0;
+    FOR_EACH_IN_TEAM(other,OUR_TEAM){
+        if(GetSoldierGroup(*other)!=g)continue;
+        if(CoopGroupOwner::owner(other->ubProfile)!=slot||other->bAssignment!=s.bAssignment||
+           other->fBetweenSectors||other->sSector!=s.sSector||(other->uiStatusFlags&SOLDIER_VEHICLE))return ME_CUSTOM;
+        const auto result=CanCharacterMoveInStrategic(*other);
+        if(result!=ME_OK)return result;
+        ++count;
+    }
+    return count>0&&count==g->ubGroupSize?ME_OK:ME_CUSTOM;
 }
 
 

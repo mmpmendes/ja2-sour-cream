@@ -12,6 +12,11 @@ void EnterAutoResolveMode(const SGPSector& ubSector);
 // is the autoresolve active?
 BOOLEAN IsAutoResolveActive( void );
 
+// The approved co-op auto-resolution uses the original screen and result.
+void CoopPrepareAutoResolve();
+void CoopFreezeAutoResolveClock();
+int CoopAutoResolveStep();
+
 void EliminateAllEnemies(const SGPSector& ubSector);
 
 void ConvertTacticalBattleIntoStrategicAutoResolveBattle(void);

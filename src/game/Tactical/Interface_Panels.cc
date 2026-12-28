@@ -3727,8 +3727,7 @@ static void ConfirmationToDepositMoneyToPlayersAccount(MessageBoxReturnValue con
 	if ( ubExitValue == MSG_BOX_RETURN_YES )
 	{
 		//add the money to the players account
-		AddTransactionToPlayersBook(MERC_DEPOSITED_MONEY_TO_PLAYER_ACCOUNT, gpSMCurrentMerc->ubProfile,
-						GetWorldTotalMin(), gpItemPointer->uiMoneyAmount);
+		DepositMercMoney(gpSMCurrentMerc->ubProfile, gpItemPointer->uiMoneyAmount);
 
 		EndItemPointer( );
 		// remove contents of the moving item because object still is money and usable

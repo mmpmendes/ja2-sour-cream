@@ -35,6 +35,16 @@
 #include <stdexcept>
 
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#include "CoopM0Probe.inc"
+#include "CoopBootstrapProof.inc"
+#include "CoopSessionProof.inc"
+#elif defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+#include "CoopReplicaV2Probe.inc"
+#elif defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_EXPERIMENT)
+#include "CoopReplicaProbe.inc"
+#endif
+
 ScreenID guiCurrentScreen = ERROR_SCREEN; // XXX TODO001A had no explicit initialisation
 ScreenID guiPendingScreen = NO_PENDING_SCREEN;
 
@@ -172,6 +182,15 @@ static void DispatchGameScreenInput()
 void GameLoop(void)
 try
 {
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+	if (coopSessionTick()) return;
+	if (coopBootstrapTick()) return;
+	if (m0Probe().tick()) return;
+#elif defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+	if (replicaV2Tick()) return;
+#elif defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_EXPERIMENT)
+	if (replicaProbeTick()) return;
+#endif
 	ScreenID uiOldScreen = guiCurrentScreen;
 	DispatchGameScreenInput();
 

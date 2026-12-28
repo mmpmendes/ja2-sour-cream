@@ -555,6 +555,20 @@ static void CompileQuestionsInStatsAndWhatNot(void)
 }
 
 
+// Accept only an entire sequence of valid choices; reuse the original scoring.
+bool CompileIMPQuizChoices(const INT32* answers, size_t count)
+{
+    static constexpr int choices[]={6,4,4,5,4,5,4,4,4,4,5,8,4,4,4,4};
+    if(count!=MAX_NUMBER_OF_IMP_QUESTIONS || !answers) return false;
+    for(size_t i=0;i<count;++i) if(answers[i]<0 || answers[i]>=choices[i]) return false;
+    ResetSkillsAttributesAndPersonality();
+    std::copy_n(answers,count,iQuizAnswerList);
+    CompileQuestionsInStatsAndWhatNot();
+    CreatePlayersPersonalitySkillsAndAttitude();
+    return true;
+}
+
+
 void BltAnswerIndents( INT32 iNumberOfIndents )
 {
 	INT32 iCounter = 0;

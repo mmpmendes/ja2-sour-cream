@@ -83,8 +83,25 @@ static void HandleAITacticalTraversal(SOLDIERTYPE&);
 static void TurnBasedHandleNPCAI(SOLDIERTYPE* pSoldier);
 
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// Explicit discarded QA only: observe the original AI call path as
+// booleans. Never record NPC identity, coordinates, action kind, counts,
+// or alter any AI decision/clock. No output to a player's projection.
+static bool coopRealtimeAiProbe=false;
+static unsigned coopRealtimeAiFlags=0;
+void CoopBeginRealtimeAiProbe(){coopRealtimeAiFlags=0;coopRealtimeAiProbe=true;}
+unsigned CoopEndRealtimeAiProbe(){coopRealtimeAiProbe=false;return coopRealtimeAiFlags;}
+void CoopRealtimeAiMark(const SOLDIERTYPE& s,unsigned flag){
+    if(coopRealtimeAiProbe&&!(gTacticalStatus.uiFlags&INCOMBAT)&&s.bTeam==ENEMY_TEAM&&s.bActive&&s.bInSector&&s.bLife>=OKLIFE)
+        coopRealtimeAiFlags|=flag;
+}
+#else
+static void CoopRealtimeAiMark(const SOLDIERTYPE&,unsigned){}
+#endif
+
 void HandleSoldierAI( SOLDIERTYPE *pSoldier )
 {
+    CoopRealtimeAiMark(*pSoldier,1);
 	// ATE
 	// Bail if we are engaged in a NPC conversation/ and/or sequence ... or we have a pause because
 	// we just saw someone... or if there are bombs on the bomb queue
@@ -177,6 +194,7 @@ void HandleSoldierAI( SOLDIERTYPE *pSoldier )
 		}
 	}
 
+	CoopRealtimeAiMark(*pSoldier,2);
 	// if this NPC is getting hit, abort
 	if (pSoldier->fGettingHit)
 	{

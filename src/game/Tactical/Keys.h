@@ -8,6 +8,7 @@
 #include <string_theory/string>
 
 #include <vector>
+#include <utility>
 
 
 struct KEY
@@ -216,6 +217,13 @@ void LoadKeyTableFromSaveedGameFile(HWFILE);
 DOOR_STATUS *GetDoorStatus( INT16 sGridNo );
 
 bool AllMercsLookForDoor(STRUCTURE const& doorStruct, GridNo const gridno);
+// Read-only per-view original door state for the cooperative presentation.
+std::vector<std::pair<int,bool>> CoopObservedDoorStates(std::vector<const SOLDIERTYPE*> const& viewers);
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+int CoopReplicaDoorState(GridNo grid);
+bool CoopReplicaSetDoorState(GridNo grid,bool open);
+#endif
+
 
 void MercLooksForDoors(SOLDIERTYPE const&);
 

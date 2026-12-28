@@ -2,6 +2,8 @@
 #include "Font.h"
 #include "Laptop.h"
 #include "Finances.h"
+#include "CoopFinanceJournal.h"
+static_assert(ANONYMOUS_DEPOSIT==1 && HIRED_MERC==3 && PAY_SPECK_FOR_MERC==5 && MEDICAL_DEPOSIT==6 && IMP_PROFILE==7 && EXTENDED_CONTRACT_BY_1_DAY==13 && EXTENDED_CONTRACT_BY_1_WEEK==14 && EXTENDED_CONTRACT_BY_2_WEEKS==15 && DEPOSIT_FROM_GOLD_MINE==16 && DEPOSIT_FROM_SILVER_MINE==17 && FULL_MEDICAL_REFUND==19 && PARTIAL_MEDICAL_REFUND==20 && TRAIN_TOWN_MILITIA==25, "Update the SC13 finance wire format before changing transaction IDs.");
 #include "Game_Clock.h"
 #include "LoadSaveData.h"
 #include "Map_Screen_Interface_Bottom.h"
@@ -185,6 +187,7 @@ void AddTransactionToPlayersBook(UINT8 ubCode, UINT8 ubSecondCode, UINT32 uiDate
 	ClearFinanceList( );
 
 	// update balance
+	const auto sc13Before= LaptopSaveInfo.iCurrentBalance;
 	LaptopSaveInfo.iCurrentBalance += iAmount;
 
 	ProcessAndEnterAFinancialRecord(ubCode, uiDate, iAmount, ubSecondCode, LaptopSaveInfo.iCurrentBalance);
@@ -211,8 +214,14 @@ void AddTransactionToPlayersBook(UINT8 ubCode, UINT8 ubSecondCode, UINT32 uiDate
 	}
 
 	fMapScreenBottomDirty = TRUE;
+	CoopFinanceJournal::record(ubCode,ubSecondCode,uiDate,iAmount,sc13Before,LaptopSaveInfo.iCurrentBalance);
 }
 
+
+void DepositMercMoney(UINT8 profile, UINT32 amount)
+{
+	AddTransactionToPlayersBook(MERC_DEPOSITED_MONEY_TO_PLAYER_ACCOUNT, profile, GetWorldTotalMin(), amount);
+}
 
 INT32 GetCurrentBalance( void )
 {

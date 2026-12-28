@@ -223,6 +223,21 @@ void BeginMeanwhile(UINT8 ubMeanwhileID)
 
 static void BeginMeanwhileCallBack(MessageBoxReturnValue);
 
+bool CoopMeanwhileNoticeActive()
+{
+    return gfInMsgBox&&gMsgBox.ExitCallback==BeginMeanwhileCallBack&&gMsgBox.usFlags==MSG_BOX_FLAG_OK;
+}
+
+bool CoopAcknowledgeMeanwhileNotice()
+{
+    if(!CoopMeanwhileNoticeActive()||guiCurrentScreen!=MSG_BOX_SCREEN||gMsgBox.bHandled!=MSG_BOX_RETURN_NONE)return false;
+    // The first-view original notice is informational; acknowledge the real
+    // button, then let all original scene scripts and transitions run.
+    gMsgBox.bHandled=MSG_BOX_RETURN_OK;
+    return true;
+}
+
+
 
 static void BringupMeanwhileBox(void)
 {

@@ -27,6 +27,7 @@
 #include "RenderWorld.h"
 #include "SkillCheck.h"
 #include "Soldier_Control.h"
+#include "Soldier_Tile.h"
 #include "Soldier_Profile.h"
 #include "Sound_Control.h"
 #include "StrategicMap.h"
@@ -45,6 +46,7 @@
 #include <string_theory/string>
 
 #include <vector>
+#include <algorithm>
 
 static std::vector<DOOR_STATUS> gpDoorStatus;
 
@@ -945,72 +947,172 @@ static bool IsCloseEnoughAndHasLOS(SOLDIERTYPE const& s, GridNo const gridno, IN
 
 
 
-bool AllMercsLookForDoor(STRUCTURE const& doorStruct, GridNo const gridno)
+// Preserve the original door-visibility rule and allow the cooperative
+// authority to evaluate it for only the authenticated player's own mercs.
+static bool MercSeesDoor(SOLDIERTYPE const& s, STRUCTURE const& doorStruct, GridNo const gridno)
 {
-	if (!GetDoorStatus(gridno)) return false;
+	if (s.bLife < OKLIFE || s.sGridNo == NOWHERE || !s.bInSector) return false;
 
-	CFOR_EACH_IN_TEAM(i, OUR_TEAM)
+	GridNo adjGridNo;
+	AdjacentTileInfo::RelativeDefines wallRelDefs;
+
+	for (const AdjacentTileInfo& tile : adjacentTiles)
 	{
-		SOLDIERTYPE const& s = *i;
-		if (s.bLife < OKLIFE)     continue;
-		if (s.sGridNo == NOWHERE) continue;
-		if (!s.bInSector)         continue;
+		if (!(doorStruct.fFlags & tile.doorType)) continue;
 
-		GridNo adjGridNo;
-		AdjacentTileInfo::RelativeDefines wallRelDefs;
+		// skip if the door can't be interacted with with minimal AP cost from this tile
+		if (tile.open_AP != HANDLE_DOOR_OPEN && tile.close_AP != HANDLE_DOOR_OPEN) continue;
 
-		for (const AdjacentTileInfo& tile : adjacentTiles)
+		wallRelDefs = tile.relativeTo[GetBitPositionIndex(doorStruct.ubWallOrientation)];
+		adjGridNo = gridno + wallRelDefs.incRelToBase;
+		if (adjGridNo < 0 || adjGridNo >= WORLD_MAX) continue;
+
+		if (wallRelDefs.dirToTest != DIRECTION_IRRELEVANT)
+		{	// skip tiles with a wall block between them and this door
+			if (gubWorldMovementCosts[adjGridNo][wallRelDefs.dirToTest][0] == TRAVELCOST_WALL) continue;
+		}
+
+		if (s.sGridNo == adjGridNo)
 		{
-			if (!(doorStruct.fFlags & tile.doorType)) continue;
-
-			// skip if the door can't be interacted with with minimal AP cost from this tile
-			if (tile.open_AP != HANDLE_DOOR_OPEN && tile.close_AP != HANDLE_DOOR_OPEN) continue;
-
-			wallRelDefs = tile.relativeTo[GetBitPositionIndex(doorStruct.ubWallOrientation)];
-			adjGridNo = gridno + wallRelDefs.incRelToBase;
-
-			if (wallRelDefs.dirToTest != DIRECTION_IRRELEVANT)
-			{	// skip tiles with a wall block between them and this door
-				if (gubWorldMovementCosts[adjGridNo][wallRelDefs.dirToTest][0] == TRAVELCOST_WALL) continue;
-			}
-
-			if (s.sGridNo == adjGridNo)
+			WorldDirections testedDir;
+			if (wallRelDefs.dirToTest == DIRECTION_IRRELEVANT)
 			{
-				WorldDirections testedDir;
-				if (wallRelDefs.dirToTest == DIRECTION_IRRELEVANT)
-				{
-					testedDir = static_cast<WorldDirections>(OppositeDirection(wallRelDefs.dirToTurnTo));
-				}
-				else
-				{
-					testedDir = wallRelDefs.dirToTest;
-				}
-				if (IS_TRAVELCOST_DOOR(gubWorldMovementCosts[adjGridNo][testedDir][0])) return true;
+				testedDir = static_cast<WorldDirections>(OppositeDirection(wallRelDefs.dirToTurnTo));
 			}
-
-			INT16 const dist_visible = DistanceVisible(&s, DIRECTION_IRRELEVANT, DIRECTION_IRRELEVANT, adjGridNo, 0);
-			if (IsCloseEnoughAndHasLOS(s, adjGridNo, dist_visible))
+			else
 			{
-				// marker of a tile that has the door opening towards it
-				if ( !(doorStruct.fFlags & (STRUCTURE_GARAGEDOOR | STRUCTURE_SLIDINGDOOR)) &&
-					 tile.open_AP == HANDLE_DOOR_OPEN && tile.close_AP == HANDLE_DOOR_OPEN ) return true;
-				INT16 adjTileDist = CardinalSpacesAway(s.sGridNo, adjGridNo);
-				INT16 altTileDist;
-				if (adjGridNo == gridno)
-				{
-					GridNo oppToBaseGridNo = NewGridNo(gridno, DirectionInc(wallRelDefs.dirToTurnTo));
-					altTileDist = CardinalSpacesAway(s.sGridNo, oppToBaseGridNo);
-				}
-				else
-				{
-					altTileDist = CardinalSpacesAway(s.sGridNo, gridno);
-				}
-				if (adjTileDist < altTileDist) return true;
+				testedDir = wallRelDefs.dirToTest;
 			}
+			if (IS_TRAVELCOST_DOOR(gubWorldMovementCosts[adjGridNo][testedDir][0])) return true;
+		}
+
+		INT16 const dist_visible = DistanceVisible(&s, DIRECTION_IRRELEVANT, DIRECTION_IRRELEVANT, adjGridNo, 0);
+		if (IsCloseEnoughAndHasLOS(s, adjGridNo, dist_visible))
+		{
+			// marker of a tile that has the door opening towards it
+			if ( !(doorStruct.fFlags & (STRUCTURE_GARAGEDOOR | STRUCTURE_SLIDINGDOOR)) &&
+				 tile.open_AP == HANDLE_DOOR_OPEN && tile.close_AP == HANDLE_DOOR_OPEN ) return true;
+			INT16 adjTileDist = CardinalSpacesAway(s.sGridNo, adjGridNo);
+			INT16 altTileDist;
+			if (adjGridNo == gridno)
+			{
+				GridNo oppToBaseGridNo = NewGridNo(gridno, DirectionInc(wallRelDefs.dirToTurnTo));
+				altTileDist = CardinalSpacesAway(s.sGridNo, oppToBaseGridNo);
+			}
+			else
+			{
+				altTileDist = CardinalSpacesAway(s.sGridNo, gridno);
+			}
+			if (adjTileDist < altTileDist) return true;
 		}
 	}
 	return false;
 }
+
+bool AllMercsLookForDoor(STRUCTURE const& doorStruct, GridNo const gridno)
+{
+	if (!GetDoorStatus(gridno)) return false;
+	CFOR_EACH_IN_TEAM(i, OUR_TEAM)
+	{
+		if (MercSeesDoor(*i, doorStruct, gridno)) return true;
+	}
+	return false;
+}
+
+std::vector<std::pair<int,bool>> CoopObservedDoorStates(std::vector<const SOLDIERTYPE*> const& viewers)
+{
+	std::vector<std::pair<int,bool>> out;
+	FOR_EACH_DOOR_STATUS(d)
+	{
+		if (d.sGridNo < 0 || d.sGridNo >= WORLD_MAX) continue;
+		const auto* structure=FindStructure(d.sGridNo, STRUCTURE_ANYDOOR);
+		if (!structure) continue; // destruction is a separate presentation feature
+		const bool open=bool(structure->fFlags & STRUCTURE_OPEN);
+		if (open!=bool(d.ubFlags & DOOR_OPEN)) continue;
+		for (const auto* viewer:viewers)
+		{
+			if (!viewer || viewer->bTeam!=OUR_TEAM || viewer->bLevel!=0 || !viewer->bActive) continue;
+			if (MercSeesDoor(*viewer,*structure,d.sGridNo)){out.emplace_back(d.sGridNo,open);break;}
+		}
+		if(out.size()>=64)break;
+	}
+	// Static doors do not necessarily have an original runtime DOOR_STATUS
+	// until first interacted with. Advertise only intact nearby doors which
+	// this owner actually sees. A small bounded neighbourhood suffices for
+	// the original adjacent-door UI; do not enumerate hidden map geometry.
+	for (const auto* viewer : viewers)
+	{
+		if (!viewer || viewer->bTeam != OUR_TEAM || viewer->bLevel != 0 ||
+		    !viewer->bActive || !viewer->bInSector || viewer->sGridNo < 0 ||
+		    viewer->sGridNo >= WORLD_MAX) continue;
+		const int x = viewer->sGridNo % WORLD_COLS, y = viewer->sGridNo / WORLD_COLS;
+		for (int dy = -2; dy <= 2 && out.size() < 64; ++dy)
+		for (int dx = -2; dx <= 2 && out.size() < 64; ++dx)
+		{
+			if (x + dx < 0 || x + dx >= WORLD_COLS || y + dy < 0 || y + dy >= WORLD_ROWS) continue;
+			const GridNo grid = (y + dy) * WORLD_COLS + x + dx;
+			auto* door = FindStructure(grid, STRUCTURE_ANYDOOR);
+			if (!door) continue;
+			auto* base = FindBaseStructure(door);
+			if (!base || base->sGridNo != grid || GetDoorStatus(grid)) continue;
+			if (std::any_of(out.begin(),out.end(),[&](const auto& d){return d.first == grid;})) continue;
+			if (MercSeesDoor(*viewer,*base,grid)) out.emplace_back(grid,bool(base->fFlags & STRUCTURE_OPEN));
+		}
+	}
+	return out;
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// Explicit discarded QA only. Choose a real, intact static door using the
+// same original per-owner visibility rule; mutate just that door by the
+// original callback. No locks, traps, hidden info or campaign continuation.
+// Discarded fixture only: use an intact initially untracked ordinary
+// unlocked game door, with no trap, and place a QA character at the original
+// adjacent interaction tile. The real browser command then does the work.
+bool CoopPrepareAdjacentDoorQa(SOLDIERTYPE& actor,std::vector<const SOLDIERTYPE*> const& peer,int& grid,bool& opened)
+{
+    for(int g=0;g<WORLD_MAX;++g){
+        if(g%WORLD_COLS<2||g%WORLD_COLS>=WORLD_COLS-2||g/WORLD_COLS<2||g/WORLD_COLS>=WORLD_ROWS-2||GetDoorStatus(g))continue;
+        auto* structure=FindStructure(g,STRUCTURE_ANYDOOR);if(!structure)continue;
+        auto* base=FindBaseStructure(structure);if(!base||base->sGridNo!=g||!(base->fFlags&STRUCTURE_DOOR))continue;
+        if(!MercSeesDoor(actor,*base,g))continue;
+        if(const auto* d=FindDoorInfoAtGridNo(g);d&&(d->fLocked||d->ubTrapID!=NO_TRAP))continue;
+        if(std::any_of(peer.begin(),peer.end(),[&](const auto* p){return p&&MercSeesDoor(*p,*base,g);}))continue;
+        uint8_t direction=0;const auto old=actor.ubDoorHandleCode;
+        const auto adjacent=FindAdjacentGridExAdvanced(&actor,*base,g,&direction);actor.ubDoorHandleCode=old;
+        if(adjacent<0||adjacent>=WORLD_MAX)continue;
+        if(adjacent!=actor.sGridNo&&!TeleportSoldier(actor,adjacent,false))return false;
+        const auto own=CoopObservedDoorStates({&actor}),other=CoopObservedDoorStates(peer);
+        opened=bool(base->fFlags&STRUCTURE_OPEN);grid=g;
+        return !GetDoorStatus(g)&&std::find(own.begin(),own.end(),std::pair<int,bool>{g,opened})!=own.end()&&
+          std::none_of(other.begin(),other.end(),[&](const auto& d){return d.first==g;});
+    }
+    return false;
+}
+
+bool CoopPrepareDoorViewQa(std::vector<const SOLDIERTYPE*> const& a,std::vector<const SOLDIERTYPE*> const& b,int& grid,bool& opened)
+{
+    auto sees=[](auto const& viewers,STRUCTURE const& s,int g){
+        for(const auto* viewer:viewers)if(viewer&&viewer->bInSector&&viewer->bLevel==0&&MercSeesDoor(*viewer,s,g))return true;
+        return false;
+    };
+    for(int g=0;g<WORLD_MAX;++g){
+        auto* s=FindStructure(g,STRUCTURE_ANYDOOR);if(!s)continue;
+        auto* base=FindBaseStructure(s);if(!base||base->sGridNo!=g)continue;
+        if(!sees(a,*base,g)||sees(b,*base,g))continue;
+        const bool before=bool(base->fFlags&STRUCTURE_OPEN);
+        if(!ModifyDoorStatus(g,before,before))continue;
+        HandleDoorChangeFromGridNo(nullptr,g,TRUE);
+        auto* now=FindStructure(g,STRUCTURE_ANYDOOR);
+        if(!now||bool(now->fFlags&STRUCTURE_OPEN)==before)return false;
+        opened=!before;grid=g;
+        const auto own=CoopObservedDoorStates(a),peer=CoopObservedDoorStates(b);
+        return std::find(own.begin(),own.end(),std::pair<int,bool>{g,opened})!=own.end()&&
+          std::none_of(peer.begin(),peer.end(),[&](const auto& d){return d.first==g;});
+    }
+    return false;
+}
+#endif
 
 static bool InternalIsPerceivedDifferentThanReality(DOOR_STATUS const&);
 static void InternalUpdateDoorGraphicFromStatus(DOOR_STATUS const&, bool dirty);
@@ -1119,6 +1221,25 @@ static void SynchronizeDoorStatusToStructureData(DOOR_STATUS const& d)
 	RecompileLocalMovementCosts(sBaseGridNo);
 }
 
+
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+// Presentation-only exact state. No tactical command, key, trap, sound
+// or strategic callback: the authoritative native engine owns those.
+int CoopReplicaDoorState(GridNo grid)
+{
+    const auto* structure=FindStructure(grid,STRUCTURE_ANYDOOR);
+    return structure?int(bool(structure->fFlags&STRUCTURE_OPEN)):-1;
+}
+bool CoopReplicaSetDoorState(GridNo grid,bool open)
+{
+    if(grid<0||grid>=WORLD_MAX||CoopReplicaDoorState(grid)<0)return false;
+    if(!ModifyDoorStatus(grid,open,open))return false;
+    const auto* status=GetDoorStatus(grid);if(!status)return false;
+    SynchronizeDoorStatusToStructureData(*status);
+    InternalUpdateDoorGraphicFromStatus(*status,true);
+    return CoopReplicaDoorState(grid)==int(open);
+}
+#endif
 
 void UpdateDoorGraphicsFromStatus()
 {

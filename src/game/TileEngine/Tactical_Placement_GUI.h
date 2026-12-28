@@ -6,6 +6,12 @@
 
 void InitTacticalPlacementGUI();
 void TacticalPlacementHandle(void);
+// First proof only: the sole participating owner may explicitly choose the
+// original Spread and Done buttons. Never auto-place another owner's units.
+bool CoopSpreadOwnedPlacement(int slot);
+// The normal Spread/Done action is allowed for the exact set of owners
+// that have individually chosen automatic placement.
+bool CoopSpreadApprovedPlacement(int ownersMask);
 
 void HandleTacticalPlacementClicksInOverheadMap(INT32 reason);
 

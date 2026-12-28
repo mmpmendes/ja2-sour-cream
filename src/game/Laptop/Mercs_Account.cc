@@ -3,6 +3,7 @@
 #include "Laptop.h"
 #include "Merc_Hiring.h"
 #include "Mercs_Account.h"
+#include "Mercs_No_Account.h"
 #include "Mercs.h"
 #include "MessageBoxScreen.h"
 #include "Object_Cache.h"
@@ -291,11 +292,48 @@ static void DisplayHiredMercs(void)
 }
 
 
+static void ClearOriginalMercBill(MERCPROFILESTRUCT& profile,INT32 charge)
+{
+	profile.iMercMercContractLength=0;
+	profile.uiTotalCostToDate+=charge;
+}
+
+static void RecordOriginalMercPayment(ProfileID pid,INT32 payment,bool fullyPaid)
+{
+	AddTransactionToPlayersBook(PAY_SPECK_FOR_MERC,pid,GetWorldTotalMin(),-payment);
+	AddHistoryToPlayersLog(HISTORY_SETTLED_ACCOUNTS_AT_MERC,pid,GetWorldTotalMin(),SGPSector(-1,-1));
+	LaptopSaveInfo.uiTotalMoneyPaidToSpeck+=payment;
+	if(fullyPaid){
+		LaptopSaveInfo.gubPlayersMercAccountStatus=MERC_ACCOUNT_VALID;
+		LaptopSaveInfo.uiSpeckQuoteFlags&=~SPECK_QUOTE__SENT_EMAIL_ABOUT_LACK_OF_PAYMENT;
+	}
+}
+
+INT32 CoopMercBill(ProfileID pid)
+{
+	if(pid>=NUM_PROFILES)return -1;
+	bool listed=false;
+	for(auto listing:GCM->getMERCListings())if(GetProfileIDFromMERCListing(listing)==pid){listed=true;break;}
+	if(!listed)return -1;
+	const auto& p=GetProfile(pid);
+	if(p.sSalary<0||p.iMercMercContractLength<0)return -1;
+	const int64_t amount=int64_t(p.sSalary)*p.iMercMercContractLength;
+	return amount<0||amount>INT32_MAX?-1:static_cast<INT32>(amount);
+}
+
+bool CoopMercPayBill(ProfileID pid,INT32 expectedCharge)
+{
+	if(!CoopMercSiteAvailable()||LaptopSaveInfo.gubPlayersMercAccountStatus==MERC_NO_ACCOUNT||expectedCharge<=0||
+	   CoopMercBill(pid)!=expectedCharge||LaptopSaveInfo.iCurrentBalance<expectedCharge)return false;
+	ClearOriginalMercBill(GetProfile(pid),expectedCharge);
+	RecordOriginalMercPayment(pid,expectedCharge,CalculateHowMuchPlayerOwesSpeck()==0);
+	return true;
+}
+
 static void SettleMercAccounts(void)
 {
 	const INT32 iPartialPayment = ForEachAffordableMercBill([](MERCPROFILESTRUCT& profile, INT32 charge) {
-		profile.iMercMercContractLength = 0;
-		profile.uiTotalCostToDate += charge;
+		ClearOriginalMercBill(profile,charge);
 	});
 
 	if( iPartialPayment == 0 )
@@ -305,29 +343,8 @@ static void SettleMercAccounts(void)
 		return;
 	}
 
-	// add the transaction to the finance page
-	AddTransactionToPlayersBook( PAY_SPECK_FOR_MERC, GetProfileIDFromMERCListingIndex( gubCurMercIndex ), GetWorldTotalMin(), -iPartialPayment );
-	AddHistoryToPlayersLog(HISTORY_SETTLED_ACCOUNTS_AT_MERC, GetProfileIDFromMERCListingIndex( gubCurMercIndex ), GetWorldTotalMin(), SGPSector(-1, -1));
-
-	//Increment the amount of money paid to speck
-	LaptopSaveInfo.uiTotalMoneyPaidToSpeck += iPartialPayment;
-
-	//If the player only made a partial payment
-	if( iPartialPayment != giMercTotalContractCharge )
-		gusMercVideoSpeckSpeech = SPECK_QUOTE_PLAYER_MAKES_PARTIAL_PAYMENT;
-	else
-	{
-		gusMercVideoSpeckSpeech = SPECK_QUOTE_PLAYER_MAKES_FULL_PAYMENT;
-
-		//if the merc's account was in suspense, re-enable it
-		// CJC Dec 1 2002: an invalid account become valid again.
-		//if( LaptopSaveInfo.gubPlayersMercAccountStatus != MERC_ACCOUNT_INVALID )
-			LaptopSaveInfo.gubPlayersMercAccountStatus = MERC_ACCOUNT_VALID;
-
-
-		// Since the player has paid, make sure speck wont complain about the lack of payment
-		LaptopSaveInfo.uiSpeckQuoteFlags &= ~SPECK_QUOTE__SENT_EMAIL_ABOUT_LACK_OF_PAYMENT;
-	}
+	RecordOriginalMercPayment(GetProfileIDFromMERCListingIndex(gubCurMercIndex),iPartialPayment,iPartialPayment==giMercTotalContractCharge);
+	gusMercVideoSpeckSpeech=iPartialPayment==giMercTotalContractCharge?SPECK_QUOTE_PLAYER_MAKES_FULL_PAYMENT:SPECK_QUOTE_PLAYER_MAKES_PARTIAL_PAYMENT;
 
 	//Go to the merc homepage to say the quote
 	guiCurrentLaptopMode = LAPTOP_MODE_MERC;

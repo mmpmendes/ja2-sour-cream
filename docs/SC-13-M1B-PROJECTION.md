@@ -1,0 +1,9 @@
+# M1b.4c — integrated tactical projection + local presentation proof
+
+Native experimental worker uses profile IDs from the authenticated server map, emits only current own tactical projection by slot with monotonically changing revision, and emits an explicit unavailable state outside the A9 ground-level supported slice. Unlike M0, the other allied player's position is not automatically public: non-own actors must meet the owner's current native sight and rendered visibility; non-allied contacts carry generic visual identity, no profile ID/stats. Exactly the owner's life/AP/inventory and revealed untrapped ground on the own tile; no raw save, hidden actor, hidden ground or other inventory. All dynamic authoritative data remains private to the server. Original map/terrain resources copied nowhere into git.
+
+A separately regenerated disposable tactical fixture uses the existing M0 actual two-IMP proof and squad insertion, then saves a tactical checkpoint under an explicit QA flag. Fixture SHA-256 384ca01450a9b97f59f2dc16aae8d82c2dbd1bd3c0770a3ce804fb959318667d; known source QA save 7ce2c301c7f9d0ad7becc842b20290862969fe15c5a4b736b95d12eb503ac607 unchanged. It is not a normal campaign arrival, and cannot prove complete playable progression.
+
+Actual authoritative projections had one actor each (own 51/52), 9/8 private inventory entries, zero eligible ground objects. Native and WASM builds completed using distinct Rust targets (native 1.85.1, WASM 1.94.0, Emscripten 4.0.10; CMake CARGO_BUILD_TARGET=wasm32-unknown-emscripten mandatory). Reuse M1a.2 render shell, never load authoritative saves on client. 165 native unit tests pass.
+
+Limitations: A9, humanoid, ground-level proof, no dynamic terrain or complete tactical fog/ally visibility, no actual positive enemy visibility transition in this particular two-IMP fixture. Live gameplay commands are not implemented in this slice. No publication/deploy.

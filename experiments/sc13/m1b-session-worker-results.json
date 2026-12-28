@@ -1,0 +1,66 @@
+{
+  "opening": {
+    "initial": {
+      "mode": "paused",
+      "seq": 73,
+      "world": 90000,
+      "save": 0,
+      "paused": 1
+    },
+    "running": {
+      "mode": "native-hold",
+      "seq": 86,
+      "world": 111600,
+      "save": 0,
+      "paused": 1
+    },
+    "watchdogPause": {
+      "mode": "checkpoint-pending",
+      "seq": 86,
+      "world": 111600,
+      "save": 0,
+      "paused": 1
+    },
+    "resume": {
+      "mode": "native-hold",
+      "seq": 98,
+      "world": 111600,
+      "save": 0,
+      "paused": 1
+    }
+  },
+  "stableFixture": {
+    "initial": {
+      "mode": "paused",
+      "seq": 73,
+      "world": 90000,
+      "save": 0,
+      "paused": 1
+    },
+    "running": {
+      "mode": "running",
+      "seq": 86,
+      "world": 90000,
+      "save": 0,
+      "paused": 0
+    },
+    "explicitPause": {
+      "mode": "paused",
+      "seq": 87,
+      "world": 90000,
+      "save": 1,
+      "paused": 1
+    },
+    "restart": {
+      "mode": "paused",
+      "seq": 73,
+      "world": 90000,
+      "save": 0,
+      "paused": 1
+    }
+  },
+  "initialUnchanged": true,
+  "checkpointUnchanged": true,
+  "duplicateWorkerDenied": true,
+  "orphanExited": true
+}

@@ -32,6 +32,7 @@
 #include "Render_Dirty.h"
 #include "Soldier_Add.h"
 #include "Merc_Hiring.h"
+#include "Overhead.h"
 #include "Strategic.h"
 #include "AIMFacialIndex.h"
 #include "LaptopSave.h"
@@ -1167,9 +1168,81 @@ static void BtnAuthorizeButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 }
 
 
+// Keep the original AIM pricing and native contract/deposit/history effects
+// shared between the original UI and the cooperative authority.
+INT32 AimContractPrice(ProfileID pid,INT16 days,bool buyEquipment)
+{
+	MERCPROFILESTRUCT const& p = GetProfile(pid);
+	int64_t amount;
+	switch(days){
+		case 1: amount=p.sSalary;break;
+		case 7: amount=p.uiWeeklySalary;break;
+		case 14: amount=p.uiBiWeeklySalary;break;
+		default: return -1;
+	}
+	if(p.bMedicalDeposit)amount+=p.sMedicalDepositAmount;
+	if(buyEquipment)amount+=p.usOptionalGearCost;
+	return amount<0||amount>INT32_MAX?-1:static_cast<INT32>(amount);
+}
+
+INT8 AimHireContract(ProfileID pid,INT16 days,bool buyEquipment,INT32 total)
+{
+	if(total<0)return MERC_HIRE_FAILED;
+	MERC_HIRE_STRUCT h;
+	h = MERC_HIRE_STRUCT{};
+	h.ubProfileID               = pid;
+	h.sSector                   = g_merc_arrive_sector;
+	h.fUseLandingZoneForArrival = TRUE;
+	h.ubInsertionCode           = INSERTION_CODE_ARRIVING_GAME;
+	h.fCopyProfileItemsOver     = buyEquipment;
+	h.uiTimeTillMercArrives     = GetMercArrivalTimeOfDay();
+	h.bWhatKindOfMerc           = MERC_TYPE__AIM_MERC;
+
+	INT8 contract_type;
+	switch (days)
+	{
+		case 1: contract_type = CONTRACT_EXTEND_1_DAY; break;
+		case 7: contract_type = CONTRACT_EXTEND_1_WEEK; break;
+		case 14: contract_type = CONTRACT_EXTEND_2_WEEK; break;
+		default: return MERC_HIRE_FAILED;
+	}
+
+	h.iTotalContractLength = days;
+
+	INT8 const ret = HireMerc(h);
+	if (ret == MERC_HIRE_OK)
+	{
+		// Set the type of contract the merc is on
+		SOLDIERTYPE* const s = FindSoldierByProfileIDOnPlayerTeam(pid);
+		if (!s) return MERC_HIRE_FAILED;
+		s->bTypeOfLastContract = contract_type;
+
+		if (!buyEquipment && pid == NAILS)
+		{
+			CreateItem(LEATHER_JACKET, 100, &s->inv[VESTPOS]);
+		}
+
+		MERCPROFILESTRUCT& p = GetProfile(pid);
+		if (buyEquipment) p.ubMiscFlags |= PROFILE_MISC_FLAG_ALREADY_USED_ITEMS;
+
+		// Add an entry in the finacial page for the hiring of the merc
+		AddTransactionToPlayersBook(HIRED_MERC, pid, GetWorldTotalMin(), -total + p.sMedicalDepositAmount);
+
+		if (p.bMedicalDeposit)
+		{ // Add an entry in the finacial page for the medical deposit
+			AddTransactionToPlayersBook(MEDICAL_DEPOSIT, pid, GetWorldTotalMin(), -p.sMedicalDepositAmount);
+		}
+
+		// Add an entry in the history page for the hiring of the merc
+		AddHistoryToPlayersLog(HISTORY_HIRED_MERC_FROM_AIM, pid, GetWorldTotalMin(), SGPSector(-1, -1));
+		return MERC_HIRE_OK;
+	}
+	return ret;
+}
+
 static INT8 AimMemberHireMerc(void)
 {
-	if (LaptopSaveInfo.iCurrentBalance < giContractAmount)
+	if (giContractAmount<0 || LaptopSaveInfo.iCurrentBalance < giContractAmount)
 	{
 		// Wasn't hired because of lack of funds
 		CreateAimPopUpBox(AimPopUpText[AIM_MEMBER_FUNDS_TRANSFER_FAILED], AimPopUpText[AIM_MEMBER_NOT_ENOUGH_FUNDS], AIM_POPUP_BOX_X, AIM_POPUP_BOX_Y, AIM_POPUP_BOX_FAILURE);
@@ -1184,73 +1257,17 @@ static INT8 AimMemberHireMerc(void)
 	}
 
 	ProfileID const pid = AimMercArray[gbCurrentIndex];
-
-	MERC_HIRE_STRUCT h;
-	h = MERC_HIRE_STRUCT{};
-	h.ubProfileID               = pid;
-	h.sSector                   = g_merc_arrive_sector;
-	h.fUseLandingZoneForArrival = TRUE;
-	h.ubInsertionCode           = INSERTION_CODE_ARRIVING_GAME;
-	h.fCopyProfileItemsOver     = gfBuyEquipment;
-	h.uiTimeTillMercArrives     = GetMercArrivalTimeOfDay();
-	h.bWhatKindOfMerc           = MERC_TYPE__AIM_MERC;
-
-	INT8  contract_type;
-	INT16 contract_length;
-	switch (gubContractLength)
-	{
-		case AIM_CONTRACT_LENGTH_ONE_DAY:
-			contract_type   = CONTRACT_EXTEND_1_DAY;
-			contract_length =  1;
-			break;
-
-		case AIM_CONTRACT_LENGTH_ONE_WEEK:
-			contract_type   = CONTRACT_EXTEND_1_WEEK;
-			contract_length =  7;
-			break;
-
-		case AIM_CONTRACT_LENGTH_TWO_WEEKS:
-			contract_type   = CONTRACT_EXTEND_2_WEEK;
-			contract_length = 14;
-			break;
-
+	INT16 days;
+	switch(gubContractLength){
+		case AIM_CONTRACT_LENGTH_ONE_DAY: days=1;break;
+		case AIM_CONTRACT_LENGTH_ONE_WEEK: days=7;break;
+		case AIM_CONTRACT_LENGTH_TWO_WEEKS: days=14;break;
 		default: abort();
 	}
-	h.iTotalContractLength = contract_length;
-
-	INT8 const ret = HireMerc(h);
-	if (ret == MERC_HIRE_OK)
-	{
-		// Set the type of contract the merc is on
-		SOLDIERTYPE* const s = FindSoldierByProfileIDOnPlayerTeam(pid);
-		if (!s) return FALSE;
-		s->bTypeOfLastContract = contract_type;
-
-		if (!gfBuyEquipment && pid == NAILS)
-		{
-			CreateItem(LEATHER_JACKET, 100, &s->inv[VESTPOS]);
-		}
-
-		MERCPROFILESTRUCT& p = GetProfile(pid);
-		if (gfBuyEquipment) p.ubMiscFlags |= PROFILE_MISC_FLAG_ALREADY_USED_ITEMS;
-
-		// Add an entry in the finacial page for the hiring of the merc
-		AddTransactionToPlayersBook(HIRED_MERC, pid, GetWorldTotalMin(), -giContractAmount + p.sMedicalDepositAmount);
-
-		if (p.bMedicalDeposit)
-		{ // Add an entry in the finacial page for the medical deposit
-			AddTransactionToPlayersBook(MEDICAL_DEPOSIT, pid, GetWorldTotalMin(), -p.sMedicalDepositAmount);
-		}
-
-		// Add an entry in the history page for the hiring of the merc
-		AddHistoryToPlayersLog(HISTORY_HIRED_MERC_FROM_AIM, pid, GetWorldTotalMin(), SGPSector(-1, -1));
-		return TRUE;
-	}
-	else if (ret == MERC_HIRE_OVER_20_MERCS_HIRED)
-	{
-		// Display a warning saying you can't hire more then 20 mercs
+	const INT8 ret=AimHireContract(pid,days,gfBuyEquipment,giContractAmount);
+	if(ret==MERC_HIRE_OK)return TRUE;
+	if(ret==MERC_HIRE_OVER_20_MERCS_HIRED)
 		DoLapTopMessageBox(MSG_BOX_LAPTOP_DEFAULT, AimPopUpText[AIM_MEMBER_ALREADY_HAVE_20_MERCS], LAPTOP_SCREEN, MSG_BOX_FLAG_OK, NULL);
-	}
 	return FALSE;
 }
 
@@ -1378,25 +1395,13 @@ static void DisplayMercChargeAmount(void)
 
 	if (FindSoldierByProfileIDOnPlayerTeam(gbCurrentSoldier) == NULL)
 	{
-		//the contract charge amount
-		INT32 amount;
-
-		// Get the salary rate
-		switch (gubContractLength)
-		{
-			case AIM_CONTRACT_LENGTH_ONE_DAY:   amount = p.sSalary;          break;
-			case AIM_CONTRACT_LENGTH_ONE_WEEK:  amount = p.uiWeeklySalary;   break;
-			case AIM_CONTRACT_LENGTH_TWO_WEEKS: amount = p.uiBiWeeklySalary; break;
-			default:                            amount = 0;                  break;
+		INT16 days=0;
+		switch(gubContractLength){
+			case AIM_CONTRACT_LENGTH_ONE_DAY: days=1;break;
+			case AIM_CONTRACT_LENGTH_ONE_WEEK: days=7;break;
+			case AIM_CONTRACT_LENGTH_TWO_WEEKS: days=14;break;
 		}
-
-		// If there is a medical deposit, add it in
-		if (p.bMedicalDeposit) amount += p.sMedicalDepositAmount;
-
-		// If hired with the equipment, add it in aswell
-		if (gfBuyEquipment) amount += p.usOptionalGearCost;
-
-		giContractAmount = amount;
+		giContractAmount=AimContractPrice(gbCurrentSoldier,days,gfBuyEquipment);
 	}
 
 	ST::string wDollarTemp = SPrintMoney(giContractAmount);
@@ -1766,20 +1771,16 @@ static AIMVideoMode WillMercAcceptCall(void)
 }
 
 
-static BOOLEAN CanMercBeHired(void)
+struct AimHireDecision {bool allowed;UINT16 quote;};
+static AimHireDecision EvaluateAimHire(ProfileID pid)
 {
-	StopMercTalking();
-
-	ProfileID         const  pid = gbCurrentSoldier;
 	MERCPROFILESTRUCT const& p   = GetProfile(pid);
 
 	// if the merc recently came back with poor morale, and hasn't gotten over it yet
 	if (p.ubDaysOfMoraleHangover > 0)
 	{
 		// then he refuses with a lame excuse.  Buddy or no buddy.
-		WaitForMercToFinishTalkingOrUserToClick();
-		InitVideoFaceTalking(pid, QUOTE_LAME_REFUSAL);
-		return FALSE;
+		return {false,QUOTE_LAME_REFUSAL};
 	}
 
 	BuddySlot const buddy = GetFirstBuddyOnTeam(p);
@@ -1803,8 +1804,7 @@ static BOOLEAN CanMercBeHired(void)
 			case BUDDY_SLOT2:          quote = QUOTE_JOINING_CAUSE_BUDDY_2_ON_TEAM;               goto join_buddy;
 			case LEARNED_TO_LIKE_SLOT: quote = QUOTE_JOINING_CAUSE_LEARNED_TO_LIKE_BUDDY_ON_TEAM; goto join_buddy;
 join_buddy:
-				InitVideoFaceTalking(pid, quote);
-				return TRUE;
+				return {true,quote};
 			case BUDDY_NOT_FOUND: break;
 			default: /* std::unreachable(); */ break;
 		}
@@ -1835,31 +1835,42 @@ join_buddy:
 				quote = QUOTE_LEARNED_TO_HATE_MERC_ON_TEAM;
 				break;
 		}
-		WaitForMercToFinishTalkingOrUserToClick();
-		InitVideoFaceTalking(pid, quote);
-		return FALSE;
+		return {false,quote};
 	}
 
-	if (buddy != BUDDY_NOT_FOUND) return TRUE;
+	if (buddy != BUDDY_NOT_FOUND) return {true,QUOTE_NONE};
 
 	// Check the players Death rate
 	if (MercThinksDeathRateTooHigh(p))
 	{
-		WaitForMercToFinishTalkingOrUserToClick();
-		InitVideoFaceTalking(pid, QUOTE_DEATH_RATE_REFUSAL);
-		return FALSE;
+		return {false,QUOTE_DEATH_RATE_REFUSAL};
 	}
 
 	// Check the players Reputation
 	if (MercThinksBadReputationTooHigh(p))
 	{
-		WaitForMercToFinishTalkingOrUserToClick();
-		InitVideoFaceTalking(pid, QUOTE_REPUTATION_REFUSAL);
-		return FALSE;
+		return {false,QUOTE_REPUTATION_REFUSAL};
 	}
 
-	if (join_quote != QUOTE_NONE) InitVideoFaceTalking(pid, join_quote);
-	return TRUE;
+	return {true,join_quote};
+}
+
+
+bool AimCoopAvailable(ProfileID pid)
+{
+	if(pid>=NUM_PROFILES||!GCM->aimListings()->optionalById(pid)||FindSoldierByProfileIDOnPlayerTeam(pid))return false;
+	const auto& p=GetProfile(pid);
+	return p.bMercStatus!=MERC_ANNOYED_WONT_CONTACT&&IsMercHireable(p)&&
+		NumberOfMercsOnPlayerTeam()<18&&EvaluateAimHire(pid).allowed;
+}
+
+static BOOLEAN CanMercBeHired(void)
+{
+	StopMercTalking();
+	const auto result=EvaluateAimHire(gbCurrentSoldier);
+	if(!result.allowed)WaitForMercToFinishTalkingOrUserToClick();
+	if(result.quote!=QUOTE_NONE)InitVideoFaceTalking(gbCurrentSoldier,result.quote);
+	return result.allowed;
 }
 
 
@@ -2936,3 +2947,33 @@ static void DisplayAimMemberClickOnFaceHelpText(void)
 	DrawTextToScreen(AimMemberText[2], AIM_FI_RIGHT_CLICK_TEXT_X, AIM_FI_LEFT_CLICK_TEXT_Y,                                   AIM_FI_CLICK_TEXT_WIDTH, AIM_FI_HELP_TITLE_FONT, AIM_FONT_MCOLOR_WHITE, FONT_MCOLOR_BLACK, CENTER_JUSTIFIED);
 	DrawTextToScreen(AimMemberText[3], AIM_FI_RIGHT_CLICK_TEXT_X, AIM_FI_LEFT_CLICK_TEXT_Y + AIM_FI_CLICK_DESC_TEXT_Y_OFFSET, AIM_FI_CLICK_TEXT_WIDTH, AIM_FI_HELP_FONT,       AIM_FONT_MCOLOR_WHITE, FONT_MCOLOR_BLACK, CENTER_JUSTIFIED);
 }
+
+#ifdef WITH_UNITTESTS
+#include "gtest/gtest.h"
+TEST(AimSharedRules, OriginalContractPriceAndDeposit)
+{
+	auto& p=GetProfile(BARRY);
+	const auto old=p;
+	p.sSalary=100;p.uiWeeklySalary=600;p.uiBiWeeklySalary=1100;
+	p.bMedicalDeposit=1;p.sMedicalDepositAmount=300;p.usOptionalGearCost=200;
+	EXPECT_EQ(AimContractPrice(BARRY,1,false),400);
+	EXPECT_EQ(AimContractPrice(BARRY,7,true),1100);
+	EXPECT_EQ(AimContractPrice(BARRY,14,true),1600);
+	p.bMedicalDeposit=0;
+	EXPECT_EQ(AimContractPrice(BARRY,1,true),300);
+	EXPECT_EQ(AimContractPrice(BARRY,3,false),-1);
+	p.uiWeeklySalary=UINT32_MAX;
+	EXPECT_EQ(AimContractPrice(BARRY,7,true),-1);
+	p=old;
+}
+TEST(AimSharedRules, MoraleRefusalDoesNotNeedVideoUI)
+{
+	auto& p=GetProfile(BARRY);
+	const auto old=p.ubDaysOfMoraleHangover;
+	p.ubDaysOfMoraleHangover=1;
+	const auto result=EvaluateAimHire(BARRY);
+	EXPECT_FALSE(result.allowed);
+	EXPECT_EQ(result.quote,QUOTE_LAME_REFUSAL);
+	p.ubDaysOfMoraleHangover=old;
+}
+#endif

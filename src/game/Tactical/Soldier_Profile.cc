@@ -13,6 +13,9 @@
 #include "Soldier_Ani.h"
 #include "Overhead.h"
 #include "Soldier_Profile.h"
+#include "CoopRpcOwner.h"
+#include "CoopNpcStoryScope.h"
+#include "CoopGroupOwner.h"
 #include "Game_Clock.h"
 #include "Assignments.h"
 #include "Dialogue_Control.h"
@@ -681,6 +684,24 @@ BOOLEAN RecruitRPC( UINT8 ubCharNum )
 		return( FALSE );
 	}
 
+    int coopOwner=0;
+    if(CoopRpcOwner::enabled){
+        const auto& context=CoopNpcStory::scope;
+        auto* actor=context.active?FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(context.profile)):nullptr;
+        // First slice: original free rebel RPCs only. Paid NPC salaries
+        // require their own economic reconciliation, not a fake AIM contract.
+        if(!actor||!CoopRpcOwner::validSalary(ubCharNum,gMercProfiles[ubCharNum].sSalary)||
+           (CoopRpcOwner::paidCandidate(ubCharNum)&&gMercProfiles[ubCharNum].iBalance<0)||
+           CoopGroupOwner::owner(ubCharNum)||CoopRpcOwner::owner(ubCharNum)||actor->ubGroupID!=context.group||
+           CoopGroupOwner::owner(actor->ubProfile)!=context.slot||!actor->bActive||!actor->bInSector||
+           actor->sSector!=pSoldier->sSector||actor->bAssignment<0||actor->bAssignment>=ON_DUTY||
+           !SetCurrentSquad(actor->bAssignment,TRUE))return FALSE;
+        coopOwner=context.slot;
+        // Assign before the original squad API runs, so it cannot attach a
+        // new recruited soldier to another player's existing group.
+        CoopGroupOwner::assign(ubCharNum,coopOwner);
+    }
+
 	// OK, set recruit flag..
 	gMercProfiles[ ubCharNum ].ubMiscFlags |= PROFILE_MISC_FLAG_RECRUITED;
 
@@ -753,6 +774,11 @@ BOOLEAN RecruitRPC( UINT8 ubCharNum )
 	//remove the merc from the Personnel screens departed list ( if they have never been hired before, its ok to call it )
 	RemoveNewlyHiredMercFromPersonnelDepartedList( pSoldier->ubProfile );
 
+    if(coopOwner){
+        const int salary=GetProfile(ubCharNum).sSalary;
+        CoopRpcOwner::owners.push_back({ubCharNum,coopOwner,salary});
+        CoopRpcOwner::added.push_back({ubCharNum,coopOwner,salary});
+    }
 	OnRPCRecruited(pNewSoldier);
 
 	return( TRUE );
