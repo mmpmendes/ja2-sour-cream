@@ -5,7 +5,8 @@ export const actions=Object.freeze({
  crouch:{label:'Agachar',original:'c',button:'replica-crouch'},
  stand:{label:'Levantar',original:'s',button:'replica-stand'},
  stealth:{label:'Modo furtivo',original:'z',button:'replica-stealth'},
- endTurn:{label:'Terminar turno',original:'d',button:'replica-end-turn'}
+ endTurn:{label:'Terminar turno',original:'d',button:'replica-end-turn'},
+ sight:{label:'Linha de visão (manter premido)',original:'end',button:'replica-sight'}
 });
 for(const action of Object.values(actions))Object.freeze(action);
 export const defaults=()=>Object.fromEntries(Object.entries(actions).map(([id,a])=>[id,a.original]));
@@ -24,8 +25,12 @@ export function bindingForEvent(e){
 export function normalizeBindings(value){
  if(!value||typeof value!=='object'||Array.isArray(value))return defaults();
  const ids=Object.keys(actions);
- if(Object.keys(value).length!==ids.length||ids.some(id=>!Object.hasOwn(value,id)||!choices.includes(value[id]))||new Set(ids.map(id=>value[id])).size!==ids.length)return defaults();
- return Object.fromEntries(ids.map(id=>[id,value[id]]));
+ // Migrate the first five-action profile without discarding custom bindings.
+ const oldIds=ids.filter(id=>id!=='sight');
+ const legacy=Object.keys(value).length===oldIds.length&&oldIds.every(id=>Object.hasOwn(value,id))&&!Object.hasOwn(value,'sight');
+ const normalized=legacy?{...value,sight:'end'}:value;
+ if(Object.keys(normalized).length!==ids.length||ids.some(id=>!Object.hasOwn(normalized,id)||!choices.includes(normalized[id]))||new Set(ids.map(id=>normalized[id])).size!==ids.length)return defaults();
+ return Object.fromEntries(ids.map(id=>[id,normalized[id]]));
 }
 export function loadBindings(storage,account){
  try{return normalizeBindings(JSON.parse(storage.getItem('sc13-shortcuts:v1:'+account)));}
@@ -33,10 +38,10 @@ export function loadBindings(storage,account){
 }
 export function saveBindings(storage,account,value){
  const normalized=normalizeBindings(value);
- if(Object.keys(actions).some(id=>normalized[id]!==value[id]))return false;
+ if(!value||Object.keys(value).length!==Object.keys(actions).length||Object.keys(actions).some(id=>!Object.hasOwn(value,id)||normalized[id]!==value[id]))return false;
  try{storage.setItem('sc13-shortcuts:v1:'+account,JSON.stringify(normalized));return true;}catch{return false;}
 }
-export const labelForKey=k=>k.startsWith('shift+')?'Shift + '+k.slice(6).toUpperCase():k.toUpperCase();
+export const labelForKey=k=>k==='end'?'End':k.startsWith('shift+')?'Shift + '+k.slice(6).toUpperCase():k.toUpperCase();
 export function bindingConflict(bindings,action,key){return Object.keys(actions).find(a=>a!==action&&bindings[a]===key)??null;}
 export function actionForEvent(bindings,e,{overlayHeld=false,editing=false}={}){
  if(editing||e.repeat||overlayHeld)return null;

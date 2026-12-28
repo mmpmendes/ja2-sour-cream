@@ -81,6 +81,18 @@ export function encodeFrame(s,profile,view,seq,x,y,selected=profile,knownDoors=s
  return [seq,x,y,own.profile,own.life,own.ap,s.actors.length,s.ground.length].join(' ')+'\n'+
  s.actors.map(a=>AK.map(k=>a[k]).join(' ')).join('\n')+'\n'+s.ground.map(g=>[g.id,g.grid,g.level,g.item,g.count].join(' ')).join('\n')+'\n'+knownDoors.map(d=>['D',d.id,Number(d.open)].join(' ')).join('\n')+'\n'+(knownRooms===null?'':['R 0',...knownRooms.map(r=>'R '+r)].join('\n')+'\n');
 }
+// Authenticated range-only reply. No native opponent, occupancy, geometry
+// or colour enters this envelope. Only own currently observed ground cells.
+export function validateSightRanges(s,view,selected,context,reply){
+ check(s?.v===2&&s.sector?.[2]===0&&context&&int(context.epoch,1,Number.MAX_SAFE_INTEGER)&&int(context.generation,0,Number.MAX_SAFE_INTEGER),'invalid sight context');
+ const actor=s.actors.find(a=>a.owner===view&&a.id===selected);
+ check(actor&&s.privates.some(p=>p.profile===selected)&&keys(reply,['view','profile','epoch','generation','rev','sector','center','cells'])&&
+   reply.view===view&&reply.profile===selected&&reply.epoch===context.epoch&&reply.generation===context.generation&&reply.rev===s.rev&&same(reply.sector,s.sector)&&
+   reply.center===actor.grid&&Array.isArray(reply.cells)&&reply.cells.length<=961&&unique(reply.cells,'grid'),'invalid sight reply');
+ const x=reply.center%160,y=Math.floor(reply.center/160);
+ check(reply.cells.every(c=>keys(c,['grid','range'])&&int(c.grid,0,25599)&&int(c.range,0,255)&&Math.abs(c.grid%160-x)<=15&&Math.abs(Math.floor(c.grid/160)-y)<=15),'invalid sight cell');
+ return reply;
+}
 // Presentation primitive, not a visibility calculation or game command.
 // The future query response must be authenticated and tied to the exact
 // scene revision. Only bounded colour classes enter the local renderer.

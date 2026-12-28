@@ -42,6 +42,74 @@ const fs=require('node:fs');
    try{await page.getByText(/Ligados: 2\/2/).waitFor({timeout:60000});}
    catch(e){console.log('Layout presence failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error})));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false});throw e;}
   }
+  if(process.env.SC13_SIGHT_UI_CASE==='1'){
+   const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
+   const combatSight=process.env.SC13_SIGHT_UI_COMBAT==='1';
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!!s.round===combatSight&&!s.error));
+   if(combatSight){
+    const contacts=initial.map(s=>s.state.actors.filter(a=>a.owner===0&&(a.team===1||a.team===2)).length);
+    assert.notEqual(contacts[0],contacts[1]);console.log('Distinct authorized visible enemy counts',contacts);
+   }
+   const results=[];
+   for(const [i,page] of pages.entries()){
+    const s=initial[i],peer=initial[1-i],button=page.locator('#replica-sight'),canvas=page.locator('#canvas');
+    const view=()=>page.evaluate(()=>window.coopReplica.get());
+    const query=(actor,rev,gen)=>page.evaluate(async({actor,rev,gen})=>{
+     const x=window.coopReplica.get(),id=(await (await fetch('/api/auth/session')).json()).id;
+     const r=await fetch('/api/coop/campaigns/'+location.pathname.split('/').at(-1)+'/sight/'+actor+'?epoch='+x.epoch+'&generation='+gen+'&revision='+rev,{headers:{'X-SourCream-Account':id,'X-SourCream-Sync':'1'}});
+     return {status:r.status,body:r.status===200?await r.json():null};
+    },{actor,rev,gen});
+    assert(await button.isVisible()&&await button.isEnabled());
+    assert.equal((await query(peer.profile,s.state.rev,s.generation)).status,409);
+    assert.equal((await query(s.selectedProfile,s.state.rev,s.generation+1)).status,409);
+    assert.equal((await query(s.selectedProfile,s.state.rev+1,s.generation)).status,409);
+    let response,deadline=Date.now()+8000;
+    do{response=await query(s.selectedProfile,s.state.rev,s.generation);if(response.status===202)await new Promise(r=>setTimeout(r,150));}while(response.status===202&&Date.now()<deadline);
+    assert.equal(response.status,200);assert.deepEqual(Object.keys(response.body).sort(),['view','profile','epoch','generation','rev','sector','center','cells'].sort());
+    assert.equal(response.body.view,s.view);assert.equal(response.body.profile,s.selectedProfile);
+    assert(response.body.cells.length>0&&response.body.cells.every(c=>Object.keys(c).sort().join(',')==='grid,range'));
+    await canvas.scrollIntoViewIfNeeded();
+    const pos=await page.evaluate(()=>{const v=window.coopReplica.get(),a=v.state.actors.find(x=>x.owner===v.view&&x.id===v.selectedProfile),n=Module._sc13ReplicaV2GridScreen(a.grid),c=Module.canvas,r=c.getBoundingClientRect();return {x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};});
+    await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
+    await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:12000});
+    const shown=await view();assert(shown.lastDraw.sightTiles>0);assert.equal(shown.generation,s.generation);assert.equal(shown.world,s.world);
+    assert.equal(await button.getAttribute('aria-pressed'),'true');
+    await page.keyboard.press('=');await page.waitForFunction(()=>document.querySelector('#replica-sight-status').textContent.includes('raio 5'));
+    const team=page.locator('#replica-team-walk');assert.equal(await team.getAttribute('aria-pressed'),'false');
+    const empty=await page.evaluate(cells=>{const v=window.coopReplica.get(),c=Module.canvas,r=c.getBoundingClientRect();for(const t of cells){if(v.state.actors.some(a=>a.grid===t.grid))continue;const n=Module._sc13ReplicaV2GridScreen(t.grid);if(n>=0)return {x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};}return null;},response.body.cells);
+    assert(empty);await page.mouse.click(empty.x,empty.y);assert.equal((await view()).generation,s.generation);
+    await page.mouse.move(pos.x,pos.y);
+
+    await page.keyboard.press('-');await page.waitForFunction(()=>document.querySelector('#replica-sight-status').textContent.includes('raio 4'));
+    await page.screenshot({path:artifact+'/sight-ui-'+s.view+'.png',fullPage:false});
+    await page.keyboard.up('End');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0,{},{timeout:10000});
+    assert.equal(await button.getAttribute('aria-pressed'),'false');
+    if(i===0){
+     await page.locator('#replica-shortcuts summary').click();await page.locator('#shortcut-sight').selectOption('shift+q');await page.locator('#replica-shortcuts summary').click();
+     await canvas.scrollIntoViewIfNeeded();const box=await canvas.boundingBox();await canvas.focus();await page.mouse.move(box.x+box.width*.5,box.y+box.height*.32);
+     await page.keyboard.down('Shift');await page.keyboard.down('q');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:12000});
+     // Moving focus to preferences while held must erase the overlay.
+     await page.locator('#replica-shortcuts summary').click();await page.locator('#shortcut-sight').focus();
+     await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
+     await page.keyboard.up('q');await page.keyboard.up('Shift');
+     await page.locator('#replica-shortcut-reset').click();await page.locator('#replica-shortcuts summary').click();
+     // A change to an allied observation is an independent, read-only view;
+     // no own sight overlay can remain on it.
+     const observe=page.locator('#replica-observe');
+     if(await observe.isVisible()){
+      await canvas.scrollIntoViewIfNeeded();const box=await canvas.boundingBox();await canvas.focus();await page.mouse.move(box.x+box.width*.5,box.y+box.height*.32);await page.keyboard.down('End');
+      await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:12000});
+      await observe.selectOption(String(peer.view));await page.waitForFunction(()=>{const v=window.coopReplica.get();return v.observeSlot!==0&&!!v.observedFrame&&v.lastDraw?.observed!==0&&v.lastDraw?.sightTiles===0;},{},{timeout:15000});
+      assert(await button.isHidden());await page.keyboard.up('End');await observe.selectOption('0');
+      await page.waitForFunction(()=>{const v=window.coopReplica.get();return v.observeSlot===0&&v.lastDraw?.observed===0&&v.lastDraw?.sightTiles===0;},{},{timeout:15000});
+     }
+    }
+    const final=await view();assert.equal(final.generation,s.generation);assert.equal(final.world,s.world);assert(!final.request&&!final.lastCommand);
+    assert.deepEqual(final.state.actors,s.state.actors);results.push({view:s.view,profile:s.selectedProfile,rangeCells:response.body.cells.length,shown:shown.lastDraw.sightTiles,rangeBytes:Buffer.byteLength(JSON.stringify(response.body))});
+   }
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,sightUI:results}));
+   console.log('PASS own authenticated range endpoint, foreign/stale refused, original LOS hold/release, radius and remap without game action',JSON.stringify(results));return;
+  }
   if(process.env.SC13_VIRTUAL_SIGHT_CASE==='1'){
    // Actual original math in a discarded native copy, on its own currently
    // observed ground. Not the finished privacy-safe remote query.

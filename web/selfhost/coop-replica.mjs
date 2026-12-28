@@ -1,5 +1,5 @@
-import {actions as shortcutActions,defaults as shortcutDefaults,availableKeys,loadBindings,saveBindings,labelForKey,bindingConflict,actionForEvent} from '/coop/shortcuts.mjs';
-import {applyProjection,encodeFrame,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
+import {actions as shortcutActions,defaults as shortcutDefaults,availableKeys,loadBindings,saveBindings,labelForKey,bindingConflict,actionForEvent,bindingForEvent} from '/coop/shortcuts.mjs';
+import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
 import {gameRoot,planFolder,importFolder,importRemote} from '/import.mjs';
 const $=id=>document.getElementById(id);
 const campaign=location.pathname.split('/').at(-1);
@@ -16,6 +16,8 @@ function itemLabel(id){
 const slotLabel=slot=>({0:'Capacete',1:'Colete',2:'Calças',3:'Cabeça 1',4:'Cabeça 2',5:'Mão principal',6:'Mão secundária'})[slot]??('Bolso '+slot);
 
 let shortcutBindings=shortcutDefaults();
+let sightViewEnabled=false,sightActive=false,sightKey=null,sightPointer=null,sightRadius=4,sightPacket=null,sightPending=false,sightTicket=0,sightLastFetch=0,sightReceived=0,sightPaintedCentre=null;
+
 let account,ready=false,selected=false,started=false,busy=false,engineReady=null,socket=null,state=null,view=null,profile=null,epoch=null,lastRev=0,frameSeq=0,camera=null,lastDraw=null,frames=0,deltas=0,snapshots=0,resyncs=0,error=null,desired=true,skipNext=false;
 let selectedProfile=null,localSector=[9,1,0];
 let generation=0,commandEnabled=false,motionEnabled=false,lootEnabled=false,moneyEnabled=false,allPresent=false,commandReady=false,request=null,retry=false,lastCommand=null,dropReply=false;
@@ -106,6 +108,9 @@ function rememberRequest(){
 const commandPanel=()=>{
  $('replica-commands').hidden=!commandEnabled||!!observeSlot; $('replica-observe').disabled=!!request||!!teamWalk;
  const active=canAct()&&!teamWalk&&!teamMode;
+ const sightButton=$('replica-sight');sightButton.hidden=!sightViewEnabled||!!observeSlot||state?.sector?.[2]!==0;sightButton.disabled=!sightAvailable();sightButton.setAttribute('aria-pressed',String(sightActive));sightButton.textContent='Linha de visão ('+labelForKey(shortcutBindings.sight)+')';
+ $('replica-sight-status').hidden=!sightActive;
+
  const teamBtn=$('replica-team-walk'),teamCancel=$('replica-team-cancel');
  teamBtn.hidden=!teamAvailable();teamBtn.disabled=!(canAct()&&!teamWalk&&teamAvailable());teamBtn.setAttribute('aria-pressed',String(teamMode));
  teamBtn.textContent=(teamMode?'Selecionar todos':'Mover equipa')+' ('+labelForKey(shortcutBindings.team)+')';
@@ -194,14 +199,14 @@ for(const [id,a] of Object.entries(shortcutActions)){
   if(conflict){shortcutStatus.textContent='Conflito: '+labelForKey(key)+' já está atribuído a '+shortcutActions[conflict].label+'.';syncShortcutFields();return;}
   const next={...shortcutBindings,[id]:key};
   if(!saveBindings(localStorage,account,next)){shortcutStatus.textContent='Não foi possível guardar a configuração.';syncShortcutFields();return;}
-  shortcutBindings=next;syncShortcutFields();shortcutStatus.textContent='Atalho guardado neste browser.';
+  stopSight();shortcutBindings=next;syncShortcutFields();shortcutStatus.textContent='Atalho guardado neste browser.';
  });
  label.append(select);$('replica-shortcut-fields').append(label);
 }
 $('replica-shortcut-reset').addEventListener('click',()=>{
  const next=shortcutDefaults();
  if(!saveBindings(localStorage,account,next)){shortcutStatus.textContent='Não foi possível guardar a configuração.';return;}
- shortcutBindings=next;syncShortcutFields();shortcutStatus.textContent='Atalhos originais restaurados.';
+ stopSight();shortcutBindings=next;syncShortcutFields();shortcutStatus.textContent='Atalhos originais restaurados.';
 });
 syncShortcutFields();shortcutPanel.hidden=false;
 
@@ -233,13 +238,55 @@ $('replica-server').addEventListener('click',async()=>{
    selected=true;say('Dados verificados prontos.');
  }catch(e){fail(e);}finally{busy=false;controls();}
 });
+function sightAvailable(){
+ return sightViewEnabled&&!observeSlot&&state?.v===2&&state.sector?.[2]===0&&commandReady&&allPresent&&!commandBusy&&!request&&!teamWalk&&!npcBusy&&!npcView?.active&&!surrenderView&&
+   socket?.readyState===WebSocket.OPEN&&state.privates.some(p=>p.profile===selectedProfile&&p.life>=15&&!p.condition?.collapsed);
+}
+function sightMatches(){
+ return sightPacket&&sightAvailable()&&sightPacket.epoch===epoch&&sightPacket.generation===generation&&sightPacket.rev===state.rev&&sightPacket.profile===selectedProfile&&sightPacket.sector.join(',')===state.sector.join(',');
+}
+function stopSight(){
+ const was=sightActive||sightPacket;sightActive=false;sightKey=null;sightPacket=null;sightPending=false;sightTicket++;sightLastFetch=0;sightPaintedCentre=null;
+ if(was){$('replica-sight-status').hidden=true;$('replica-sight').setAttribute('aria-pressed','false');render();}
+}
+function beginSight(key=null){
+ if(!sightAvailable()||sightActive)return;
+ sightActive=true;sightKey=key;mapPointer=null;$('replica-sight').setAttribute('aria-pressed','true');$('replica-sight-status').hidden=false;
+ $('replica-sight-status').textContent='Linha de visão no terreno observado · raio '+sightRadius;
+ refreshSight();
+}
+async function refreshSight(){
+ if(!sightActive)return;
+ if(!sightAvailable()){stopSight();return;}
+ if(sightPacket&&(!sightMatches()||performance.now()-sightReceived>1800)){sightPacket=null;render();}
+ const now=performance.now();if(sightPending||now-sightLastFetch<180||(sightMatches()&&now-sightReceived<1200))return;
+ const context={epoch,generation},rev=state.rev,sector=state.sector.join(','),actor=selectedProfile,ticket=++sightTicket;
+ sightPending=true;sightLastFetch=now;
+ try{
+  const path='/api/coop/campaigns/'+campaign+'/sight/'+actor+'?epoch='+context.epoch+'&generation='+context.generation+'&revision='+rev;
+  const r=await fetch(path,{cache:'no-store',headers:{'X-SourCream-Account':account,'X-SourCream-Sync':'1'},signal:AbortSignal.timeout(2000)});
+  if(ticket!==sightTicket||!sightActive||!sightAvailable()||epoch!==context.epoch||generation!==context.generation||state.rev!==rev||state.sector.join(',')!==sector||selectedProfile!==actor)return;
+  if(r.status===202)return;
+  if(!r.ok){sightPacket=null;render();return;}
+  const reply=await r.json();if(ticket!==sightTicket||!sightActive||!sightAvailable()||epoch!==context.epoch||generation!==context.generation||state.rev!==rev||selectedProfile!==actor)return;
+  sightPacket=validateSightRanges(state,view,selectedProfile,context,reply);sightReceived=performance.now();render();
+ }catch{if(ticket===sightTicket){sightPacket=null;render();}}finally{if(ticket===sightTicket)sightPending=false;}
+}
+function sightCentre(){
+ const actor=state?.actors.find(a=>a.owner===view&&a.id===selectedProfile);
+ if(!sightPointer)return sightKey?null:actor?.grid??null;
+ const c=$('canvas'),r=c.getBoundingClientRect();
+ const x=Math.floor((sightPointer.x-r.left)*c.width/r.width),y=Math.floor((sightPointer.y-r.top)*c.height/r.height);
+ if(x<0||y<0||x>=c.width||y>=c.height)return null;
+ const grid=Module._sc13ReplicaV2Grid(x,y);return grid<0?null:grid;
+}
 function draw(){
  const frame=shownFrame(),pos=shownCamera();if(!frame||!pos)return;
  if((frame.v===2||frame.v===3)&&JSON.stringify(frame.sector)!==JSON.stringify(localSector)){
    if(typeof Module._sc13ReplicaV2Sector!=='function'||Module._sc13ReplicaV2Sector(...frame.sector)!==1)throw Error('Mapa local indisponível.');
    localSector=[...frame.sector];
  }
- const seq=++frameSeq,fs=Module.FS;
+ let seq=++frameSeq;const fs=Module.FS;
  const key=JSON.stringify(frame.sector),known=[];
  if(!observeSlot&&Array.isArray(frame.doors)){
    const memory=doorMemory.get(key)??new Map();
@@ -255,10 +302,33 @@ function draw(){
    roomMemory.set(key,memory);knownRooms=[...memory].sort((a,b)=>a-b);
  }
  const observeRooms=!!observeSlot&&roomViewEnabled&&frame.sector[2]===0;
- fs.writeFile('/sc13-v2-frame',observeSlot?encodeObservationFrame(frame,observeSlot,seq,pos.x,pos.y,observeRooms):encodeFrame(frame,profile,view,seq,pos.x,pos.y,selectedProfile??profile,known,knownRooms));
- if(Module._sc13ReplicaV2Draw()!==1)throw Error('Motor de apresentação indisponível.');
- if(fs.analyzePath('/sc13-v2-error').exists)throw Error(fs.readFile('/sc13-v2-error',{encoding:'utf8'}));
+ const drawFrame=encoded=>{
+  fs.writeFile('/sc13-v2-frame',encoded);
+  if(Module._sc13ReplicaV2Draw()!==1)throw Error('Motor de apresentação indisponível.');
+  if(fs.analyzePath('/sc13-v2-error').exists)throw Error(fs.readFile('/sc13-v2-error',{encoding:'utf8'}));
+ };
+ const localAlreadyCurrent=lastDraw?.rev===frame.rev&&lastDraw?.selected===selectedProfile&&lastDraw?.observed===0&&lastDraw?.x===pos.x&&lastDraw?.y===pos.y;
+ const base=()=>drawFrame(observeSlot?encodeObservationFrame(frame,observeSlot,seq,pos.x,pos.y,observeRooms):encodeFrame(frame,profile,view,seq,pos.x,pos.y,selectedProfile??profile,known,knownRooms));
+ const willDrawSight=sightActive&&sightMatches()&&typeof Module._sc13ReplicaV2KnownTileSight==='function';
+ let drewBase=false,drawnSight=[];
+ if(!willDrawSight||!localAlreadyCurrent){base();drewBase=true;}
+ if(willDrawSight){
+  const centre=sightCentre();sightPaintedCentre=centre;
+  if(centre!==null){
+   const cx=centre%160,cy=Math.floor(centre/160);
+   drawnSight=sightPacket.cells.filter(c=>Math.abs(c.grid%160-cx)<=sightRadius&&Math.abs(Math.floor(c.grid/160)-cy)<=sightRadius)
+    .map(c=>({grid:c.grid,colour:Module._sc13ReplicaV2KnownTileSight(selectedProfile,c.grid,c.range)})).filter(c=>c.colour>0);
+   if(drawnSight.length){
+    const context={epoch,generation},overlay={...context,view,profile:selectedProfile,rev:state.rev,sector:state.sector,mode:'los',center:centre,radius:sightRadius,tiles:drawnSight};
+    if(drewBase)seq=++frameSeq;drawFrame(encodeColourOverlayFrame(state,profile,view,seq,pos.x,pos.y,selectedProfile,context,overlay,known,knownRooms));
+   }
+  }
+  if(!drawnSight.length&&!drewBase)base();
+  $('replica-sight-status').textContent='Linha de visão no terreno observado · raio '+sightRadius+(drawnSight.length?' · '+drawnSight.length+' casas':' · sem casas observadas aqui');
+ }
  const lines=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n'),m=lines.shift().split(' ').map(Number);
+ const colourRows=lines.filter(x=>x.startsWith('C ')).map(x=>x.split(' ').slice(1).map(Number));
+ if(colourRows.length!==drawnSight.length||drawnSight.some(c=>!colourRows.some(r=>r[0]===c.grid&&r[1]===c.colour)))throw Error('Apresentação da linha de visão divergente.');
  if(m[0]!==seq||m[3]!==engineReady[2]||m[4]!==engineReady[3]||m[5]!==frame.actors.length||m[6]!==(frame.ground??[]).length)throw Error('Projeção/relógio local divergentes.');
  const actors=lines.filter(x=>x.startsWith('A ')).map(x=>x.split(' ').slice(1).map(Number));
  for(const a of frame.actors){
@@ -273,7 +343,7 @@ function draw(){
  const expectedRooms=knownRooms??[];
  if((knownRooms!==null||observeRooms)&&(roomRows.length!==expectedRooms.length+1||roomRows[0]?.length!==1||roomRows[0][0]!==0||expectedRooms.some(r=>!roomRows.some(x=>x.length===2&&x[0]===r&&x[1]===1)))||
     knownRooms===null&&!observeRooms&&roomRows.length!==0)throw Error('Apresentação das salas divergente.');
- frames++;lastDraw={seq,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3]};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');
+ frames++;lastDraw={seq,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');
 }
 let pendingDraw=false,renderMismatch=null;
 function render(){if(!shownFrame()||pendingDraw)return;pendingDraw=true;requestAnimationFrame(()=>{try{draw();}catch(e){fail(e);}finally{pendingDraw=false;}});}
@@ -330,6 +400,7 @@ function showOwn(){
 function observationUnavailable(){squadCards();$('replica-noise').hidden=true;$('replica-noise').textContent='';$('replica-target-hint').hidden=true;observedFrame=null;$('replica-stage').hidden=true;$('replica-actor-label').hidden=true;$('replica-inventory').textContent='';$('replica-identity').textContent='A observar aliado · vista indisponível';}
 function setObservation(slot){
  if(request||teamWalk||slot!==0&&!observationSlots.includes(slot))return;
+ stopSight();
  stopTeamWalk('Seleção da equipa cancelada.');
  observeTicket++;observePending=false;observeSlot=slot;observedFrame=null;observeCamera=null;observeSector=null;$('replica-observe').value=String(slot);$('replica-stage').hidden=true;
  if(slot){observationUnavailable();refreshObservation();}else showOwn();commandPanel();
@@ -353,7 +424,7 @@ async function refreshObservation(){
  }catch{if(ticket===observeTicket)observationUnavailable();}finally{if(ticket===observeTicket)observePending=false;}
 }
 $('replica-observe').addEventListener('change',()=>setObservation(Number($('replica-observe').value)));
-function close(){stopTeamWalk('Deslocação restante cancelada: ligação encerrada.');const old=socket;socket=null;if(old&&old.readyState<2)old.close();}
+function close(){stopSight();stopTeamWalk('Deslocação restante cancelada: ligação encerrada.');const old=socket;socket=null;if(old&&old.readyState<2)old.close();}
 function connect(){
  close();desired=true;error=null;$('replica-reconnect').hidden=true;
  const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/coop/campaigns/'+campaign+'/session'+(new URLSearchParams(location.search).get('parallel')==='1'?'?parallel=1':''));socket=ws;
@@ -365,7 +436,7 @@ function connect(){
      const d=JSON.parse(e.data);
      if(d.modeSwitch==='normal'&&d.campaign===campaign){location.assign('/coop?resume='+encodeURIComponent(campaign));return;}
      if(dropReply&&d.command?.result==='applied'){dropReply=false;retry=false;ws.close();return;}
-     generation=d.generation;commandEnabled=d.commandEnabled===true;motionEnabled=d.motionEnabled===true;lootEnabled=d.lootEnabled===true;moneyEnabled=d.moneyEnabled===true;allPresent=d.online===d.required;
+     generation=d.generation;sightViewEnabled=d.sightViewEnabled===true;commandEnabled=d.commandEnabled===true;motionEnabled=d.motionEnabled===true;lootEnabled=d.lootEnabled===true;moneyEnabled=d.moneyEnabled===true;allPresent=d.online===d.required;
      $('replica-comms').hidden=!d.communicationsEnabled;
      commandReady=d.phase==='paused'&&d.paused;combatActionsEnabled=d.combatActionsEnabled===true;realtimeWaitEnabled=d.realtimeWaitEnabled===true;doorActionEnabled=d.doorActionEnabled===true;roomViewEnabled=d.roomViewEnabled===true;gameAimEnabled=d.gameAimEnabled===true;pathStopEnabled=d.pathStopEnabled===true;stealthEnabled=d.stealthEnabled===true;aidEnabled=d.aidEnabled===true;realtimeAidEnabled=d.realtimeAidEnabled===true;withdrawalEnabled=d.withdrawalEnabled===true;undergroundEnabled=d.undergroundEnabled===true;exitOffers=Array.isArray(d.exitOffers)?d.exitOffers.filter(x=>Number.isInteger(x.actor)&&Number.isInteger(x.grid)&&x.grid>=0&&x.grid<=25599):[];npcEnabled=d.npcEnabled===true;realtimeNpcEnabled=d.realtimeNpcEnabled===true;npcStoryEnabled=d.npcStoryEnabled===true;rpcEnabled=d.rpcEnabled===true;rpcSalaryEnabled=d.rpcSalaryEnabled===true;npcBusy=d.npcBusy===true;commandBusy=d.commandBusy===true;npcView=d.npc??null;surrenderView=d.surrender??null;if(npcChoiceRequest&&d.npcChoice?.requestId===npcChoiceRequest.requestId&&d.npcChoice.result!=='pending')npcChoiceRequest=null;hostile=d.encounter?.stage==='tactical';round=d.round??null;world=d.world;
      if(request&&d.command?.requestId===request.requestId&&d.command.result!=='pending'){
@@ -373,7 +444,7 @@ function connect(){
        $('replica-result').textContent=lastCommand.outcome==='confirmation-required'?'O jogo original apresentou um aviso. Repete a ação apenas se quiseres confirmar.':lastCommand.result==='guide-wait'?'A outra equipa está a concluir a entrada guiada no esconderijo. Aguarda essa transição.':'Resultado: '+lastCommand.result+' · geração '+lastCommand.generation+(lastCommand.outcome?' · '+lastCommand.outcome:'');
      }
      if(!Number.isInteger(d.profile)||d.profile<0||d.profile>=200)throw Error('Identidade inválida.');
-     if(epoch!==d.epoch){stopTeamWalk('Deslocação restante cancelada: sessão alterada.');doorMemory.clear();roomMemory.clear();npcChoiceRequest=null;observeTicket++;observePending=false;observedFrame=null;observeCamera=null;observeSector=null;state=null;view=null;profile=d.profile;epoch=d.epoch;lastRev=0;camera=null;selectedProfile=null;}
+     if(epoch!==d.epoch){stopSight();stopTeamWalk('Deslocação restante cancelada: sessão alterada.');doorMemory.clear();roomMemory.clear();npcChoiceRequest=null;observeTicket++;observePending=false;observedFrame=null;observeCamera=null;observeSector=null;state=null;view=null;profile=d.profile;epoch=d.epoch;lastRev=0;camera=null;selectedProfile=null;}
      if(profile!==d.profile)throw Error('Perfil inesperado.');
      const phases={starting:'a carregar',paused:'em pausa','checkpoint-pending':'pausa · gravação pendente','native-hold':'evento original',running:'em execução',failed:'motor interrompido'};
      say(d.parallelReturnedToMap?'Checkpoint comum confirmado. A regressar ao mapa…':d.parallelClosing?'A sincronizar sectores. O relógio permanece em pausa…':d.parallelPreparing?'A carregar sectores originais…':`Ligados: ${d.online}/${d.required} · ${phases[d.phase]||d.phase} · época ${epoch}`+(d.recovered?' · checkpoint anterior recuperado':''));
@@ -396,7 +467,7 @@ function connect(){
        }
      }
      if(observeSlot){if(observedFrame&&observedFrame.generation!==generation)observationUnavailable();refreshObservation();}
-     advanceTeamWalk();commandPanel();if(npcChoiceRequest)send('npc-choice',npcChoiceRequest);else if(request&&retry)send('command',request);else send('heartbeat');
+     refreshSight();advanceTeamWalk();commandPanel();if(npcChoiceRequest)send('npc-choice',npcChoiceRequest);else if(request&&retry)send('command',request);else send('heartbeat');
    }catch(err){fail(err);ws.close();}
  });
  ws.addEventListener('close',()=>{if(socket===ws){stopTeamWalk('Deslocação restante cancelada: ligação interrompida.');observeTicket++;observePending=false;observedFrame=null;observeCamera=null;observeSector=null;state=null;squadCards();npcView=null;npcChoiceRequest=null;surrenderView=null;allPresent=false;commandReady=false;retry=false;$('replica-actor-label').hidden=true;$('replica-stage').hidden=true;$('replica-inventory').textContent='';$('replica-identity').textContent='';say('Ligação interrompida.');$('replica-reconnect').hidden=false;commandPanel();}});
@@ -425,7 +496,7 @@ for(const [id,dx,dy] of [['pan-left',-32,0],['pan-right',32,0],['pan-up',0,-32],
 $('replica-actor').addEventListener('change',()=>{
  if(observeSlot||!state||state.v!==2)return;const id=Number($('replica-actor').value);
  if(!state.privates.some(p=>p.profile===id))return;
- selectedProfile=id;const a=state.actors.find(x=>x.id===id&&x.owner===view);
+ stopSight();selectedProfile=id;const a=state.actors.find(x=>x.id===id&&x.owner===view);
  camera={x:Math.max(100,Math.min(1500,Math.round(a.x))),y:Math.max(100,Math.min(1500,Math.round(a.y)))};panel();commandPanel();render();
 });
 // Canvas coordinates use the actual original renderer's viewport transform.
@@ -433,13 +504,13 @@ $('replica-actor').addEventListener('change',()=>{
 // destination issues a normal authenticated walk, never a local teleport.
 let mapPointer=null;
 $('canvas').addEventListener('pointerdown',e=>{
- if(!e.isPrimary||e.button!==0){mapPointer=null;return;}
+ if(sightActive||!e.isPrimary||e.button!==0){mapPointer=null;return;}
  mapPointer={id:e.pointerId,x:e.clientX,y:e.clientY};
 });
 $('canvas').addEventListener('pointercancel',()=>{mapPointer=null;});
 $('canvas').addEventListener('pointerup',e=>{
  const start=mapPointer;mapPointer=null;
- if(!start||start.id!==e.pointerId||!e.isPrimary||Math.hypot(e.clientX-start.x,e.clientY-start.y)>6||
+ if(sightActive||!start||start.id!==e.pointerId||!e.isPrimary||Math.hypot(e.clientX-start.x,e.clientY-start.y)>6||
     observeSlot||!motionEnabled||!state||lastDraw?.rev!==state.rev||
     typeof Module._sc13ReplicaV2Grid!=='function')return;
  const canvas=$('canvas'),rect=canvas.getBoundingClientRect();
@@ -449,7 +520,7 @@ $('canvas').addEventListener('pointerup',e=>{
  const own=state.actors.find(a=>a.owner===view&&a.grid===grid);
  if(own&&state.v===2&&state.privates.some(p=>p.profile===own.id)){
    if(teamMode||e.altKey){toggleTeamMember(own.id);return;}
-   $('replica-target-hint').hidden=true;selectedProfile=own.id;panel();commandPanel();render();return;
+   stopSight();$('replica-target-hint').hidden=true;selectedProfile=own.id;panel();commandPanel();render();return;
  }
  // Selecting a visible non-owned actor never issues an action. The explicit
  // contextual button retains all existing turn, ownership and AP checks.
@@ -469,19 +540,37 @@ $('replica-team-walk').addEventListener('click',selectTeamAll);
 // Preserve the original overlay modifier context even before overlays are
 // implemented in this replica: equals must never select the team in that mode.
 const overlayKeys=new Set();
+const shortcutEditing=e=>!!e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),#replica-shortcuts');
+$('replica-sight').addEventListener('click',()=>{if(sightActive)stopSight();else beginSight();});
+$('canvas').addEventListener('pointermove',e=>{sightPointer={x:e.clientX,y:e.clientY};if(sightActive&&sightCentre()!==sightPaintedCentre)render();});
+$('canvas').addEventListener('pointerleave',()=>{sightPointer=null;if(sightActive)render();});
 window.addEventListener('keydown',e=>{
- const editing=!!e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),#replica-shortcuts');
- if(!editing&&(e.key==='Delete'||e.key==='End'))overlayKeys.add(e.key);
- const overlayHeld=overlayKeys.has('Delete')||overlayKeys.has('End')&&!e.shiftKey;
+ const editing=shortcutEditing(e);
+ if(!editing&&(e.key==='Delete'||e.key==='End'&&(!sightViewEnabled||shortcutBindings.sight==='end')))overlayKeys.add(e.key);
+ if(sightKey&&(e.code||e.key)===sightKey&&e.repeat){e.preventDefault();e.stopPropagation();return;}
+ if(!editing&&sightActive&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(['=','+','-'].includes(e.key)||!e.shiftKey&&e.code==='Equal')){
+  e.preventDefault();e.stopPropagation();
+  sightRadius=Math.max(4,Math.min(11,sightRadius+(e.key==='-'?-1:1)));render();return;
+ }
+ if(!editing&&!e.repeat&&bindingForEvent(e)===shortcutBindings.sight&&sightAvailable()){
+  e.preventDefault();e.stopPropagation();beginSight(e.code||e.key);return;
+ }
+ if(sightKey&&(editing||e.ctrlKey||e.altKey||e.metaKey||e.key==='Shift'&&!shortcutBindings.sight.startsWith('shift+')))stopSight();
+ const overlayHeld=sightActive||overlayKeys.has('Delete')||overlayKeys.has('End')&&!e.shiftKey;
  const id=actionForEvent(shortcutBindings,e,{overlayHeld,editing});
- if(!id||!canAct()||teamWalk||npcView?.active||surrenderView)return;
+ if(!id||id==='sight'||!canAct()||teamWalk||npcView?.active||surrenderView)return;
  const button=$(shortcutActions[id].button);
  if(button.disabled||button.hidden||button.closest('[hidden]')||id==='team'&&!teamAvailable())return;
  e.preventDefault();e.stopPropagation();button.click();
 },true);
-window.addEventListener('keyup',e=>overlayKeys.delete(e.key),true);
-window.addEventListener('blur',()=>overlayKeys.clear());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)overlayKeys.clear();});
+window.addEventListener('keyup',e=>{
+ overlayKeys.delete(e.key);
+ if(sightKey&&((e.code||e.key)===sightKey||e.key==='Shift'&&shortcutBindings.sight.startsWith('shift+')))stopSight();
+ if(e.key==='Shift'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!shortcutEditing(e)&&overlayKeys.has('End')&&shortcutBindings.sight==='end'&&sightAvailable())beginSight('End');
+},true);
+window.addEventListener('blur',()=>{overlayKeys.clear();stopSight();});
+document.addEventListener('focusin',e=>{if(sightActive&&shortcutEditing(e))stopSight();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){overlayKeys.clear();stopSight();}});
 
 $('replica-team-cancel').addEventListener('click',()=>{stopTeamWalk('Deslocações ainda não enviadas canceladas.');commandPanel();});
 for(const id of ['replica-drop-pocket','replica-pickup-pocket','replica-ground'])$(id).addEventListener('change',commandPanel);
