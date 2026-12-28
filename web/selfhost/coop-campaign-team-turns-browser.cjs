@@ -341,6 +341,23 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     assert.equal(personal(v,p.profile)?.condition?.stealth,true);stealthChanges++;
    }
   }
+  const realtimeEquipOnly=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_EQUIP_ONLY==='1';
+  if(!guided&&allowRealtime&&!initial[0].round&&realtimeEquipOnly){
+   assert(careful&&remembered.size>0);
+   for(const ownView of initial)for(const original of ownView.state?.privates??[]){
+    const ss=await synchronized();
+    if(ss[0].round||ss.some(v=>!v.hostile||v.state?.privates.some(p=>p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.condition?.bleeding>0||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    const page=pages[ownView.view-1],s=ss[ownView.view-1],p=personal(s,original.profile);
+    const item=remembered.get(ownView.view+':'+original.profile),slot=p?.inventory.find(x=>x.item===item&&x.slot>=6&&x.count===1)?.slot;
+    if(!p||p.life<15||p.condition?.gameRounds>=0||!p.condition?.available||p.condition?.servicing||slot==null)continue;
+    if(!await chooseActor(page,p.profile,null))break;
+    const before=await view(page);if(before.round||!before.hostile||!await page.locator('#replica-equip-use').isEnabled())break;
+    await page.locator('#replica-equip').selectOption(String(slot));
+    const result=await act(page,'original realtime own game equipment',before,()=>page.locator('#replica-equip-use').click());
+    if(result?.lastCommand.result!=='applied')break;
+    assert.equal(personal(result,p.profile)?.inventory.find(x=>x.slot===5)?.item,item);equips++;
+   }
+  }
   const recoveryOnly=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_RECOVERY==='1';
   if(!guided&&allowRealtime&&!initial[0].round&&recoveryOnly&&!stealthOnly){
    const count=Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??4);
@@ -364,7 +381,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     if(result.lastCommand.outcome!=='complete')break;
    }
   }
-  if(!guided&&allowRealtime&&!initial[0].round&&!recoveryOnly&&!stealthOnly){
+  if(!guided&&allowRealtime&&!initial[0].round&&!recoveryOnly&&!stealthOnly&&!realtimeEquipOnly){
    const goalRadius=process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS==null?null:Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS);
    if(goalRadius!==null)assert(Number.isInteger(goalRadius)&&goalRadius>=1&&goalRadius<=8&&keepInterruptAP&&careful);
    // Optional QA exploration with an already stabilized party: injured characters
@@ -372,11 +389,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const allowStableWounded=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_STABLE_WOUNDED==='1';
    const exploreOwner=process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_OWNER==null?null:Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_OWNER);
    assert(exploreOwner===null||[1,2].includes(exploreOwner));
+   // Explicit QA-only regrouping of stabilized own characters. The same
+   // original movement controls and new-injury/contact guards still apply.
+   const regroupStableWounded=process.env.SOURCREAM_COOP_INTEGRATED_REGROUP_STABLE_WOUNDED==='1';
+   if(regroupStableWounded)assert(allowStableWounded&&goalRadius!==null&&exploreOwner!==null);
    const attempted=new Set(),blockedScouts=new Set();
    for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
     const ss=await synchronized();if(ss[0].round||(peacefulExplore?(ss.some(x=>x.hostile)||ss.some(v=>v.state?.actors.some(t=>t.owner===0&&t.team===4))):!ss.some(x=>x.hostile))||careful&&ss.some(v=>v.state?.privates.some(p=>(!allowStableWounded&&p.life<55)||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||!peacefulExplore&&p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
     const canExplore=(v,p)=>{
-     if((exploreOwner!==null&&v.view!==exploreOwner)||p.life<(careful?55:15)||p.condition?.available===false||p.condition?.servicing)return false;
+     if((exploreOwner!==null&&v.view!==exploreOwner)||p.life<(careful&&!regroupStableWounded?55:15)||p.condition?.available===false||p.condition?.servicing)return false;
      const a=own(v,p.profile),t=scanTarget(v.view);
      return goalRadius===null||!!a&&dist(a.grid,t.y*160+t.x)>goalRadius;
     };
@@ -621,7 +642,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(finalOwn.some(({p,old})=>p.condition.breath>old.condition.breath),'original tactical breath never recovered');
    console.log('PASS original recovered breath without strategic time, life, inventory or ownership changes');
   }
-  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0||guidedCombatMoves>0||contacts>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0||guidedCombatMoves>0||contacts>0||equips>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
