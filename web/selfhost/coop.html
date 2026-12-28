@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arulco | Multiplayer</title><link rel="stylesheet" href="/coop/lobby.css"><script type="module" src="/coop/lobby.mjs"></script></head>
+<body><main><header><p>ARULCO FIELD COMMAND / SOUR CREAM</p><h1>Multiplayer</h1><a href="/">← Singleplayer / Um jogador</a></header>
+<p>Campanhas privadas, independentes das gravações singleplayer. Preparação do grupo: o motor cooperativo ainda não está disponível.</p>
+<p id="identity"></p><form id="create"><label for="name">Nome da campanha</label><input id="name" required maxlength="64"><label id="economy-options" for="common-percent" hidden>Tesouraria comum (%) <input id="common-percent" type="number" min="0" max="100" step="1" value="25" disabled required><span id="personal-percent">75% individual</span></label><button>Criar campanha</button></form>
+<p id="status" role="status"></p><button id="refresh" type="button">Atualizar campanhas</button><section id="campaigns" aria-label="Campanhas"></section><section id="imp-editor" aria-label="Criação do IMP" hidden></section><section id="session-panel" aria-label="Sessão cooperativa" hidden></section></main></body></html>

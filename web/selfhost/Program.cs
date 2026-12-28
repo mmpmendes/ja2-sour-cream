@@ -131,6 +131,7 @@ static async Task Start()
     builder.Logging.ClearProviders();
     builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false);
     await using var app = builder.Build();
+    if(Environment.GetEnvironmentVariable("SOURCREAM_COOP_SESSION_PROOF")=="1")app.UseWebSockets();
     app.Use(async (http, next) =>
     {
         // Each login response gets a fresh script nonce. The WebAssembly
@@ -188,6 +189,9 @@ static async Task Start()
         return account.Id==AccountStore.OwnerId ? saves : accounts.GetStore(account);
     }, accounts.CurrentBrowserSession, audit);
     accounts.Map(app);
+    // Opt-in until the authoritative native campaign worker is integrated.
+    var coopEnabled = Environment.GetEnvironmentVariable("SOURCREAM_COOP_LOBBY") == "1";
+    if (coopEnabled) new CoopLobby(state.FullName, accounts, version, () => Volatile.Read(ref invalid) == 0).Map(app);
     app.MapGet("/healthz", () => Volatile.Read(ref invalid) == 0 ? Results.NoContent() : Results.StatusCode(503));
     app.MapGet("/api/game/manifest", () => Volatile.Read(ref invalid) == 0
         ? Results.Json(new { version, buildId, totalBytes = total, files = publicFiles })
@@ -227,7 +231,11 @@ static async Task Start()
             var meta = $"<meta name=\"sourcream-account\" content=\"{encoder.Encode(account.Id)}\">"
                 + $"<meta name=\"sourcream-name\" content=\"{encoder.Encode(account.Username)}\">"
                 + $"<meta name=\"sourcream-admin\" content=\"{(account.Admin?"true":"false")}\">";
-            return Results.Content(index.Insert(index.IndexOf("</head>",StringComparison.OrdinalIgnoreCase),meta),
+            var page = index.Insert(index.IndexOf("</head>",StringComparison.OrdinalIgnoreCase),meta);
+            if (coopEnabled)
+                page = page.Replace("<h2 id=\"mission-title\">",
+                    "<nav class=\"game-modes\" aria-label=\"Game mode\"><a href=\"#mission-title\">Singleplayer</a><a href=\"/coop\">Multiplayer</a></nav><h2 id=\"mission-title\">",StringComparison.Ordinal);
+            return Results.Content(page,
                 "text/html; charset=utf-8");
         });
     var types = new FileExtensionContentTypeProvider();

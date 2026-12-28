@@ -1,0 +1,443 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const [base,password,data,artifact,rawManifest]=process.argv.slice(2),manifest=JSON.parse(rawManifest);
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ try{
+  const pages=[];for(const username of ['owner','Alice']){
+   const ctx=await browser.newContext({viewport:{width:1080,height:840}});assert.equal((await ctx.request.post(base+'/api/auth/login',{headers:{Origin:base,'X-SourCream-Sync':'1'},data:{username,password}})).status(),200);
+   await ctx.addInitScript(()=>{const send=WebSocket.prototype.send;WebSocket.prototype.send=function(data){try{const m=JSON.parse(data);if(m.account&&m.op){window.qaCoopSocket=this;window.qaCoopAccount=m.account;}}catch{}return send.call(this,data);};const add=WebSocket.prototype.addEventListener;WebSocket.prototype.addEventListener=function(type,callback,...opts){if(type!=='message'||typeof callback!=='function')return add.call(this,type,callback,...opts);return add.call(this,type,function(e){try{const d=JSON.parse(e.data);if(d.projection)window.qaLastOwnProjection=d.projection;}catch{}return callback.call(this,e);},...opts);};});
+   pages.push(await ctx.newPage());
+  }
+  await Promise.all(pages.map(async page=>{await page.goto(base+'/coop');await page.locator('article').filter({has:page.getByRole('heading',{name:'Integrated campaign QA'})}).getByRole('link',{name:'Vista tática local (prova)'}).click();await page.locator('#replica-folder').waitFor({timeout:30000});await page.waitForFunction(()=>!document.querySelector('#replica-folder').disabled,{},{timeout:120000});await page.locator('#replica-folder').setInputFiles(data,{timeout:120000});await page.waitForFunction(()=>!document.querySelector('#replica-start').disabled,{},{timeout:180000});await page.locator('#replica-start').click();await page.waitForFunction(()=>{const s=window.coopReplica?.get();return !!s&&(!!s.error||!!s.engineReady&&s.epoch>0);},{},{timeout:150000});}));
+  await Promise.all(pages.map(p=>p.getByText(/Ligados: 2\/2/).waitFor({timeout:60000})));
+  const allowRealtime=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_EXPLORE==='1',careful=process.env.SOURCREAM_COOP_INTEGRATED_CAREFUL_GAMEPLAY==='1';
+  const keepInterruptAP=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_INTERRUPT_AP==='1';
+  try{await Promise.all(pages.map(p=>p.waitForFunction(m=>{const s=window.coopReplica.get();return s.generation===m.generation&&s.world===m.world&&(m.allowRealtime||s.round)&&s.hostile&&(!s.state||!!s.lastDraw)&&!s.error;},{...manifest,allowRealtime},{timeout:30000})));}catch(e){const views=await Promise.all(pages.map(p=>p.evaluate(()=>{const s=window.coopReplica.get();return {view:s.view,epoch:s.epoch,generation:s.generation,world:s.world,round:s.round,hostile:s.hostile,sector:s.localSector,draw:!!s.lastDraw,actors:s.state?.privates?.map(x=>x.profile),error:s.error,busy:s.commandBusy};})));console.log('Public restart combat diagnostics',JSON.stringify(views));throw e;}
+  const view=p=>p.evaluate(()=>window.coopReplica.get());
+  const initial=await Promise.all(pages.map(view));assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&(allowRealtime||s.round)&&s.hostile&&(!s.state||s.lastDraw)&&!s.error)&&initial.some(s=>s.state&&s.lastDraw));
+  assert.deepEqual(initial[0].round,initial[1].round);
+  const own=(s,id)=>s.state?.actors.find(a=>a.owner===s.view&&a.id===id);
+  const personal=(s,id)=>s.state?.privates?.find(p=>p.profile===id);
+  const key=r=>r?`${r.encounter}:${r.round}:${r.index}:${r.owner}:${r.interrupt}`:null;
+  const dist=(x,y)=>Math.abs(x%160-y%160)+Math.abs(Math.floor(x/160)-Math.floor(y/160));
+  const actions=[];let turns=0,steps=0,aids=0,reloads=0,contacts=0,walks=0,equips=0;let surrenderRefusals=0;let surrenderAccepts=0;
+  // The player's own previously displayed inventory may be remembered
+  // across a development run; no other player's view or hidden state is
+  // used to choose equipment. The game still validates each swap.
+  const remembered=new Map();
+  if(process.env.SOURCREAM_COOP_INTEGRATED_GAME_EQUIP_MEMORY){
+   const old=JSON.parse(fs.readFileSync(process.env.SOURCREAM_COOP_INTEGRATED_GAME_EQUIP_MEMORY,'utf8'));
+   for(const ownView of old.states??[])for(const p of ownView.state?.privates??[]){
+    if(p.condition?.gameRounds>=0){const held=p.inventory.find(x=>x.slot===5);if(held)remembered.set(ownView.view+':'+p.profile,held.item);}
+   }
+  }
+
+  async function synchronized(){
+   const until=Date.now()+60000;while(Date.now()<until){const s=await Promise.all(pages.map(view));if(s.some(x=>x.error)){const diag=await Promise.all(pages.map(async(p,i)=>({view:s[i].view,generation:s[i].generation,error:s[i].error,mismatch:s[i].renderMismatch,state:s[i].state,projection:await p.evaluate(()=>window.qaLastOwnProjection??null),ack:await p.evaluate(()=>Module.FS.analyzePath('/sc13-v2-ack').exists?Module.FS.readFile('/sc13-v2-ack',{encoding:'utf8'}):null)})));fs.writeFileSync(artifact+'/integrated-public-view-error.json',JSON.stringify(diag));console.log('Public client error',JSON.stringify(diag.map(x=>({view:x.view,generation:x.generation,error:x.error,mismatch:x.mismatch}))));throw Error('Original game view error');}if(s[0].generation===s[1].generation&&key(s[0].round)===key(s[1].round)&&s.every(x=>!x.request&&!x.commandBusy))return s;await sleep(100);}
+   throw Error('Game views did not converge');
+  }
+  async function act(page,label,before,fn,maybeNoDispatch=false){
+   const req=before.lastCommand?.requestId??null;await fn();
+   if(maybeNoDispatch){try{await page.waitForFunction(prev=>{const s=window.coopReplica.get();return s.request||s.lastCommand&&s.lastCommand.requestId!==prev;},req,{timeout:4000});}
+    catch(e){if(e.name!=='TimeoutError')throw e;return null;}}
+   const acceptSurrender=process.env.SOURCREAM_COOP_INTEGRATED_ACCEPT_SURRENDER==='1',mayRespond=acceptSurrender||process.env.SOURCREAM_COOP_INTEGRATED_REFUSE_SURRENDER==='1';
+   await page.waitForFunction(({prev,mayRespond})=>{const s=window.coopReplica.get(),c=s.lastCommand;return c&&c.requestId!==prev||mayRespond&&s.surrenderView?.canVote;},{prev:req,mayRespond},{timeout:120000});
+   const pending=await view(page);
+   if(mayRespond&&pending.surrenderView?.canVote){
+    const peer=pages.find(x=>x!==page),other=await view(peer);
+    const owners=pending.surrenderView.owners,ownBit=1<<(pending.view-1),peerBit=1<<(other.view-1);
+    assert(owners&ownBit);
+    if(owners&peerBit){
+     await peer.waitForFunction(()=>window.coopReplica.get().surrenderView?.canVote,{},{timeout:20000});
+     assert.equal((await view(peer)).surrenderView.owners,owners);
+     // A sole yes must not submit the native decision. A second player's
+     // refusal vetoes surrender; acceptance means both explicitly agree.
+     await page.locator('[data-surrender-choice="9"]').click();
+     await Promise.all(pages.map(p=>p.waitForFunction(bit=>{const s=window.coopReplica.get();return s.surrenderView?.yes===bit&&s.surrenderView.no===0&&s.commandBusy;},ownBit,{timeout:20000})));
+     assert(await page.locator('[data-surrender-choice="9"]').isDisabled());
+     assert((await view(page)).lastCommand===null||(await view(page)).lastCommand?.requestId===req);
+     await peer.locator(`[data-surrender-choice="${acceptSurrender?9:10}"]`).click();
+     console.log('PASS joint original surrender waited for both votes; second player '+(acceptSurrender?'accepted':'vetoed'));
+    }else{
+    assert.equal(owners,ownBit);assert(!other.surrenderView?.canVote);
+    assert(await peer.locator('[data-surrender-choice="9"]').isDisabled());
+    assert(await peer.locator('[data-surrender-choice="10"]').isDisabled());
+    if(process.env.SOURCREAM_COOP_INTEGRATED_SURRENDER_AUTH_PROBE==='1'){
+     const forged=await peer.evaluate(({epoch,operation,revision})=>new Promise((resolve,reject)=>{
+      const ws=window.qaCoopSocket,account=window.qaCoopAccount,requestId=crypto.randomUUID().replaceAll('-','');
+      if(!ws||!account)return reject(Error('test peer socket not ready'));
+      const timer=setTimeout(()=>{ws.removeEventListener('message',onMessage);reject(Error('missing unauthorized vote reply'));},15000);
+      function onMessage(e){const data=JSON.parse(e.data);if(data.npcChoice?.requestId===requestId){clearTimeout(timer);ws.removeEventListener('message',onMessage);resolve(data.npcChoice.result);}}
+      ws.addEventListener('message',onMessage);ws.send(JSON.stringify({account,op:'npc-choice',npcChoice:{epoch,operation,revision,requestId,choice:9}}));
+     }),{epoch:pending.epoch,operation:pending.surrenderView.operation,revision:pending.surrenderView.revision});
+     assert.equal(forged,'forbidden');console.log('PASS authenticated nonparticipant forged surrender vote rejected');
+    }
+    await page.locator(`[data-surrender-choice="${acceptSurrender?9:10}"]`).click();
+    console.log('Original surrender offer explicitly '+(acceptSurrender?'accepted':'refused')+' by sole affected player');
+    }
+    if(acceptSurrender)surrenderAccepts++;else surrenderRefusals++;
+    await page.waitForFunction(prev=>{const c=window.coopReplica.get().lastCommand;return c&&c.requestId!==prev;},req,{timeout:120000});
+   }
+
+   const after=await view(page);assert.equal(after.world,manifest.world);assert(after.generation>=before.generation);
+   const r=after.lastCommand;actions.push({player:after.view,actor:before.selectedProfile,kind:label,before:before.generation,after:after.generation,result:r.result,outcome:r.outcome??null});
+   if(r.result==='applied')steps++;
+   fs.writeFileSync(artifact+'/integrated-team-actions.json',JSON.stringify(actions));console.log('Original game action',after.view,before.selectedProfile,label,r.result,r.outcome??'',after.generation);return after;
+  }
+  async function chooseActor(page,id,turnKey){
+   const before=await view(page);
+   if(key(before.round)!==turnKey||!own(before,id)||!personal(before,id))return false;
+   // The camera is intentionally independent; reselect the visible own
+   // card to centre it on the moving character rather than endlessly
+   // moving back at the edge of the previous viewport.
+   const changed=before.selectedProfile!==id||careful&&turnKey===null;
+   if(careful&&turnKey===null)await page.locator('#replica-squad-cards [data-profile="'+id+'"]').click();
+   else if(changed)await page.locator('#replica-actor').selectOption(String(id));
+   await page.locator('#canvas').scrollIntoViewIfNeeded();
+   try{
+    await page.waitForFunction(({id,prior,changed,turnKey})=>{
+     const s=window.coopReplica.get(),r=s.round,k=r?`${r.encounter}:${r.round}:${r.index}:${r.owner}:${r.interrupt}`:null;
+     if(k!==turnKey||!s.state?.privates?.some(p=>p.profile===id))return true;
+     return s.selectedProfile===id&&s.lastDraw&&s.state&&s.lastDraw.rev===s.state.rev&&(!changed||s.lastDraw.seq>prior)&&!s.request&&!s.commandBusy;
+    },{id,prior:before.lastDraw?.seq??0,changed,turnKey},{timeout:15000});
+   }catch(e){
+    if(e.name!=='TimeoutError')throw e;
+    const s=await view(page);fs.writeFileSync(artifact+'/integrated-team-selection-diagnostic.json',JSON.stringify({view:s.view,selected:s.selectedProfile,expected:id,round:s.round,revision:s.state?.rev,draw:s.lastDraw,camera:s.camera,busy:s.commandBusy,request:!!s.request,own:s.state?.privates?.map(p=>p.profile)}));
+    return false;
+   }
+   const s=await view(page);return key(s.round)===turnKey&&s.selectedProfile===id&&!!own(s,id)&&!!personal(s,id);
+  }
+  async function walkVisible(page,s,grid){
+   if(s.state.actors.some(x=>x.grid===grid))return null;
+   await page.locator('#canvas').scrollIntoViewIfNeeded();
+   const pos=await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g);if(n<0)return null;const c=document.querySelector('#canvas'),r=c.getBoundingClientRect();const x=r.left+(n>>>16)*r.width/c.width,y=r.top+(n&65535)*r.height/c.height;return document.elementFromPoint(x,y)===c?{x,y}:null;},grid);
+   if(!pos)return null;return act(page,'original walk',s,()=>page.mouse.click(pos.x,pos.y),true);
+  }
+  let realtimeMoves=0,doorActions=0;
+  const guided=process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SCREEN==='1';
+  const roomMotion=process.env.SOURCREAM_COOP_INTEGRATED_ROOM_MOTION_CASE==='1';
+  const seenRooms=[new Set(),new Set()],roomTransitions=[];
+  async function checkRoomMotion(states){
+   if(!roomMotion)return;
+   assert(states.every(v=>Array.isArray(v.state?.rooms)));
+   for(const v of states){
+    const i=v.view-1,page=pages[i];
+    for(const room of v.state.rooms){
+     assert.equal(await page.evaluate(r=>Module._sc13ReplicaV2RoomState(r),room),1);
+     if(!seenRooms[i].has(room)){
+      seenRooms[i].add(room);
+      const peer=states[1-i],peerPage=pages[1-i],exclusive=!peer.state.rooms.includes(room)&&!seenRooms[1-i].has(room);
+      const peerHidden=exclusive&&await peerPage.evaluate(r=>Module._sc13ReplicaV2RoomState(r),room)===0;
+      roomTransitions.push({view:v.view,room,generation:v.generation,exclusive:peerHidden});
+     }
+    }
+   }
+   fs.writeFileSync(artifact+'/guided-room-transitions.json',JSON.stringify(roomTransitions));
+  }
+  if(guided){
+   // Development gameplay through genuine visible UI, not a save editor.
+   // Snapshot each own actor's centred view; an external player selects a
+   // visible pixel in THAT view. Native receives only the ordinary click.
+   assert(allowRealtime&&careful&&!initial[0].round);
+   const max=Number(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_STEPS??4);assert(Number.isInteger(max)&&max>=1&&max<=12);
+   for(let i=0;i<max;i++){
+    const ss=await synchronized();await checkRoomMotion(ss);
+    if(roomMotion&&roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive))break;
+    if(ss[0].round||!ss[0].hostile||ss.some(v=>v.state.privates.some(p=>p.life<55||p.condition?.bleeding>0)))break;
+    const available=[];
+    for(const s of ss){
+     const page=pages[s.view-1];
+     for(const p of s.state.privates.filter(p=>p.life>=55&&p.condition?.available!==false&&!p.condition?.servicing)){
+      if(!await chooseActor(page,p.profile,null))continue;
+      const v=await view(page);const canvas=page.locator('#canvas');
+      const name='guided-'+i+'-'+s.view+'-'+p.profile+'.png';
+      await canvas.screenshot({path:artifact+'/'+name});
+      const box=await canvas.boundingBox();
+      // Only the ordinary local door selector offers interactions. The
+      // external player cannot invent a grid or inspect hidden locks.
+      const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
+      const visibleGround=await page.evaluate(()=>{const s=window.coopReplica.get(),c=document.querySelector('#canvas');return (s.state.ground??[]).map(g=>{const n=Module._sc13ReplicaV2GridScreen(g.grid);return n<0?null:{...g,x:(n>>>16)/c.width,y:(n&65535)/c.height};}).filter(Boolean);});
+      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled()});
+     }
+    }
+    fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,available}));
+    const choicePath=artifact+'/guided-'+i+'-choice.json',until=Date.now()+150000;
+    while(!fs.existsSync(choicePath)&&Date.now()<until)await sleep(250);
+    if(!fs.existsSync(choicePath))break;
+    const c=JSON.parse(fs.readFileSync(choicePath,'utf8'));if(c.stop===true)break;
+    const offered=available.find(x=>x.view===c.view&&x.profile===c.profile);assert(offered);
+    const page=pages[c.view-1];if(!await chooseActor(page,c.profile,null))break;
+    const v=await view(page);assert.equal(v.generation,ss[0].generation);
+    let result=null;
+    if(c.kind==='door'){
+     assert(Number.isInteger(c.door)&&offered.doors.some(d=>d.id===c.door));
+     const select=page.locator('#replica-door'),button=page.locator('#replica-door-use');
+     await select.selectOption(String(c.door));
+     const door=v.state.doors?.find(d=>d.id===c.door);
+     if(door&&await button.isEnabled()){
+      result=await act(page,door.open?'original door close':'original door open',v,()=>button.click(),true);
+      if(result?.lastCommand.result==='applied')doorActions++;
+     }
+    }else if(c.kind==='team'){
+     assert(offered.teamEnabled&&Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
+     const button=page.locator('#replica-team-walk'),status=page.locator('#replica-team-status');
+     const teamControlQA=process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA;
+     if(teamControlQA){
+      const foreign=await view(pages[2-c.view]),foreignId=foreign.state.privates[0].profile;
+      assert.equal(await page.locator('#replica-actor option[value="'+foreignId+'"]').count(),0);
+      assert.equal(await page.locator('#replica-squad-cards [data-profile="'+foreignId+'"]').count(),0);
+      const old=v.lastCommand?.requestId??null;
+      await page.evaluate(({foreignId,grid})=>window.coopReplica.queueCommand('battle-walk',{actor:foreignId,grid,turnGeneration:window.coopReplica.get().generation}),{foreignId,grid:own(v,c.profile).grid});
+      await page.waitForFunction(old=>{const s=window.coopReplica.get();return s.lastCommand&&s.lastCommand.requestId!==old&&!s.request;},old,{timeout:20000});
+      const denied=await view(page);assert.equal(denied.lastCommand.result,'forbidden');assert.equal(denied.generation,v.generation);
+      console.log('PASS foreign merc absent from selection and forged movement forbidden by server');
+     }
+     const expected=c.members??v.state.privates.map(p=>p.profile);
+     assert(Array.isArray(expected)&&expected.length>=2&&new Set(expected).size===expected.length&&expected.includes(c.profile)&&expected.every(id=>v.state.privates.some(p=>p.profile===id)));
+     const canvas=page.locator('#canvas');
+     const selectedCards=()=>page.locator('#replica-squad-cards [aria-pressed="true"]').evaluateAll(els=>els.map(e=>Number(e.dataset.profile)).sort((a,b)=>a-b));
+     if(c.members){
+      // Original Alt+click selects a subset. The = shortcut selects every
+      // eligible own merc; tapping cards permits the same subset on touch.
+      const second=expected.find(id=>id!==c.profile);
+      await page.locator('#replica-squad-cards [data-profile="'+second+'"]').click({modifiers:['Alt']});
+      assert.deepEqual(await selectedCards(),[c.profile,second].sort((a,b)=>a-b));
+      await canvas.focus();await page.keyboard.press('=');
+      assert.deepEqual(await selectedCards(),v.state.privates.map(p=>p.profile).sort((a,b)=>a-b));
+      for(const p of v.state.privates.filter(p=>!expected.includes(p.profile)))await page.locator('#replica-squad-cards [data-profile="'+p.profile+'"]').click();
+      assert.deepEqual(await selectedCards(),[...expected].sort((a,b)=>a-b));
+      const foreign=await view(pages[2-c.view]);
+      for(const p of foreign.state.privates)assert.equal(await page.locator('#replica-squad-cards [data-profile="'+p.profile+'"]').count(),0);
+     }else await button.click();
+     await canvas.scrollIntoViewIfNeeded();
+     const box=await canvas.boundingBox();
+     await page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height);
+     if(teamControlQA){
+      assert(['cancel','disconnect'].includes(teamControlQA));
+      await page.waitForFunction(()=>{const s=window.coopReplica.get();return s.request?.action==='battle-walk'&&s.commandBusy;},{},{timeout:15000});
+      if(teamControlQA==='cancel')await page.locator('#replica-team-cancel').click();
+      else{
+       const other=pages[2-c.view];await other.evaluate(()=>window.coopReplica.disconnect());
+       await page.waitForFunction(()=>document.querySelector('#replica-team-status').textContent.startsWith('Deslocação restante cancelada'),{},{timeout:30000});
+       await other.locator('#replica-reconnect').click();
+       await Promise.all(pages.map(p=>p.getByText(/Ligados: 2\/2/).waitFor({timeout:30000})));
+      }
+      const qaViews=await synchronized(),qa=qaViews[c.view-1];
+      console.log('Team control accepted generation',teamControlQA,v.generation,qa.generation);
+      assert(qa.generation===v.generation+1||teamControlQA==='disconnect'&&qa.generation===v.generation);assert.equal(qa.world,manifest.world);
+      await sleep(1200);assert.equal((await view(page)).generation,qa.generation);
+      fs.writeFileSync(artifact+'/team-control-result.json',JSON.stringify({kind:teamControlQA,before:v.generation,after:qa.generation,noRemaining:true}));
+     }
+     try{await page.waitForFunction(()=>{const s=window.coopReplica.get(),el=document.querySelector('#replica-team-status');return el.textContent==='Equipa deslocada.'||el.textContent.startsWith('Deslocação restante cancelada')||el.textContent.startsWith('Deslocações ainda não enviadas canceladas')||el.textContent.startsWith('Junta a equipa')||s.surrenderView?.canVote||s.round;},{},{timeout:180000});}
+     catch(e){if(e.name!=='TimeoutError')throw e;}
+     if(await page.locator('#replica-team-cancel').isVisible()){await page.locator('#replica-team-cancel').click();}
+     const after=await synchronized(),a=after[c.view-1],peer=after[2-c.view];
+     assert.equal(a.world,manifest.world);assert(a.generation>=v.generation);
+     const moved=a.state.privates.filter(p=>own(a,p.profile).grid!==own(v,p.profile)?.grid);
+     for(const member of ss[2-c.view].state.privates)assert.equal(own(peer,member.profile)?.grid,own(ss[2-c.view],member.profile)?.grid);
+     const complete=(await status.textContent())==='Equipa deslocada.';
+     assert(moved.every(p=>expected.includes(p.profile)));
+     if(complete){assert.equal(moved.length,expected.length);assert.equal(a.generation-v.generation,moved.length);}
+     if(c.members&&complete)console.log('PASS original select-all shortcut, Alt subset, touch deselection, other own and foreign mercs unchanged');
+     for(const member of moved)actions.push({player:a.view,actor:member.profile,kind:'original team walk',before:v.generation,after:a.generation,result:'applied',outcome:complete?'complete':'partial'});
+     steps+=moved.length;walks+=moved.length;realtimeMoves+=moved.length;
+     fs.writeFileSync(artifact+'/integrated-team-actions.json',JSON.stringify(actions));console.log('Original group movement',a.view,moved.length,complete?'complete':'partial',a.generation);
+     result=a;
+    }else{
+     assert(Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
+     const box=await page.locator('#canvas').boundingBox();
+     result=await act(page,'original walk',v,()=>page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height),true);
+     if(result?.lastCommand.result==='applied'){realtimeMoves++;walks++;}
+    }
+    fs.writeFileSync(artifact+'/guided-'+i+'-result.json',JSON.stringify({generation:result?.generation??v.generation,result:result?.lastCommand??null}));
+   }
+  }
+  if(!guided&&allowRealtime&&!initial[0].round){
+   const attempted=new Set();
+   for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
+    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile))break;
+    const canExplore=p=>p.life>=(careful?55:15)&&p.condition?.available!==false&&!p.condition?.servicing;
+    const orderedViews=careful&&i%2?[ss[1],ss[0]]:ss;const s=orderedViews.find(v=>v.state?.privates?.some(canExplore));
+    if(!s)break;const page=pages[s.view-1],eligible=s.state.privates.filter(canExplore);
+    // Keep eligible members of a player's own game party together rather
+    // than repeatedly selecting only the strongest character. Use only
+    // the local authorized coordinates, never the opponent's game state.
+    if(keepInterruptAP){
+     const x=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X??80),y=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y??80),target=y*160+x;
+     const ownDistance=p=>{const a=own(s,p.profile);return a?dist(a.grid,target):-1;};
+     eligible.sort((a,b)=>ownDistance(b)-ownDistance(a)||b.life-a.life||a.profile-b.profile);
+    }else if(careful)eligible.sort((a,b)=>b.life-a.life);
+    const id=eligible[0].profile;
+    if(!await chooseActor(page,id,null))break;const current=await view(page),actor=own(current,id);if(!actor)break;
+    const directions=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]],offset=i%directions.length;const towardCenter=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_ADVANCE==='1'&&(i<6||process.env.SOURCREAM_COOP_INTEGRATED_CONTINUOUS_ADVANCE==='1');const targetX=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X??80),targetY=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y??80);assert(Number.isInteger(targetX)&&Number.isInteger(targetY)&&targetX>0&&targetX<159&&targetY>0&&targetY<159);const ordered=towardCenter?[...directions].sort(([x,y],[u,v])=>Math.abs(actor.grid%160+x*6-targetX)+Math.abs(Math.floor(actor.grid/160)+y*6-targetY)-Math.abs(actor.grid%160+u*6-targetX)-Math.abs(Math.floor(actor.grid/160)+v*6-targetY)):[...directions.slice(offset),...directions.slice(0,offset)];
+    let moved=false;
+    for(const len of (towardCenter&&!keepInterruptAP?[8,6,4,2,1]:[4,2,1])){for(const [dx,dy] of ordered){
+     const x=actor.grid%160+dx*len,y=Math.floor(actor.grid/160)+dy*len,g=y*160+x;
+     if(x<1||x>=159||y<1||y>=159||attempted.has(g)||current.state.actors.some(t=>t.grid===g))continue;
+     attempted.add(g);const result=await walkVisible(page,current,g);if(!result)continue;
+     if(result.lastCommand.result==='applied'){realtimeMoves++;walks++;moved=true;break;}
+    }if(moved)break;}if(!moved)break;
+   }
+  }
+  const afterRealtime=await synchronized();
+  const maxRounds=Number(process.env.SOURCREAM_COOP_INTEGRATED_TEAM_ROUNDS??3),startRound=afterRealtime[0].round?.round??0;
+  const visited=new Map(),explored=new Map();let partialReason=null;
+  for(let guard=0;guard<maxRounds*6+10;guard++){
+   if(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_ONLY==='1')break;
+   const both=await synchronized(),turn=both[0].round;
+   if(!turn||!both.some(x=>x.hostile)||turn.round>=startRound+maxRounds)break;
+   if(!turn.owner){await sleep(250);continue;}
+   const page=pages[turn.owner-1],turnKey=key(turn);
+   // Each decision is read only from the current player's own authorized
+   // view. Shared data here is only the public turn and generation.
+   const ownRoster=both[turn.owner-1].state?.privates??[];
+   const treatmentNeeded=ownRoster.some(p=>p.life>0&&p.condition?.bleeding>=10);
+   const ownIds=ownRoster.filter(p=>p.life>=15&&p.ap>0&&(p.condition?.available!==false||p.condition?.pausedMove===true)&&!p.condition?.servicing)
+     .sort((x,y)=>treatmentNeeded?(Number(y.condition?.bleeding>=10&&y.inventory.some(i=>[201,202].includes(i.item)))-Number(x.condition?.bleeding>=10&&x.inventory.some(i=>[201,202].includes(i.item)))||Number(y.inventory.some(i=>[201,202].includes(i.item)))-Number(x.inventory.some(i=>[201,202].includes(i.item)))||x.profile-y.profile):x.profile-y.profile).map(p=>p.profile);
+   for(const id of (process.env.SOURCREAM_COOP_INTEGRATED_END_TURN_ONLY==='1'?[]:ownIds)){
+    let state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
+    if(!await chooseActor(page,id,turnKey)){
+     const selected=await view(page);if(key(selected.round)!==turnKey)break;
+     if(!own(selected,id)||!personal(selected,id))continue;
+     partialReason='Camera/selection did not settle on an available original actor';break;
+    }
+    const used=visited.get(turnKey+':'+id)??new Set();visited.set(turnKey+':'+id,used);
+    const exploredByActor=explored.get(state.view+':'+id)??new Set();explored.set(state.view+':'+id,exploredByActor);
+    const triedContacts=new Set(),triedEquipment=new Set();
+    for(let n=0;n<6;n++){
+     state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
+     const actor=own(state,id),p=personal(state,id),c=p?.condition;
+     if(actor&&p&&c?.pausedMove&&state.pathStopEnabled&&await page.locator('#replica-stop-path').isEnabled()){
+      const stopped=await act(page,'original suspended path explicitly cancelled',state,()=>page.locator('#replica-stop-path').click());
+      if(stopped?.lastCommand.result==='applied'&&stopped.lastCommand.outcome==='complete')continue;
+      break;
+     }
+     if(!actor||!p||p.life<15||p.ap<3||c?.collapsed||c?.servicing||c?.available===false)break;
+     if(c?.gameRounds>=0){const held=p.inventory.find(x=>x.slot===5);if(held)remembered.set(state.view+':'+id,held.item);}
+     // Original game inventory/aid controls, only when presented as
+     // available for the selected merc. No synthetic changes.
+     const injured=(state.state?.privates??[]).filter(q=>q.life>0&&q.condition?.bleeding>=10&&!q.condition?.servicing)
+        .sort((x,y)=>y.condition.bleeding-x.condition.bleeding||x.life-y.life)[0];
+     if(injured){
+      const patient=own(state,injured.profile),kit=p.inventory.find(x=>[201,202].includes(x.item)&&x.count===1&&x.slot!==5);
+      if(patient&&(c?.aidKit||kit)){
+       if(!c?.aidKit&&kit&&!triedEquipment.has(kit.slot)&&await page.locator('#replica-equip-use').isEnabled()){
+        triedEquipment.add(kit.slot);await page.locator('#replica-equip').selectOption(String(kit.slot));const v=await act(page,'original equip medical item',state,()=>page.locator('#replica-equip-use').click());
+        if(v?.lastCommand.result==='applied'){equips++;continue;}
+       }
+       if(c?.aidKit&&(patient.id===id||dist(actor.grid,patient.grid)===1)&&await page.locator('#replica-aid-use').isEnabled()){
+        await page.locator('#replica-aid').selectOption(String(patient.id));const v=await act(page,patient.id===id?'original self aid':'original own-team aid',state,()=>page.locator('#replica-aid-use').click());
+        if(v?.lastCommand.result==='applied'){aids++;break;}
+       }
+       if(c?.aidKit&&patient.id!==id&&dist(actor.grid,patient.grid)>1){
+        let near=false;
+        for(const targetGrid of [patient.grid-1,patient.grid+1,patient.grid-160,patient.grid+160].filter(g=>g>=0&&g<25600&&dist(g,patient.grid)===1&&!used.has(g)).sort((x,y)=>dist(actor.grid,x)-dist(actor.grid,y))){
+         used.add(targetGrid);const v=await walkVisible(page,state,targetGrid);
+         if(v?.lastCommand.result==='applied'){walks++;near=true;break;}
+         if(v)state=await view(page);
+        }
+        if(near)continue;
+        // Approach the player's own known patient using only squares
+        // visible in this game view, without changing original AP rules.
+        const h=own(state,id),v=own(state,injured.profile);
+        if(h&&v){
+         const vx=Math.sign(v.grid%160-h.grid%160),vy=Math.sign(Math.floor(v.grid/160)-Math.floor(h.grid/160));
+         for(const length of [3,2,1]){
+          for(const [dx,dy] of [[vx,vy],[vx,0],[0,vy]]){
+           if(!dx&&!dy)continue;const x=h.grid%160+dx*length,y=Math.floor(h.grid/160)+dy*length,g=y*160+x;
+           if(x<1||x>=159||y<1||y>=159||used.has(g)||state.state.actors.some(t=>t.grid===g))continue;
+           used.add(g);const result=await walkVisible(page,state,g);
+           if(result?.lastCommand.result==='applied'){walks++;near=true;break;}
+           if(result)state=await view(page);
+          }
+          if(near||key(state.round)!==turnKey)break;
+         }
+        }
+        if(near)continue;
+       }
+       if(patient.id===id&&injured.condition.bleeding>=10)break;
+      }
+     }
+     if(c?.gameRounds===0&&c.reloadPocket>=6&&await page.locator('#replica-reload').isEnabled()){
+      const v=await act(page,'original game reload',state,()=>page.locator('#replica-reload').click());
+      if(v?.lastCommand.result==='applied'){assert(personal(v,id)?.condition?.gameRounds>0);reloads++;continue;}
+     }
+     const rememberedItem=remembered.get(state.view+':'+id),availableSlot=p.inventory.find(x=>x.item===rememberedItem&&x.slot>=6&&x.count===1)?.slot??6;
+     if(c?.gameRounds<0&&p.inventory.some(x=>x.slot===availableSlot&&x.count===1)&&!triedEquipment.has(availableSlot)&&await page.locator('#replica-equip-use').isEnabled()){
+      triedEquipment.add(availableSlot);await page.locator('#replica-equip').selectOption(String(availableSlot));const v=await act(page,'original own game equipment',state,()=>page.locator('#replica-equip-use').click());
+      if(v?.lastCommand.result==='applied'){equips++;continue;}
+     }
+     // This is a conservative test-player preference, not a game rule.
+     // Original TeamTurns.cc requires at least 4 AP and may require more
+     // for an actual interruption. Leave a margin instead of spending AP
+     // on optional actions; still use genuine original interrupt turns.
+     if(keepInterruptAP&&!turn.interrupt&&p.ap<=8)break;
+     const visible=state.state.actors.filter(t=>t.owner===0&&(t.team===1||t.team===2)&&!triedContacts.has(t.id)).sort((x,y)=>dist(actor.grid,x.grid)-dist(actor.grid,y.grid));
+     if(visible.length&&p.ap>=5&&await page.locator('#replica-contact-use').isEnabled()){
+      const t=visible[0];await page.locator('#replica-contact').selectOption(String(t.id));
+      if(state.gameAimEnabled)await page.locator('#replica-game-aim').selectOption(p.ap>=8?'1':'0');
+      let v=await act(page,'original visible game contact',state,()=>page.locator('#replica-contact-use').click());
+      if(v?.lastCommand.result==='rejected'&&state.gameAimEnabled&&p.ap>=8&&key(v.round)===turnKey){
+       await page.locator('#replica-game-aim').selectOption('0');v=await act(page,'original visible game contact',v,()=>page.locator('#replica-contact-use').click());
+      }
+      if(v?.lastCommand.result==='applied'){
+       contacts++;
+       // The test player may consciously confirm the original game UI
+       // warning with a new click, never by retrying the request ID.
+       if(v.lastCommand.outcome==='confirmation-required'&&key(v.round)===turnKey&&await page.locator('#replica-contact-use').isEnabled()&&v.state.actors.some(x=>x.id===t.id&&x.grid===t.grid)){
+        await page.locator('#replica-contact').selectOption(String(t.id));
+        const confirm=await act(page,'original game warning explicitly confirmed',v,()=>page.locator('#replica-contact-use').click());
+        if(confirm?.lastCommand.result==='applied'){contacts++;if(confirm.lastCommand.outcome==='complete')continue;}
+       }
+       if(v.lastCommand.outcome==='complete')continue;
+      }
+      triedContacts.add(t.id);state=await view(page);
+      if(key(state.round)!==turnKey||!state.hostile)break;
+     }
+     // Do not lead with seriously wounded game characters. The player
+     // may still use the original aid or visible-contact controls above.
+     if(careful&&p.life<55)break;
+     const source=own(state,id);if(!source)break;
+     const choice=visible[0],vx=choice?Math.sign(choice.grid%160-source.grid%160):0,vy=choice?Math.sign(Math.floor(choice.grid/160)-Math.floor(source.grid/160)):0;
+     exploredByActor.add(source.grid);
+     // Normal game exploration of locally visible coordinates. Rotate the
+     // direction when no contact is visible, rather than repeatedly
+     // requesting the same strip at the map edge. The native game decides.
+     const cardinal=[[0,-1],[-1,0],[1,0],[0,1]],offset=(turn.round+id)%cardinal.length;
+     const exploreDirections=[...cardinal.slice(offset),...cardinal.slice(0,offset)];
+     const directions=choice?[[vx,vy],[vx,0],[0,vy],...exploreDirections]:exploreDirections;
+     let didMove=false;
+     for(const length of (keepInterruptAP&&!turn.interrupt&&p.ap<=12?[1]:[3,2,1])){
+      for(const [dx,dy] of directions){
+       if(!dx&&!dy)continue;const x=source.grid%160+dx*length,y=Math.floor(source.grid/160)+dy*length,g=y*160+x;
+       if(x<1||x>=159||y<1||y>=159||used.has(g)||(!choice&&exploredByActor.has(g))||state.state.actors.some(t=>t.grid===g))continue;used.add(g);
+       const result=await walkVisible(page,state,g);if(!result)continue;
+       if(result.lastCommand.result==='applied'){walks++;didMove=true;const movedActor=own(result,id);if(movedActor)exploredByActor.add(movedActor.grid);break;}
+       state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
+      }
+      if(didMove||key(state.round)!==turnKey||!state.hostile||careful&&p.ap<=3)break;
+     }
+     if(!didMove)break;
+    }
+   }
+   if(partialReason)break;
+   const state=await view(page);
+   // ONE original end-turn for the whole player's team, never once per merc.
+   if(state.hostile&&key(state.round)===turnKey){const v=await act(page,'original player end-turn',state,()=>page.locator('#replica-end-turn').click());assert.equal(v.lastCommand.result,'applied');turns++;}
+  }
+  const final=await synchronized(),generation=final[0].generation;assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||doorActions>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
+  // Preserve only each authenticated client's rendered game view for
+  // development gameplay review; never expose or inspect a hidden map.
+  if(process.env.SOURCREAM_COOP_INTEGRATED_VIEW_CAPTURES==='1'){
+   for(const [i,page] of pages.entries())if(final[i].state&&final[i].lastDraw){
+    await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
+   }
+  }
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,doorActions,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
+  console.log(partialReason?'PARTIAL original game progress preserved; selection needs investigation':'PASS original multi-merc player turns and genuine game progression',JSON.stringify({generation,turns,steps,contacts,walks,equips,aids,reloads,round:final[0].round,hostile:final[0].hostile}));
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

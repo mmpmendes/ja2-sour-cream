@@ -266,3 +266,8 @@ footer { display: flex; justify-content: space-between; gap: .5rem; color: #b9b2
 
 #security-audit-list { list-style:none; padding:0; margin:.5rem 0; max-height:16rem; overflow:auto; }
 #security-audit-list li { display:grid; gap:.3rem; padding:.45rem 0; border-top:1px solid #63573f; overflow-wrap:anywhere; }
+
+/* The optional self-host lobby is separate from the singleplayer launch. */
+.game-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
+.game-modes a { display:grid; place-items:center; min-height:2.75rem; padding:.6rem; text-decoration:none; text-align:center; text-transform:uppercase; font-weight:800; letter-spacing:.03em; overflow-wrap:anywhere; color:var(--ink); background:#34372d; border:2px solid var(--rim); box-shadow:inset 0 0 0 2px #20231c; }
+.game-modes a:hover,.game-modes a:focus-visible { color:var(--amber); border-color:var(--amber); }

@@ -270,15 +270,15 @@ sealed class AccountStore
 
     bool Admin(HttpContext http) => http.Items["account"] is Account a && a.Admin &&
         http.Request.Headers["X-SourCream-Account"] == a.Id;
-    bool AllowBrowserWrite(HttpRequest request)
+    public bool AllowBrowserWrite(HttpRequest request) => request.Headers["X-SourCream-Sync"] == "1" && AllowSocketOrigin(request);
+    public bool AllowSocketOrigin(HttpRequest request)
     {
         // Never trust arbitrary forwarded scheme/host values. Behind a tunnel,
         // the administrator supplies the exact HTTPS public origin.
         var expected = origin ?? request.Scheme + "://" + request.Host.Value;
         if (origin == null && !request.IsHttps &&
             request.Host.Host is not "localhost" and not "127.0.0.1" and not "[::1]" and not "::1") return false;
-        return request.Headers["X-SourCream-Sync"] == "1" &&
-            request.Headers["Origin"].Count == 1 &&
+        return request.Headers["Origin"].Count == 1 &&
             string.Equals(request.Headers["Origin"][0],expected,StringComparison.OrdinalIgnoreCase) &&
             !request.Headers["Sec-Fetch-Site"].Any(v => v != "same-origin" && v != "none");
     }
@@ -302,10 +302,18 @@ sealed class AccountStore
         catch(FormatException) { return null; }
     }
 
-    Account? FindById(string id)
+    public Account? FindById(string id)
     {
         using var c=Open();
         using var q=Cmd(c,null,"SELECT id,username,admin,active FROM account WHERE id=$id",("$id",id));
+        using var r=q.ExecuteReader();
+        return r.Read()?ReadAccount(r):null;
+    }
+    public Account? FindActiveByUsername(string? username)
+    {
+        if (!ValidUser(username)) return null;
+        using var c=Open();
+        using var q=Cmd(c,null,"SELECT id,username,admin,active FROM account WHERE userkey=$key AND active=1",("$key",Key(username!)));
         using var r=q.ExecuteReader();
         return r.Read()?ReadAccount(r):null;
     }

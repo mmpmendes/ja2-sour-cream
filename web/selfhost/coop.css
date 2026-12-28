@@ -1,0 +1,36 @@
+:root{color-scheme:dark;font:16px system-ui;background:#1a1d19;color:#dad2b9}main{max-width:760px;margin:auto;padding:1rem}header,article,form{padding:1rem;border:1px solid #6c6951;background:#282c25;margin-block:1rem}h1,h2{color:#e0bb70;overflow-wrap:anywhere}button,input,a{font:inherit}button,input{border:1px solid #827351;border-radius:3px;padding:.65rem;background:#34382d;color:#eee2c3}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}a{color:#e0bb70}form{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}input{max-width:100%;min-width:0}li{margin-block:.5rem;overflow-wrap:anywhere}article button{margin:.35rem .35rem .35rem 0}#status{min-height:1.5em;color:#e0bb70}
+#imp-editor{border:1px solid #827351;background:#242821;padding:1rem;margin-block:1rem}
+#imp-editor[hidden]{display:none}
+#imp-editor form{display:grid;gap:1rem;padding:0;border:0;background:transparent}
+#imp-editor fieldset{min-width:0;border:1px solid #6c6951;padding:.8rem;margin:0}
+#imp-editor legend{padding:0 .4rem;color:#e0bb70;font-weight:bold}
+#imp-editor label{display:grid;gap:.35rem;margin:.5rem 0}
+#imp-editor select,#imp-editor input{font:inherit;background:#34382d;color:#eee2c3;border:1px solid #827351;border-radius:3px;padding:.55rem;width:100%;box-sizing:border-box}
+#imp-editor img{display:block;width:96px;height:auto;min-height:80px;object-fit:contain;image-rendering:pixelated;background:#10130d;border:2px solid #827351;padding:.3rem}
+#imp-editor audio{max-width:100%}
+.imp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:.5rem}
+#imp-editor .question{margin-block:1rem;padding-block:.6rem;border-bottom:1px solid #69634c}
+#imp-editor .question label{display:flex;align-items:flex-start;gap:.6rem}
+#imp-editor .question input[type=radio]{width:auto;margin:.2rem 0;flex-shrink:0}
+#imp-editor details summary{cursor:pointer;color:#e0bb70;padding:.5rem}
+#imp-editor .budget{font-weight:bold;color:#e0bb70}
+#imp-editor .budget.invalid{color:#ef9c87}
+
+#session-panel{border:1px solid #827351;background:#242821;padding:1rem;margin-block:1rem}#session-panel[hidden],#session-panel button[hidden]{display:none}#session-panel button{margin:.35rem}#session-phase,#session-permit{font-weight:bold;color:#e0bb70}
+#session-panel fieldset{border:1px solid #6c6951;padding:.8rem;margin-block:1rem;min-width:0}#session-panel fieldset[hidden]{display:none}#session-panel fieldset legend{color:#e0bb70;font-weight:bold}#session-panel fieldset form{background:transparent;border:0;padding:0}#session-panel fieldset select{font:inherit;background:#34382d;color:#eee2c3;padding:.5rem;border:1px solid #827351;max-width:100%}#session-panel fieldset label{display:grid;gap:.3rem;min-width:0}#wallet-balances{font-weight:bold}
+
+/* Campaign radio terminal: same subdued olive/brass material as the lobby,
+   modal over the existing viewport rather than a new game/camera. */
+.coop-communications{color:#dad2b9;background:#252921;border:2px solid #827351;border-radius:4px;padding:1rem;width:min(640px,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);box-sizing:border-box;box-shadow:0 10px 32px #000b}
+.coop-communications::backdrop{background:#12150dbb}
+.coop-communications header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin:0;padding:.6rem;background:#34382d;border:1px solid #6c6951}
+.coop-communications h2{font-size:1.05rem;margin:0;letter-spacing:.04em}
+.coop-communications #chat-log{list-style:none;padding:.6rem;margin:.75rem 0;background:#171c16;border:1px inset #827351;height:min(45dvh,320px);overflow:auto;overscroll-behavior:contain}
+.coop-communications #chat-log li{border-bottom:1px solid #41463a;padding:.4rem 0;font-size:.95rem;margin:0}
+.coop-communications #chat-log strong{color:#e0bb70}
+.coop-communications #chat-log time{color:#a7ad95;font-size:.85em}
+.coop-communications #chat-log p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.35rem 0}
+.coop-communications form{display:grid;grid-template-columns:1fr auto;gap:.5rem;padding:.5rem;margin:0}
+.coop-communications form label{grid-column:1/-1}
+.coop-communications textarea{font:inherit;background:#1a1d19;color:#eee2c3;border:1px solid #827351;padding:.5rem;resize:vertical;min-width:0;max-height:25dvh;box-sizing:border-box}
+.coop-communications #chat-status{min-height:1.2em;margin:.55rem 0 0;color:#e0bb70;font-size:.9em}

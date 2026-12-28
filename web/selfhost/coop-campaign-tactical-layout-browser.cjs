@@ -1,0 +1,76 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+(async()=>{
+ const [base,password,data,artifact,rawManifest]=process.argv.slice(2),manifest=JSON.parse(rawManifest);
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ try{
+  const pages=[];for(const [i,username] of ['owner','Alice'].entries()){
+   const ctx=await browser.newContext({viewport:{width:1440,height:900}});
+   assert.equal((await ctx.request.post(base+'/api/auth/login',{headers:{Origin:base,'X-SourCream-Sync':'1'},data:{username,password}})).status(),200);
+   const page=await ctx.newPage();page.on('pageerror',e=>console.log('Layout page error',i,e.message));pages.push(page);
+  }
+  // Boot independently; a slow file import in one context is not a
+  // presence failure in the other. Touch and narrow viewport are emulated.
+  await Promise.all(pages.map(async (page,i)=>{
+   const log=stage=>console.log('Layout boot',i,stage);
+   try{
+    await page.goto(base+'/coop');log('lobby');
+    await page.locator('article').filter({has:page.getByRole('heading',{name:'Integrated campaign QA'})}).getByRole('link',{name:'Vista tática local (prova)'}).click();log('replica');
+    await page.locator('#replica-folder').waitFor({timeout:30000});
+    await page.waitForFunction(()=>!document.querySelector('#replica-folder').disabled,{},{timeout:120000});log('folder ready');
+    await page.locator('#replica-folder').setInputFiles(data,{timeout:120000});log('files selected');
+    await page.waitForFunction(()=>!document.querySelector('#replica-start').disabled,{},{timeout:180000});log('import ready');
+    await page.locator('#replica-start').click();log('renderer start');
+    await page.waitForFunction(()=>{const s=window.coopReplica?.get();return !!s&&(!!s.lastDraw||!!s.error);},{},{timeout:180000});
+    const diagnostic=await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica.get().error,lastDraw:window.coopReplica.get().lastDraw,view:window.coopReplica.get().view}));
+    console.log('Layout launch',i,JSON.stringify(diagnostic));assert(!diagnostic.error,JSON.stringify(diagnostic));
+   }catch(e){console.log('Layout startup failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error,view:window.coopReplica?.get()?.view})).catch(()=>null));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false}).catch(()=>{});throw e;}
+  }));
+  for(const [i,page] of pages.entries()){
+   try{await page.getByText(/Ligados: 2\/2/).waitFor({timeout:60000});}
+   catch(e){console.log('Layout presence failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error})));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false});throw e;}
+  }
+  await pages[1].setViewportSize({width:390,height:844});
+  const touch=await pages[1].context().newCDPSession(pages[1]);
+  await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+  const view=p=>p.evaluate(()=>window.coopReplica.get());
+  const initial=await Promise.all(pages.map(view));assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&s.round&&s.hostile&&!s.error));
+  const result=[];
+  for(const [i,page] of pages.entries()){
+   const s=initial[i],owned=s.state.privates.map(p=>p.profile).sort((a,b)=>a-b),cards=page.locator('#replica-squad-cards .replica-merc-card');
+   assert.deepEqual((await cards.evaluateAll(xs=>xs.map(e=>Number(e.dataset.profile)))).sort((a,b)=>a-b),owned);
+   assert.equal(await cards.count(),2);
+   assert.equal(await page.locator('#replica-squad-cards .replica-merc-card[aria-pressed=true]').count(),1);
+   const other=owned.find(id=>id!==s.selectedProfile);assert.notEqual(other,undefined);
+   const card=cards.filter({hasText:Buffer.from(s.state.actors.find(x=>x.owner===s.view&&x.id===other).name,'hex').toString('utf8')});
+   if(i===1){await card.scrollIntoViewIfNeeded();const box=await card.boundingBox();assert(box);const point={x:box.x+box.width/2,y:box.y+box.height/2};await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}else await card.click();
+   await page.waitForFunction(id=>{const x=window.coopReplica.get();return x.selectedProfile===id&&x.lastDraw&&x.state&&x.lastDraw.rev===x.state.rev;},other,{timeout:15000});
+   assert.equal(await card.getAttribute('aria-pressed'),'true');
+   const layout=await page.evaluate(()=>{
+    const map=document.querySelector('#replica-map-panel').getBoundingClientRect(),side=document.querySelector('#replica-action-panel').getBoundingClientRect(),stage=document.querySelector('#replica-stage').getBoundingClientRect();
+    return {width:innerWidth,scrollWidth:document.documentElement.scrollWidth,map:{left:map.left,right:map.right,top:map.top,bottom:map.bottom,width:map.width},side:{left:side.left,right:side.right,top:side.top,bottom:side.bottom,width:side.width},stage:{width:stage.width,height:stage.height}};
+   });
+   assert(layout.scrollWidth<=layout.width+1,JSON.stringify(layout));
+   if(i===0)assert(layout.side.left>=layout.map.right-1&&layout.stage.width>650,JSON.stringify(layout));
+   else assert(layout.side.top>=layout.map.bottom-1&&layout.stage.width<=layout.width,JSON.stringify(layout));
+   assert((await view(page)).generation===manifest.generation);
+   result.push({view:s.view,owned,layout,selected:other});
+   await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:artifact+(i===0?'/desktop.png':'/mobile.png'),fullPage:true});
+  }
+  const bCamera=(await view(pages[1])).camera,beforePan=await view(pages[0]);
+  await pages[0].locator('#pan-right').click();
+  await pages[0].waitForFunction(seq=>window.coopReplica.get().lastDraw.seq>seq,beforePan.lastDraw.seq,{timeout:15000});
+  assert.deepEqual((await view(pages[1])).camera,bCamera);
+  // Observing a peer must hide every own private card and inventory row,
+  // then restore only the original own team on return.
+  const a=pages[0];await a.locator('#replica-observe').selectOption('2');
+  await a.waitForFunction(()=>{const s=window.coopReplica.get();return s.observeSlot===2&&!!s.observedFrame;},{},{timeout:15000});
+  assert(await a.locator('#replica-squad-cards').isHidden());assert.equal(await a.locator('#replica-squad-cards .replica-merc-card').count(),0);assert.equal(await a.locator('#replica-inventory').textContent(),'');
+  await a.locator('#replica-observe').selectOption('0');
+  await a.waitForFunction(()=>{const s=window.coopReplica.get();return s.observeSlot===0&&document.querySelectorAll('#replica-squad-cards .replica-merc-card').length===2;},{},{timeout:15000});
+  const final=await Promise.all(pages.map(view));assert(final.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.request&&!s.lastCommand));
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,layouts:result}));
+  console.log('PASS desktop/narrow responsive tactical layout and emulated touch, own team selection, independent camera, observation privacy, no original state change',JSON.stringify(result));
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

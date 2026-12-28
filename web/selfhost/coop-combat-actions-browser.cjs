@@ -1,0 +1,108 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+(async()=>{
+ const [base,password,cid,mode,artifact,data]=process.argv.slice(2);
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});
+ try{
+  const [owner,alice]=await Promise.all([browser.newContext(),browser.newContext()]);
+  for(const ctx of [owner,alice])await ctx.addInitScript(()=>{
+    const original=WebSocket.prototype.addEventListener;
+    WebSocket.prototype.addEventListener=function(type,callback,...opts){
+      if(type!=='message'||typeof callback!=='function')return original.call(this,type,callback,...opts);
+      window.qaSocket=this;window.qaReplies=[];return original.call(this,type,function(e){window.qaState=JSON.parse(e.data);if(window.qaState.command)window.qaReplies.push(window.qaState.command);return callback.call(this,e);},...opts);
+    };
+  });
+  for(const [ctx,username] of [[owner,'owner'],[alice,'Alice']]){
+    assert.equal((await ctx.request.post(base+'/api/auth/login',{headers:{Origin:base,'X-SourCream-Sync':'1'},data:{username,password}})).status(),200);
+  }
+  const a=await owner.newPage(),b=await alice.newPage();
+  async function enter(page){
+    await page.goto(base+'/coop');
+    await page.locator('article').filter({has:page.getByRole('heading',{name:'Tactical projection QA'})}).getByRole('button',{name:'Entrar na sessão'}).click();
+    await page.getByText('Pausa confirmada',{exact:true}).waitFor({timeout:90000});
+    await page.getByText('Jogadores ligados: 2/2',{exact:true}).waitFor();
+    await page.locator('#wallet-balances').getByText(/Saldo pessoal:/).waitFor();
+  }
+  const st=p=>p.evaluate(()=>window.qaState);
+  const balance=async p=>{const s=await p.locator('#wallet-balances').textContent();const m=/Saldo pessoal: \$(\d+) · Tesouraria: \$(\d+)/.exec(s);assert(m,s);return [Number(m[1]),Number(m[2])];};
+  await Promise.all([enter(a),enter(b)]);
+
+
+
+  const [first,second,eta]=process.env.SOURCREAM_COOP_M2_ENCOUNTER_EXPECT.split(' ').map(Number);
+  const ownA=async()=>await a.locator('#own-roster').textContent(),ownB=async()=>await b.locator('#own-roster').textContent();
+  assert.deepEqual(await balance(a),[14625,9750]);assert.deepEqual(await balance(b),[14625,9750]);
+
+  const fs=require('node:fs');
+  if(mode!=='restart'){
+  await a.getByLabel('Velocidade estratégica').selectOption('4');await b.getByLabel('Velocidade estratégica').selectOption('2');
+  await a.waitForFunction(()=>window.qaState?.encounter?.stage==='prebattle'&&window.qaState?.encounter?.entryMask===3&&!window.qaState.permit,{},{timeout:130000});
+  await b.waitForFunction(()=>window.qaState?.encounter?.entryMask===3&&!window.qaState.permit,{},{timeout:30000});
+  await a.locator('#battle-enter').click();await b.waitForFunction(()=>window.qaState?.battleReadyMask===1);
+  await b.locator('#battle-enter').click();await b.getByText('Entrada no combate confirmada.',{exact:true}).waitFor({timeout:75000});
+  await a.waitForFunction(()=>window.qaState?.encounter?.stage==='tactical'&&window.qaState?.generation===1,{},{timeout:30000});
+  assert.equal((await st(a)).world,eta);
+  // Only for this synthetic QA, start the legitimate original combat mode
+  // if the normal original tactical insertion hasn't already done so.
+  if(!(await st(a)).round){
+    fs.writeFileSync(artifact+'/initiative-ready','ready');
+  }else fs.writeFileSync(artifact+'/initiative-natural','ready');
+  await a.waitForFunction(()=>window.qaState?.phase==='failed'||window.qaState?.round?.owner>0&&window.qaState.phase==='paused'&&!window.qaState.round.interrupt,{},{timeout:130000});assert.notEqual((await st(a)).phase,'failed');
+  await b.waitForFunction(()=>window.qaState?.round?.owner>0&&window.qaState.phase==='paused'&&!window.qaState.round.interrupt,{},{timeout:30000});
+  const initial=await st(a);assert.equal(initial.world,eta);assert.equal(initial.round.round,1);
+  assert(initial.round.order.some(t=>t.kind===1&&t.id===1));assert(initial.round.order.some(t=>t.kind===1&&t.id===2));assert(initial.round.order.some(t=>t.kind===2&&t.id===0));
+  assert(initial.round.order.every(t=>Object.keys(t).sort().join(',')==='id,kind'));
+  }
+  await Promise.all([a.close(),b.close()]);
+  async function replica(ctx){
+    const p=await ctx.newPage();p.on('pageerror',e=>console.error('page',e.message));
+    await p.goto(base+'/coop/replica/'+cid);
+    await p.waitForFunction(()=>!document.querySelector('#replica-folder').disabled,{},{timeout:120000});
+    await p.locator('#replica-folder').setInputFiles(data,{timeout:120000});
+    await p.waitForFunction(()=>!document.querySelector('#replica-start').disabled,{},{timeout:180000});
+    await p.locator('#replica-start').click();
+    await p.waitForFunction(()=>window.coopReplica?.get().lastDraw!==null&&window.coopReplica?.get().round?.owner>0,{},{timeout:120000});
+    return p;
+  }
+  const [ra,rb]=await Promise.all([replica(owner),replica(alice)]);
+  const state=p=>p.evaluate(()=>window.coopReplica.get());
+  await Promise.all([ra.getByText(/Ligados: 2\/2/).waitFor(),rb.getByText(/Ligados: 2\/2/).waitFor()]);
+  const firstView=await state(ra),actor=firstView.round.owner===1?ra:rb,other=actor===ra?rb:ra;
+  const own=s=>s.state.actors.find(x=>x.id===s.profile),priv=s=>s.state.privates.find(x=>x.profile===s.profile);
+  const key=s=>({turnEncounter:s.round.encounter,turnRound:s.round.round,turnIndex:s.round.index,turnGeneration:s.generation,turnInterrupt:s.round.interrupt});
+  const result=async(p)=>{await p.waitForFunction(()=>window.coopReplica.get().lastCommand!==null,{},{timeout:130000});return (await state(p)).lastCommand;};
+  if(mode==='restart'){
+    const expected=JSON.parse(fs.readFileSync(artifact+'/combat-final.json','utf8'));
+    for(const [p,s] of [[ra,expected.a],[rb,expected.b]]){const now=await state(p);assert.equal(now.generation,expected.generation);assert.equal(now.world,expected.world);assert.deepEqual(now.round,expected.round);assert.equal(own(now).grid,s.grid);assert.equal(priv(now).ap,s.ap);assert.equal(own(now).height,s.height);}
+    console.log('PASS original combat action grid, posture, AP, round and world after restart');return;
+  }
+  let before=await state(actor);assert(before.combatActionsEnabled);assert(before.hostile);assert.equal(before.world,eta);
+  const wrong=await state(other);assert(await other.locator('#replica-crouch').isDisabled());
+  await other.evaluate(o=>window.coopReplica.queueCommand('combat-crouch',o),key(wrong));assert.equal((await result(other)).result,'forbidden');
+  await actor.locator(own(before).height===3?'#replica-stand':'#replica-crouch').click();
+  let reply=await result(actor);console.log('stance',JSON.stringify(reply));assert.equal(reply.result,'applied');assert.equal(reply.outcome,'complete');
+  await actor.waitForFunction(([g,r])=>{const s=window.coopReplica.get();return s.generation===g&&s.state.rev>r;},[reply.generation,before.state.rev],{timeout:30000});
+  let after=await state(actor);assert(priv(after).ap<priv(before).ap);assert.notEqual(own(after).height,own(before).height);assert.equal(after.world,eta);
+  console.log('original AP stance',priv(before).ap,priv(after).ap,'height',own(before).height,own(after).height);
+  let passed=false;
+  for(const off of [-1,1,-160,160,-159,159,-161,161]){
+    before=await state(actor);const dest=own(before).grid+off;if(before.state.actors.some(x=>x.grid===dest))continue;
+    await actor.locator('#replica-grid').fill(String(dest));await actor.evaluate(()=>window.coopReplica.dropReply());await actor.locator('#replica-walk').click();
+    // Invalid path replies remain connected; an applied response is deliberately lost.
+    await actor.waitForFunction(()=>window.coopReplica.get().lastCommand!==null||!document.querySelector('#replica-reconnect').hidden,{},{timeout:135000});
+    if((await state(actor)).lastCommand?.result==='rejected')continue;
+    await actor.locator('#replica-reconnect').click();await actor.locator('#replica-retry').waitFor({timeout:40000});await actor.locator('#replica-retry').click();
+    reply=await result(actor);console.log('walk retry',JSON.stringify(reply));assert.equal(reply.result,'applied');
+    await actor.waitForFunction(g=>{const s=window.coopReplica.get();return s.generation===g&&s.state&&s.round;},reply.generation,{timeout:30000});after=await state(actor);
+    assert.equal(after.world,eta);assert.equal(reply.generation,before.generation+1);assert(priv(after).ap<priv(before).ap||reply.outcome==='interrupted');
+    if(reply.outcome==='complete')assert.equal(own(after).grid,dest);
+    assert(['complete','interrupted','stopped'].includes(reply.outcome));passed=true;break;
+  }
+  assert(passed,'no valid adjacent movement');
+  await Promise.all([ra,rb].map(p=>p.waitForFunction(g=>{const s=window.coopReplica.get();return s.generation===g&&s.state&&s.round;},reply.generation,{timeout:30000})));
+  const sa=await state(ra),sb=await state(rb);const retain=s=>({grid:own(s).grid,ap:priv(s).ap,height:own(s).height});
+  fs.writeFileSync(artifact+'/combat-final.json',JSON.stringify({generation:sa.generation,world:sa.world,round:sa.round,a:retain(sa),b:retain(sb)}));
+  console.log('PASS two original-rendered combat players, owner guard, actual posture and path AP, lost reply idempotency');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});
