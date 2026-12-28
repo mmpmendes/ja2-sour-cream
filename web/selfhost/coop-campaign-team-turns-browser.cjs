@@ -15,9 +15,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await Promise.all(pages.map(p=>p.getByText(/Ligados: 2\/2/).waitFor({timeout:60000})));
   const allowRealtime=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_EXPLORE==='1',careful=process.env.SOURCREAM_COOP_INTEGRATED_CAREFUL_GAMEPLAY==='1';
   const keepInterruptAP=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_INTERRUPT_AP==='1';
-  try{await Promise.all(pages.map(p=>p.waitForFunction(m=>{const s=window.coopReplica.get();return s.generation===m.generation&&s.world===m.world&&(m.allowRealtime||s.round)&&s.hostile&&(!s.state||!!s.lastDraw)&&!s.error;},{...manifest,allowRealtime},{timeout:30000})));}catch(e){const views=await Promise.all(pages.map(p=>p.evaluate(()=>{const s=window.coopReplica.get();return {view:s.view,epoch:s.epoch,generation:s.generation,world:s.world,round:s.round,hostile:s.hostile,sector:s.localSector,draw:!!s.lastDraw,actors:s.state?.privates?.map(x=>x.profile),error:s.error,busy:s.commandBusy};})));console.log('Public restart combat diagnostics',JSON.stringify(views));throw e;}
+  const peacefulExplore=process.env.SOURCREAM_COOP_INTEGRATED_PEACEFUL_EXPLORE==='1';if(peacefulExplore)assert(allowRealtime&&careful);
+  try{await Promise.all(pages.map(p=>p.waitForFunction(m=>{const s=window.coopReplica.get();return s.generation===m.generation&&s.world===m.world&&(m.allowRealtime||s.round)&&s.hostile!==m.peacefulExplore&&(!s.state||!!s.lastDraw)&&!s.error;},{...manifest,allowRealtime,peacefulExplore},{timeout:30000})));}catch(e){const views=await Promise.all(pages.map(p=>p.evaluate(()=>{const s=window.coopReplica.get();return {view:s.view,epoch:s.epoch,generation:s.generation,world:s.world,round:s.round,hostile:s.hostile,sector:s.localSector,draw:!!s.lastDraw,actors:s.state?.privates?.map(x=>x.profile),error:s.error,busy:s.commandBusy};})));console.log('Public restart combat diagnostics',JSON.stringify(views));throw e;}
   const view=p=>p.evaluate(()=>window.coopReplica.get());
-  const initial=await Promise.all(pages.map(view));assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&(allowRealtime||s.round)&&s.hostile&&(!s.state||s.lastDraw)&&!s.error)&&initial.some(s=>s.state&&s.lastDraw));
+  const initial=await Promise.all(pages.map(view));assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&(allowRealtime||s.round)&&s.hostile!==peacefulExplore&&(!s.state||s.lastDraw)&&!s.error)&&initial.some(s=>s.state&&s.lastDraw));
   assert.deepEqual(initial[0].round,initial[1].round);
   if(process.env.SOURCREAM_COOP_INTEGRATED_BATTLE_OBSERVE_ONLY==='1'){
    for(const [i,page] of pages.entries())if(initial[i].state&&initial[i].lastDraw)await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
@@ -373,7 +374,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(exploreOwner===null||[1,2].includes(exploreOwner));
    const attempted=new Set(),blockedScouts=new Set();
    for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
-    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>(!allowStableWounded&&p.life<55)||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    const ss=await synchronized();if(ss[0].round||(peacefulExplore?(ss.some(x=>x.hostile)||ss.some(v=>v.state?.actors.some(t=>t.owner===0&&t.team===4))):!ss.some(x=>x.hostile))||careful&&ss.some(v=>v.state?.privates.some(p=>(!allowStableWounded&&p.life<55)||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||!peacefulExplore&&p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
     const canExplore=(v,p)=>{
      if((exploreOwner!==null&&v.view!==exploreOwner)||p.life<(careful?55:15)||p.condition?.available===false||p.condition?.servicing)return false;
      const a=own(v,p.profile),t=scanTarget(v.view);
