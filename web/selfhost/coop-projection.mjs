@@ -18,7 +18,8 @@ const roomsValid=r=>Array.isArray(r)&&r.length<=249&&r.every(x=>int(x,1,249))&&n
 const groundValid=g=>keys(g,['id','grid','level','item','count'])&&int(g.id,0,100000)&&int(g.grid,0,25599)&&g.level===0&&int(g.item,1,65535)&&int(g.count,1,8);
 const conditionKeys=['bleeding','breath','collapsed','aidCost','aidKit','available','servicing','gameRounds','reloadPocket','reloadCost'];
 const conditionValid=c=>c&&typeof c==='object'&&(keys(c,[...conditionKeys,...('pausedMove' in c?['pausedMove']:[]),...('stealth' in c?['stealth']:[])])&&(!('pausedMove' in c)||typeof c.pausedMove==='boolean'&&(!c.pausedMove||!c.available&&!c.collapsed&&!c.servicing))&&(!('stealth' in c)||typeof c.stealth==='boolean'))&&int(c.bleeding,0,100)&&int(c.breath,0,100)&&typeof c.collapsed==='boolean'&&int(c.aidCost,1,127)&&typeof c.aidKit==='boolean'&&typeof c.available==='boolean'&&typeof c.servicing==='boolean'&&int(c.gameRounds,-1,255)&&int(c.reloadPocket,-1,18)&&int(c.reloadCost,0,127);
-const privateValid=(p,profile,condition=false)=>(keys(p,['profile','life','ap','inventory'])||(condition&&keys(p,['profile','life','ap','inventory','condition'])&&conditionValid(p.condition)))&&p.profile===profile&&int(p.life,0,100)&&int(p.ap,-128,127)&&Array.isArray(p.inventory)&&p.inventory.length<=19&&p.inventory.every(invValid)&&unique(p.inventory,'slot');
+const noiseHex=s=>typeof s==='string'&&/^(?:[0-9a-f]{2}){1,256}$/.test(s);
+const privateValid=(p,profile,condition=false)=>p&&keys(p,['profile','life','ap','inventory',...(condition&&'condition' in p?['condition']:[]),...(condition&&'noise' in p?['noise']:[])])&&(!('condition' in p)||condition&&conditionValid(p.condition))&&(!('noise' in p)||condition&&noiseHex(p.noise))&&p.profile===profile&&int(p.life,0,100)&&int(p.ap,-128,127)&&Array.isArray(p.inventory)&&p.inventory.length<=19&&p.inventory.every(invValid)&&unique(p.inventory,'slot');
 function validateMulti(s,profile,view){
  check(keys(s,['v','kind','view','rev','sector','actors','privates','ground',...('doors' in s?['doors']:[]),...('rooms' in s?['rooms']:[]),...('remoteGround' in s?['remoteGround']:[])]),'invalid multi snapshot keys');
  check(s.v===2&&s.kind==='snapshot'&&s.view===view&&int(view,1,2)&&int(profile,0,199)&&int(s.rev,1,Number.MAX_SAFE_INTEGER)&&Array.isArray(s.sector)&&s.sector.length===3&&int(s.sector[0],1,16)&&int(s.sector[1],1,16)&&int(s.sector[2],0,3),'invalid multi snapshot header');
@@ -80,6 +81,7 @@ export function encodeFrame(s,profile,view,seq,x,y,selected=profile,knownDoors=s
  return [seq,x,y,own.profile,own.life,own.ap,s.actors.length,s.ground.length].join(' ')+'\n'+
  s.actors.map(a=>AK.map(k=>a[k]).join(' ')).join('\n')+'\n'+s.ground.map(g=>[g.id,g.grid,g.level,g.item,g.count].join(' ')).join('\n')+'\n'+knownDoors.map(d=>['D',d.id,Number(d.open)].join(' ')).join('\n')+'\n'+(knownRooms===null?'':['R 0',...knownRooms.map(r=>'R '+r)].join('\n')+'\n');
 }
+export function decodeNoise(s){check(noiseHex(s),'invalid noise');return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(s.match(/../g),x=>parseInt(x,16)));}
 export function decodeHex(s){check(hex(s),'invalid hex');if(s==='-')return '';return new TextDecoder().decode(Uint8Array.from(s.match(/../g),x=>parseInt(x,16)));}
 
 // Separate spectator contract: no private records, no ground inventory,

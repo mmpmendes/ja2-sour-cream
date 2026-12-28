@@ -175,3 +175,16 @@ test('compact team movement uses only owned mercenaries and preserves distinct o
  assert.equal(planTeamWalk(three,1,165,1610,[40,41]),null);
  assert.equal(planTeamWalk(three,1,165,1610,[165]),null);
 });
+
+test('original sound notice stays bound to own private actor and is not sent to renderer',()=>{
+ const noise=Buffer.from('Original sound notice','utf8').toString('hex');
+ const frame={...multi,privates:[{...multi.privates[0],noise},multi.privates[1]]};
+ assert.equal(validateState(frame,165,1).privates[0].noise,noise);
+ assert(!encodeFrame(frame,165,1,1,800,900,40).includes(noise));
+ assert.throws(()=>validateState({...fixture,private:{...fixture.private,noise}},165,1));
+ assert.throws(()=>validateState({...multi,privates:[{...multi.privates[0],profile:52,noise},multi.privates[1]]},165,1));
+ assert.throws(()=>validateState({...multi,privates:[{...multi.privates[0],noise:{grid:1234}},multi.privates[1]]},165,1));
+ assert.throws(()=>validateState({...multi,privates:[{...multi.privates[0],noise:'ab'.repeat(257)},multi.privates[1]]},165,1));
+ const obs={v:3,kind:'snapshot',view:2,rev:3,epoch:1,generation:4,sector:[14,2,0],actors:[actor(166,2)]};
+ assert.throws(()=>validateObservation({...obs,noise},2));
+});

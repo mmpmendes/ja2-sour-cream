@@ -11,7 +11,7 @@ sealed partial class CoopLobby
     sealed record TacticalGround(int Id,int Grid,int Level,int Item,int Count);
     sealed record TacticalDoor(int Id,bool Open);
     sealed record TacticalCondition(int Bleeding,int Breath,bool Collapsed,int AidCost,bool AidKit,bool Available,bool Servicing,int GameRounds,int ReloadPocket,int ReloadCost,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? PausedMove=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Stealth=null);
-    sealed record TacticalPrivate(int Profile,int Life,int Ap,TacticalItem[] Inventory,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] TacticalCondition? Condition=null);
+    sealed record TacticalPrivate(int Profile,int Life,int Ap,TacticalItem[] Inventory,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] TacticalCondition? Condition=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Noise=null);
     sealed record TacticalFrame(long Rev,int View,int[]? Sector,TacticalActor[] Actors,TacticalPrivate? Private,TacticalGround[] Ground,TacticalPrivate[]? Privates=null,long Save=0,long RosterRev=0,TacticalDoor[]? Doors=null,int[]? Rooms=null,bool RemoteGround=false);
     void MapProjectionProof(WebApplication app)
     {
@@ -95,11 +95,11 @@ sealed partial class CoopLobby
         int sectorX=IntField(h[4],1,16),sectorY=IntField(h[5],1,16),sectorZ=IntField(h[6],0,undergroundSectors?3:0);
         if(!dynamicSectors&&(sectorX!=9||sectorY!=1))throw new InvalidDataException("Unsupported tactical sector.");
         List<TacticalActor> actors=[];List<TacticalPrivate> privateRows=[];List<TacticalItem>? items=null;List<TacticalGround> ground=[];List<TacticalDoor> doors=[];List<int> rooms=[];
-        int profile=-1,life=-1,ap=0;TacticalCondition? condition=null;
+        int profile=-1,life=-1,ap=0;TacticalCondition? condition=null;string? noise=null;
         void Flush(){
             if(items==null)return;
             if(items.Select(i=>i.Slot).Distinct().Count()!=items.Count)throw new InvalidDataException("Duplicate private inventory.");
-            privateRows.Add(new(profile,life,ap,items.OrderBy(i=>i.Slot).ToArray(),condition));items=null;
+            privateRows.Add(new(profile,life,ap,items.OrderBy(i=>i.Slot).ToArray(),condition,noise));items=null;noise=null;
         }
         foreach(var row in rows.Skip(1)){
             var f=row.TrimEnd('\r').Split(' ');
@@ -120,6 +120,12 @@ sealed partial class CoopLobby
                 if(!roster.Members.Any(m=>m.Profile==profile&&m.Slot==own.Slot&&m.State=="active"))throw new InvalidDataException("Foreign private actor.");
                 items=[];
             }else if(f[0]=="I"&&f.Length==5&&items!=null&&items.Count<19)items.Add(new(IntField(f[1],0,18),IntField(f[2],1,65535),IntField(f[3],1,8),IntField(f[4],-128,127)));
+            else if(f[0]=="N"&&f.Length==2&&items!=null&&noise==null){
+                // Native emits only the original notice for this private
+                // actor. A report cannot identify a hidden source or grid.
+                if(f[1].Length is <2 or >512||f[1].Length%2!=0||!f[1].All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f'))throw new InvalidDataException("Invalid private noise.");
+                noise=f[1];
+            }
             else if(f[0]=="G"&&f.Length==6&&ground.Count<64&&doors.Count==0&&rooms.Count==0){Flush();ground.Add(new(IntField(f[1],0,100000),IntField(f[2],0,25599),IntField(f[3],0,0),IntField(f[4],1,65535),IntField(f[5],1,8)));}
             else if(doorView&&f[0]=="D"&&f.Length==3&&doors.Count<64&&rooms.Count==0){Flush();doors.Add(new(IntField(f[1],0,25599),IntField(f[2],0,1)==1));}
             else if(roomView&&sectorZ==0&&f[0]=="R"&&f.Length==2&&rooms.Count<249){Flush();rooms.Add(IntField(f[1],1,249));}
@@ -131,7 +137,7 @@ sealed partial class CoopLobby
            ground.Select(x=>x.Id).Distinct().Count()!=ground.Count||(!groundView||sectorZ!=0)&&ground.Any(g=>!ownActors.Any(a=>a.Grid==g.Grid&&a.Level==g.Level))||doors.Select(x=>x.Id).Distinct().Count()!=doors.Count||rooms.Distinct().Count()!=rooms.Count)throw new InvalidDataException("Unauthorized multi projection.");
         return new(rev,own.Slot,[sectorX,sectorY,sectorZ],actors.OrderBy(a=>a.Id).ToArray(),null,ground.OrderBy(g=>g.Id).ToArray(),privateRows.OrderBy(p=>p.Profile).ToArray(),save,rosterRev,doorView?doors.OrderBy(d=>d.Id).ToArray():null,roomView&&sectorZ==0?rooms.Order().ToArray():null,groundView&&roomView&&sectorZ==0);
     }
-    static bool SamePrivates(TacticalPrivate[] p,TacticalPrivate[] q)=>p.Length==q.Length&&p.Zip(q).All(x=>x.First.Profile==x.Second.Profile&&x.First.Life==x.Second.Life&&x.First.Ap==x.Second.Ap&&x.First.Condition==x.Second.Condition&&x.First.Inventory.SequenceEqual(x.Second.Inventory));
+    static bool SamePrivates(TacticalPrivate[] p,TacticalPrivate[] q)=>p.Length==q.Length&&p.Zip(q).All(x=>x.First.Profile==x.Second.Profile&&x.First.Life==x.Second.Life&&x.First.Ap==x.Second.Ap&&x.First.Condition==x.Second.Condition&&x.First.Noise==x.Second.Noise&&x.First.Inventory.SequenceEqual(x.Second.Inventory));
     static object? MultiProjectionMessage(TacticalFrame? before,TacticalFrame after)
     {
         if(before?.Rev==after.Rev)return null;

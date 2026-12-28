@@ -42,6 +42,16 @@ const fs=require('node:fs');
    console.log('Original realtime wait',gen,next.lastCommand.outcome,JSON.stringify(next.round));
   }
   const final=await Promise.all(pages.map(view));assert(final.every(s=>s.generation===gen&&s.world===manifest.world&&!s.error));assert.deepEqual(final[0].round,final[1].round);
-  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:gen,epoch:after.epoch,world:after.world,wait:firstWait,waits,states:final}));console.log('PASS original bounded realtime wait, exact replay, no strategic clock advance',JSON.stringify({generation:gen,round:final[0].round,hostile:final[0].hostile,waits:waits.length}));
+  let noiseProof=null;
+  if(process.env.SOURCREAM_COOP_INTEGRATED_ORIGINAL_NOISE_QA==='1'){
+   const own=final[0].state.privates.filter(p=>p.noise),peer=final[1].state.privates.filter(p=>p.noise);
+   assert(own.length===1&&own[0].profile===38&&peer.length===0);
+   const report=Buffer.from(own[0].noise,'hex').toString('utf8');assert(report.length>0&&report.length<=256);
+   assert(await a.locator('#replica-noise').isVisible());assert((await a.locator('#replica-noise').textContent()).includes(report));
+   assert(await b.locator('#replica-noise').isHidden());
+   noiseProof={owner:true,peer:false};
+   console.log('PASS authentic original hearing notice visible only to the authenticated owner');
+  }
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:gen,epoch:after.epoch,world:after.world,wait:firstWait,waits,states:final,noiseProof}));console.log('PASS original bounded realtime wait, exact replay, no strategic clock advance',JSON.stringify({generation:gen,round:final[0].round,hostile:final[0].hostile,waits:waits.length}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

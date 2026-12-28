@@ -78,6 +78,8 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
  if ai_fixture:assert resume and ((Path(resume_path).parent.name.startswith("m3-integrated-static-door-projection.") and resume["generation"]==166) or (Path(resume_path).parent.name=="m3-integrated-guided-south.F2Bpnq" and resume["generation"]==253 and resume["hash"]=="f0723fc3ee6f4c306dcc44d0b96f9e889074437f6f4ba79d2a545ef26ddf33b3")) and os.getenv("SOURCREAM_COOP_INTEGRATED_REALTIME_WAIT_CASE")=="1" and not (medical_fixture or payroll_fixture or vehicle_fixture or interrupt_fixture or door_fixture)
  sight_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_SIGHT_ACTIVITY_QA")=="1"
  if sight_fixture:assert resume and Path(resume_path).parent.name=="m3-integrated-guided-auto-west.RS5jUy" and resume["generation"]==309 and resume["hash"]=="d150d7207e38e1d24da999c94ccb847feadb044a759d7fc0d1502eeb72b34ab9" and os.getenv("SOURCREAM_COOP_INTEGRATED_TEAM_TURNS_CASE")=="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_REALTIME_ONLY")=="1" and not (medical_fixture or payroll_fixture or vehicle_fixture or interrupt_fixture or door_fixture or room_fixture or room_motion_fixture or visible_contact_fixture or team_control_fixture or ai_fixture)
+ noise_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_ORIGINAL_NOISE_QA")=="1"
+ if noise_fixture:assert resume and Path(resume_path).parent.name=="m3-integrated-guided-new-areas-retry.EtkhZs" and resume["generation"]==327 and resume["hash"]=="0093862ac5fc4c2cc11a0fc4a792abf169bbfcebe1c205927f3880ded3ce94b2" and os.getenv("SOURCREAM_COOP_INTEGRATED_REALTIME_WAIT_CASE")=="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_REALTIME_WAIT_REPEATS")=="1" and not (medical_fixture or repair_fixture or payroll_fixture or vehicle_fixture or interrupt_fixture or door_fixture or room_fixture or room_motion_fixture or visible_contact_fixture or team_control_fixture or ai_fixture or sight_fixture)
  optimized_imps=os.getenv("SOURCREAM_COOP_INTEGRATED_OPTIMIZED_IMPS")=="1"
  if optimized_imps:assert not resume and os.getenv("SOURCREAM_COOP_INTEGRATED_CASE")=="1"
  prearrival_only=os.getenv("SOURCREAM_COOP_INTEGRATED_PREARRIVAL_ONLY")=="1"
@@ -152,6 +154,12 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
   assert engine.is_file() and engine.name=="ja2"
   launcher=root/"qa-sight-activity-launcher"
   launcher.write_text("#!/bin/sh\nexport SC13_SESSION_QA_SIGHT_ACTIVITY=1\ncd "+shlex.quote(str(engine.parent))+"\nexec "+shlex.quote(str(engine))+' "$@"\n')
+  launcher.chmod(0o700);env["SOURCREAM_COOP_NATIVE_PROOF"]=str(launcher)
+ if noise_fixture:
+  engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()
+  assert engine.is_file() and engine.name=="ja2"
+  launcher=root/"qa-original-noise-launcher"
+  launcher.write_text("#!/bin/sh\nexport SC13_SESSION_QA_ORIGINAL_NOISE=1\ncd "+shlex.quote(str(engine.parent))+"\nexec "+shlex.quote(str(engine))+' "$@"\n')
   launcher.chmod(0o700);env["SOURCREAM_COOP_NATIVE_PROOF"]=str(launcher)
  if optimized_imps:
   engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()
@@ -485,7 +493,7 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
      else:assert not salary and p["debt"]==-rate
      assert not db.execute("PRAGMA foreign_key_check").fetchall()
      print("PASS original paid RPC salary ledger, native debt/decision and exact owner debit")
-    if not medical_fixture and not repair_fixture and not payroll_fixture and not vehicle_fixture:(artifacts/"integrated-original-resume.sav").write_bytes(original)
+    if not medical_fixture and not repair_fixture and not payroll_fixture and not vehicle_fixture and not noise_fixture:(artifacts/"integrated-original-resume.sav").write_bytes(original)
    if integrity_case:
     assert digest==resume["hash"] and gen==resume["generation"]
     assert hashlib.sha256((Path(resume_path)/"coop-lobby.sqlite3").read_bytes()).hexdigest()==resume["databases"]["coop-lobby.sqlite3"]
@@ -566,6 +574,12 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
     assert not (artifacts/"integrated-state").exists()
     print("PASS discarded original own sight call probe, no hidden positions/identities/counts and no export",json.dumps(flags))
+    sys.exit(0)
+   if noise_fixture:
+    assert final["noiseProof"]=={"owner":True,"peer":False}
+    for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
+    assert not (artifacts/"integrated-state").exists()
+    print("PASS discarded original noise QA, only authenticated owner saw actual original notice, source untouched, no export")
     sys.exit(0)
    integrated_export(root/"state",artifacts,resume["cid"])
    print("PASS resumed same original integrated campaign and preserved actual checkpoint")

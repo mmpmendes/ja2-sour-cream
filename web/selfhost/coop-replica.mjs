@@ -1,4 +1,4 @@
-import {applyProjection,encodeFrame,decodeHex,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
+import {applyProjection,encodeFrame,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
 import {gameRoot,planFolder,importFolder,importRemote} from '/import.mjs';
 const $=id=>document.getElementById(id);
 const campaign=location.pathname.split('/').at(-1);
@@ -275,6 +275,8 @@ function panel(){
  $('replica-identity').textContent=decodeHex(own.name)+' · Vida '+privateState.life+' · AP '+privateState.ap;
  if(privateState.condition){const c=privateState.condition;$('replica-identity').textContent+=` · Fôlego ${c.breath} · Hemorragia ${c.bleeding}${c.collapsed?' · Incapacitado':''}`;}
  $('replica-inventory').textContent='Inventário próprio: '+privateState.inventory.map(i=>itemLabel(i.item)+' ×'+i.count).join(' · ');
+ const heard=list.filter(p=>p.noise).map(p=>decodeNoise(p.noise));
+ $('replica-noise').hidden=!heard.length;$('replica-noise').textContent=heard.length?'Último som ouvido pela sua equipa: '+heard.join(' · '):'';
  const selections=[
    ['replica-drop-pocket',privateState.inventory.filter(i=>i.slot>=7).map(i=>[i.slot,slotLabel(i.slot)+' · '+itemLabel(i.item)+' ×'+i.count])],
    ['replica-pickup-pocket',Array.from({length:12},(_,i)=>i+7).filter(i=>!privateState.inventory.some(p=>p.slot===i)).map(i=>[i,'Bolso '+i])],
@@ -290,9 +292,9 @@ function panel(){
 function focusActor(a){return {x:Math.max(100,Math.min(1500,Math.round(a.x))),y:Math.max(100,Math.min(1500,Math.round(a.y)))};}
 function showOwn(){
  if(state){panel();const a=state.actors.find(x=>x.id===selectedProfile&&x.owner===view);if(!camera&&a)camera=focusActor(a);render();}
- else{squadCards();$('replica-stage').hidden=true;$('replica-actor-label').hidden=true;$('replica-inventory').textContent='';$('replica-identity').textContent='Vista tática indisponível.';}
+ else{squadCards();$('replica-noise').hidden=true;$('replica-noise').textContent='';$('replica-stage').hidden=true;$('replica-actor-label').hidden=true;$('replica-inventory').textContent='';$('replica-identity').textContent='Vista tática indisponível.';}
 }
-function observationUnavailable(){squadCards();$('replica-target-hint').hidden=true;observedFrame=null;$('replica-stage').hidden=true;$('replica-actor-label').hidden=true;$('replica-inventory').textContent='';$('replica-identity').textContent='A observar aliado · vista indisponível';}
+function observationUnavailable(){squadCards();$('replica-noise').hidden=true;$('replica-noise').textContent='';$('replica-target-hint').hidden=true;observedFrame=null;$('replica-stage').hidden=true;$('replica-actor-label').hidden=true;$('replica-inventory').textContent='';$('replica-identity').textContent='A observar aliado · vista indisponível';}
 function setObservation(slot){
  if(request||teamWalk||slot!==0&&!observationSlots.includes(slot))return;
  stopTeamWalk('Seleção da equipa cancelada.');
