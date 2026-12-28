@@ -21,7 +21,7 @@ public sealed partial class CoopSectorContextLedger(SqliteConnection db)
     public sealed record AuthorityHead(long Epoch,long GlobalRevision,string Hash);
     // Proof records trusted native adapter output for each sector. The final
     // canonical candidate is never assembled from client or local-save blobs.
-    public sealed record ReconciledSector(Head LocalHead,string BeforeCanonicalHash,string AfterCanonicalHash);
+    public sealed record ReconciledSector(Head LocalHead,string BeforeCanonicalHash,string AfterCanonicalHash,string Method="exact");
     static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     static bool Digest(string s)=>s.Length==64&&s.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
     static bool Sector(string s)
@@ -148,7 +148,7 @@ public sealed partial class CoopSectorContextLedger(SqliteConnection db)
            expected.GlobalIntents.Length!=0||proofs.Length!=expected.Sectors.Length||
            proofs.Select(p=>p.LocalHead.Sector).Distinct().Count()!=proofs.Length||
            proofs.Any(p=>!Digest(p.BeforeCanonicalHash)||!Digest(p.AfterCanonicalHash)||
-              p.BeforeCanonicalHash==p.AfterCanonicalHash||!expected.Sectors.Contains(p.LocalHead)))
+              p.BeforeCanonicalHash==p.AfterCanonicalHash||!expected.Sectors.Contains(p.LocalHead)||p.Method is not ("exact" or "serial-walk-replay")))
             throw new InvalidDataException("Incomplete reconciliation proof");
         var chain=priorHash;
         foreach(var p in proofs)
@@ -293,6 +293,43 @@ public sealed partial class CoopSectorContextLedger(SqliteConnection db)
             throw new InvalidDataException("Stale rejection");
         if(Exec(tx,"UPDATE sc13_context_command SET result='rejected' WHERE account=$a AND request_id=$i AND result='pending'",("$a",w.Account),("$i",w.Id))!=1)throw new InvalidDataException();
         tx.Commit();return new("rejected",revision);
+    }
+    // Only the private barrier reads already-accepted native walk intents.
+    // Per-sector journal order is preserved for deterministic serial replay.
+    internal sealed record RecoveryJournal(string Fingerprint,Member[] Members,Walk[] Accepted);
+    internal RecoveryJournal RecoverJournal(long epoch,long revision,uint world,string originalHash)
+    {
+        using var tx=db.BeginTransaction(deferred:false);
+        string fp;long current;
+        using(var q=Cmd(tx,"SELECT epoch,global_revision,world,fingerprint FROM sc13_context_global WHERE singleton=1"))using(var r=q.ExecuteReader()){
+            if(!r.Read()||r.GetInt64(0)!=epoch||r.GetInt64(2)!=world)throw new InvalidDataException("Recovered context scope changed");current=r.GetInt64(1);fp=r.GetString(3);}
+        var canonical=ReadAuthorityWithin(tx);
+        if(canonical.Epoch!=epoch||canonical.GlobalRevision!=current||current<revision||current>revision+1)throw new InvalidDataException("Recovered canonical revision mismatch");
+        if(current==revision&&canonical.Hash!=originalHash)throw new InvalidDataException("Recovered canonical preimage mismatch");
+        if(current==revision+1&&(long)Scalar(tx,"SELECT count(*) FROM sc13_context_reconciliation WHERE epoch=$e AND prior_revision=$g AND next_revision=$n AND prior_hash=$prior AND next_hash=$h",("$e",epoch),("$g",revision),("$n",current),("$prior",originalHash),("$h",canonical.Hash))! !=1)throw new InvalidDataException("Recovered candidate not proven");
+        if((long)Scalar(tx,"SELECT count(*) FROM sc13_context_command WHERE result='global-required'")! !=0)throw new InvalidDataException("Unresolved global intent cannot be replayed as a walk");
+        var heads=new HashSet<string>();using(var q=Cmd(tx,"SELECT sector,global_revision,hash,checkpoint FROM sc13_context_head"))using(var r=q.ExecuteReader())while(r.Read()){
+            if(r.GetInt64(1)!=revision||Hash((byte[])r[3])!=r.GetString(2)||!heads.Add(r.GetString(0)))throw new InvalidDataException("Recovered staging head damaged");}
+        var members=new List<Member>();using(var q=Cmd(tx,"SELECT actor,account,sector,grid FROM sc13_context_actor ORDER BY actor"))using(var r=q.ExecuteReader())while(r.Read()){
+            var m=new Member(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetInt32(3));if(!heads.Contains(m.Sector)||!Grid(m.Grid))throw new InvalidDataException("Recovered actor scope mismatch");members.Add(m);}
+        var walks=new List<Walk>();using(var q=Cmd(tx,"SELECT payload FROM sc13_context_command WHERE result='applied' ORDER BY sector,revision,account,request_id"))using(var r=q.ExecuteReader())while(r.Read()){
+            var w=JsonSerializer.Deserialize<Walk>(r.GetString(0))??throw new InvalidDataException("Recovered walk invalid");if(w.Epoch!=epoch||w.GlobalRevision!=revision||!members.Any(m=>m.Actor==w.Actor&&m.Account==w.Account&&m.Sector==w.Sector))throw new InvalidDataException("Recovered walk ownership mismatch");walks.Add(w);}
+        Exec(tx,"UPDATE sc13_context_global SET admission=0 WHERE singleton=1");Exec(tx,"UPDATE sc13_context_head SET lease=lease+1");Exec(tx,"UPDATE sc13_context_command SET result='abandoned' WHERE result='pending'");
+        tx.Commit();return new(fp,members.ToArray(),walks.ToArray());
+    }
+    AuthorityHead ReadAuthorityWithin(SqliteTransaction tx)
+    {
+        using var q=Cmd(tx,"SELECT epoch,global_revision,hash,checkpoint FROM sc13_context_authority WHERE singleton=1");using var r=q.ExecuteReader();
+        if(!r.Read()||Hash((byte[])r[3])!=r.GetString(2))throw new InvalidDataException("Recovered authority damaged");return new(r.GetInt64(0),r.GetInt64(1),r.GetString(2));
+    }
+    internal Walk[] AcceptedWalks()
+    {
+        using var tx=db.BeginTransaction(deferred:false);
+        if((long)Scalar(tx,"SELECT admission FROM sc13_context_global WHERE singleton=1")! !=0||
+           (long)Scalar(tx,"SELECT count(*) FROM sc13_context_command WHERE result IN('pending','global-required')")! !=0)throw new InvalidOperationException("Closed drained walk journal required");
+        var list=new List<Walk>();using(var q=Cmd(tx,"SELECT payload FROM sc13_context_command WHERE result='applied' ORDER BY sector,revision,account,request_id"))using(var r=q.ExecuteReader())while(r.Read())
+            list.Add(JsonSerializer.Deserialize<Walk>(r.GetString(0))??throw new InvalidDataException("Invalid accepted walk"));
+        tx.Commit();return list.ToArray();
     }
     public byte[] ReadCheckpoint(string sector,long lease)
     {

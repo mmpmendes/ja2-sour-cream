@@ -616,6 +616,10 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
   encounter_sha=os.getenv("SOURCREAM_COOP_M2_ENCOUNTER_FIXTURE_SHA","")
   mine_sha=os.getenv("SOURCREAM_COOP_M2_MINE_FIXTURE_SHA","")
   sector_visit=os.getenv("SOURCREAM_COOP_M2_SECTOR_VISIT_CASE")=="1"
+  parallel_case=os.getenv("SOURCREAM_COOP_PARALLEL_BROWSER_CASE")=="1"
+  if parallel_case:
+   proof=json.loads(fixture.with_suffix(".json").read_text());assert proof["kind"]=="explicit-disposable-sc13-sector-context-fixture-v1" and proof["sha256"]==before and proof["sourceSha256"]=="ae57f248bb4e3a43ed4291f013747137ed2ed87ecada5750d6f59d4a0e21da1d"
+
   exit_grid_case=os.getenv("SOURCREAM_COOP_M2_EXIT_GRID_CASE","")
   sector_case=os.getenv("SOURCREAM_COOP_M2_SECTOR_CASE")=="1" or exit_grid_case
   sector_sha=os.getenv("SOURCREAM_COOP_M2_SECTOR_FIXTURE_SHA","")
@@ -641,7 +645,7 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     # Explicit fixture-only wallet seed: this older M0 save was measured at
     # 39000 following two IMPs without the new supplemental IMP funding.
     # The real 42000 M2 bootstrap remains untouched. Not campaign progression.
-    assert before==("ae57f248bb4e3a43ed4291f013747137ed2ed87ecada5750d6f59d4a0e21da1d" if travel or trade_case or sector_visit else encounter_sha if encounter_case or battle_case or multi_battle_case or initiative_case or interrupt_case or combat_case or auto_case or due_case else mine_sha if mine_case else sector_sha if sector_case else motion_sha if motion_case else "0f101777b275335db81bcb4feed8039b66727e31c3f14ad67b0638f5a48e4f7d" if multi_case else "d8a7f89268c855ab339d9db755f0b707b04e8338af5a35897ff968d61b23b132" if merc_departure else "c83fa37464cbf7350c7c5f3d476c7c02ac767ff2bce938240f9d18494ce27e11" if aim_fixture else "0c3dbd196c39e1b6478f450b2a4aa32305cdd3fd67600a4ff534d3954674cfee" if observer else "ff37b36e227d747e6facdba7114418d2f32a9eb27938352a0536e9efa618e24c" if credit else "44458e9b549910510da284847dd6e9fbb811510b8a61715a512b9d0bfcbb7fca" if common else "384ca01450a9b97f59f2dc16aae8d82c2dbd1bd3c0770a3ce804fb959318667d")
+    assert before==(proof["sha256"] if parallel_case else "ae57f248bb4e3a43ed4291f013747137ed2ed87ecada5750d6f59d4a0e21da1d" if travel or trade_case or sector_visit else encounter_sha if encounter_case or battle_case or multi_battle_case or initiative_case or interrupt_case or combat_case or auto_case or due_case else mine_sha if mine_case else sector_sha if sector_case else motion_sha if motion_case else "0f101777b275335db81bcb4feed8039b66727e31c3f14ad67b0638f5a48e4f7d" if multi_case else "d8a7f89268c855ab339d9db755f0b707b04e8338af5a35897ff968d61b23b132" if merc_departure else "c83fa37464cbf7350c7c5f3d476c7c02ac767ff2bce938240f9d18494ce27e11" if aim_fixture else "0c3dbd196c39e1b6478f450b2a4aa32305cdd3fd67600a4ff534d3954674cfee" if observer else "ff37b36e227d747e6facdba7114418d2f32a9eb27938352a0536e9efa618e24c" if credit else "44458e9b549910510da284847dd6e9fbb811510b8a61715a512b9d0bfcbb7fca" if common else "384ca01450a9b97f59f2dc16aae8d82c2dbd1bd3c0770a3ce804fb959318667d")
     db.execute("UPDATE coop_wallet SET hash=?,aggregate=?,treasury=? WHERE campaign_id=?",(before,initial_aggregate,initial_treasury,cid))
     db.execute("UPDATE coop_wallet_account SET balance=? WHERE campaign_id=?",(initial_personal,cid))
     if aim_fixture:
@@ -657,7 +661,32 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
   if live:
    w=req(owner,p+"/economy",o);assert w=={"kind":"checkpoint","generation":0,"checkpointHash":before,"commonPercent":25,"treasury":initial_treasury,"personal":initial_owner,"active":True},w
    req(other,p+"/economy",ghost,expected=404)
-  if interrupt_case:
+  if parallel_case:
+   assert live and not credit and os.getenv("SOURCREAM_COOP_PARALLEL_SECTORS")=="1"
+   runner=str(Path(__file__).parent/"coop-parallel-browser.cjs")
+   crash=os.getenv("SOURCREAM_COOP_PARALLEL_CRASH_CASE")=="1"
+   subprocess.run(["node",runner,base,password,cid,str(artifacts),str(game/"data"),"crash" if crash else "normal"],check=True)
+   if crash:
+    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+     assert db.execute("SELECT epoch,generation,dirty FROM session_runtime WHERE campaign_id=?",(cid,)).fetchone()==(1,1,1)
+     stage=db.execute("SELECT stage_id FROM session_context_stage WHERE campaign_id=?",(cid,)).fetchone()[0]
+    path=root/"state"/("parallel-context-"+cid+"-"+stage)/"staging.sqlite"
+    with sqlite3.connect(path) as db:assert db.execute("SELECT count(*) FROM sc13_context_command WHERE result='applied'").fetchone()[0]==2
+    proc.kill();proc.wait(timeout=10);proc=None;log.close();time.sleep(13);start()
+    subprocess.run(["node",runner,base,password,cid,str(artifacts),str(game/"data"),"recover"],check=True)
+   stop()
+   expected_gen=4 if crash else 2
+   with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+    epoch,gen,digest,dirty,stamp,checkpoint=db.execute("SELECT epoch,generation,hash,dirty,world,checkpoint FROM session_runtime WHERE campaign_id=?",(cid,)).fetchone()
+    assert epoch==(2 if crash else 1) and gen==expected_gen and dirty==0 and digest!=before and stamp==proof["world"] and hashlib.sha256(checkpoint).hexdigest()==digest
+    assert db.execute("SELECT generation,hash,aggregate,treasury FROM coop_wallet WHERE campaign_id=?",(cid,)).fetchone()==(expected_gen,digest,39000,9750)
+    assert db.execute("SELECT count(*) FROM session_context_publication WHERE campaign_id=?",(cid,)).fetchone()[0]==expected_gen
+    assert db.execute("SELECT count(*) FROM session_context_stage WHERE campaign_id=?",(cid,)).fetchone()[0]==0
+    assert db.execute("SELECT count(*) FROM coop_wallet_event WHERE campaign_id=?",(cid,)).fetchone()[0]==0
+    assert db.execute("SELECT balance FROM coop_wallet_account WHERE campaign_id=? ORDER BY slot",(cid,)).fetchall()==[(14625,),(14625,)]
+   assert hashlib.sha256(fixture.read_bytes()).hexdigest()==before
+   print("PASS authenticated browser parallel contexts, actual native moves, single main authority + wallet, disposable fixture")
+  elif interrupt_case:
    assert live and not credit and len(encounter_sha)==64 and before==encounter_sha
    runner=str(Path(__file__).parent/"coop-interrupt-browser.cjs")
    run=subprocess.Popen(["node",runner,base,password,cid,"first",str(artifacts)])

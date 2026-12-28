@@ -321,7 +321,7 @@ $('replica-observe').addEventListener('change',()=>setObservation(Number($('repl
 function close(){stopTeamWalk('Deslocação restante cancelada: ligação encerrada.');const old=socket;socket=null;if(old&&old.readyState<2)old.close();}
 function connect(){
  close();desired=true;error=null;$('replica-reconnect').hidden=true;
- const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/coop/campaigns/'+campaign+'/session');socket=ws;
+ const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/coop/campaigns/'+campaign+'/session'+(new URLSearchParams(location.search).get('parallel')==='1'?'?parallel=1':''));socket=ws;
  const send=(op,command)=>{if(socket===ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({account,op,...(command?(op==='npc-choice'?{npcChoice:command}:{command}):{})}));};
  ws.addEventListener('open',()=>send('join'));
  ws.addEventListener('message',e=>{

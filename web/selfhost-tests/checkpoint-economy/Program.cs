@@ -3,7 +3,9 @@ using Microsoft.Data.Sqlite;
 // SQLite integration tests use actual transaction handler but synthetic
 // receipts. This is not a playable campaign or proof of mine capture.
 SQLitePCL.Batteries_V2.Init();
+if(args.Length>0&&args[0] is "--sector-driver-qa" or "--sector-driver-fallback-qa"){await NativeContextProcessQa.Run(args);return;}
 if(args.Length>0){SectorContextNativeQa.Run(args);return;}
+NativeContextCapsuleQa.Run();
 var campaignContextPath=Path.Combine(Path.GetTempPath(),"sc13-campaign-context-"+Guid.NewGuid().ToString("N")+".sqlite");
 try{CampaignContextPublicationQa.Run([1,2],[4,5],campaignContextPath);Console.WriteLine("PASS campaign context authority: effects + checkpoint + receipt atomic; stale rejection, rollback, replay, campaign isolation.");}finally{File.Delete(campaignContextPath);}
 using var c=new SqliteConnection("Data Source=:memory:;Foreign Keys=True");c.Open();

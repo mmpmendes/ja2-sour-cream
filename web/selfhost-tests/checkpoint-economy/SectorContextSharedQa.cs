@@ -55,6 +55,10 @@ static partial class SectorContextNativeQa
             var entry=FromSave(p.Slot,p.Entry);var w=FromSave(p.Slot,p.Local);
             var es=SaveSerial(p.Entry);var ls=SaveSerial(p.Local);
             var initial=ReadScope(entry,es);var next=ReadScope(w,ls);
+            var genericBefore=CoopNativeContextCapsule.ReadLoaded(entry.Ipc,es,w.Sector,111900);
+            var genericAfter=CoopNativeContextCapsule.ReadLoaded(w.Ipc,ls,w.Sector,111900);
+            var genericEffects=CoopNativeContextCapsule.ValidateLocalWalk(genericBefore,genericAfter,new Dictionary<int,int>{{51,1},{52,2}},w.Actor,p.Grid);
+            Check(genericBefore.Members.Single().Grid==before.Grid&&genericEffects.Select(d=>d.Profile).SequenceEqual(LocalEffects(initial,next).Select(d=>d.Profile)));
             Check(Grid(w,ls)==p.Grid&&Read(w.Ipc,"command-result")=="1 applied 1");
             Check(BoundedAnchor(entry,es)==fp&&BoundedAnchor(w,ls)==fp);
             var reentry=FromSave(p.Slot,p.Reentry);var rs=SaveSerial(p.Reentry);

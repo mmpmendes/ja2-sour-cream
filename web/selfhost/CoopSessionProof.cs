@@ -97,6 +97,8 @@ sealed partial class CoopLobby
         MapManualSaves(app,c,engine);
         observationEnabled=initiativeEnabled&&multiEnabled&&sectorEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_OBSERVATION_PROOF")=="1";
         if(observationEnabled)app.MapGet("/api/coop/campaigns/{id}/observe/{slot:int}",ObserveRead);
+        parallelLiveEnabled=Environment.GetEnvironmentVariable("SOURCREAM_COOP_PARALLEL_SECTORS")=="1";
+        if(parallelLiveEnabled)parallelLive=new(this,engine,game,app.Lifetime.ApplicationStopping);
         app.MapGet("/api/coop/campaigns/{id}/session",SessionSocket);
         if(Environment.GetEnvironmentVariable("SOURCREAM_COOP_PROJECTION_PROOF")=="1")MapProjectionProof(app);
         app.Lifetime.ApplicationStopped.Register(()=>sessionSupervisor.StopAll());
@@ -118,6 +120,7 @@ sealed partial class CoopLobby
     InitialSession BeginWorker(string id,ProfileAssignment[] profiles)
     {
         using var c=Open();using var tx=c.BeginTransaction(deferred:false);
+        if(CoopCampaignContextPublication.ReadStage(c,tx,id)!=null)throw new InvalidDataException("Durable parallel context requires recovery before normal session");
         byte[] bytes;string hash;long epoch=1,generation=0;bool existing=false,recovered=false;
         using(var q=Cmd(c,tx,"SELECT epoch,generation,checkpoint,hash,dirty FROM session_runtime WHERE campaign_id=$id",("$id",id)))
         using(var r=q.ExecuteReader())
@@ -197,6 +200,10 @@ sealed partial class CoopLobby
         if(a is null||!accounts.AllowSocketOrigin(http.Request)){http.Response.StatusCode=403;return;}
         if(!ValidId(id)||SessionProfiles(id,a.Id) is not { } profiles){http.Response.StatusCode=404;return;}
         if(!http.WebSockets.IsWebSocketRequest){http.Response.StatusCode=400;return;}
+        if(http.Request.Query["parallel"]=="1"){
+            if(!parallelLiveEnabled){http.Response.StatusCode=404;return;}
+            await ParallelLiveSocket(http,id,a.Id,profiles);return;
+        }
         using var socket=await http.WebSockets.AcceptWebSocketAsync();
         SessionWorker? worker=null;string? connectionId=null;TacticalFrame? previous=null;long previousAim=0,previousMilitia=0,previousCredit=0,previousRoster=0,previousInventory=0,previousQuestHistory=0,previousNarrative=0;
         try

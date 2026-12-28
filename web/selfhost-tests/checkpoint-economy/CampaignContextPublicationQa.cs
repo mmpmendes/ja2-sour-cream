@@ -32,6 +32,14 @@ static class CampaignContextPublicationQa
             Check((long)Value(c,"SELECT generation FROM coop_wallet WHERE campaign_id='A'")! ==13&&(string)Value(c,"SELECT hash FROM coop_wallet WHERE campaign_id='A'")! ==after);
             Check((long)Value(c,"SELECT aggregate FROM coop_wallet WHERE campaign_id='A'")! ==39000&&(long)Value(c,"SELECT treasury FROM coop_wallet WHERE campaign_id='A'")! ==9750&&(long)Value(c,"SELECT sum(balance) FROM coop_wallet_account WHERE campaign_id='A'")! ==29250&&(long)Value(c,"SELECT count(*) FROM coop_wallet_event")! ==0);
             Check((long)Value(c,"SELECT generation FROM coop_wallet WHERE campaign_id='B'")! ==12);
+            Exec(c,"UPDATE session_runtime SET dirty=0 WHERE campaign_id='B'");var stage=new CoopCampaignContextPublication.Stage(new string('a',32),"B",1,12,111900,prior,1,51,"13:2:0",2,52,"13:3:0");
+            CoopCampaignContextPublication.RegisterStage(c,stage);Check(CoopCampaignContextPublication.ReadStage(c,null,"B")==stage);
+            Refuse(()=>CoopCampaignContextPublication.Publish(c,"B",1,12,111900,candidate,staged,(_,_)=>{}));
+            Exec(c,"CREATE TRIGGER stage_abort BEFORE INSERT ON session_context_publication BEGIN SELECT RAISE(ABORT,'rollback'); END");
+            try{CoopCampaignContextPublication.Publish(c,"B",1,12,111900,candidate,staged with{StageId=stage.Id},(_,_)=>{});throw new InvalidDataException("Expected rollback");}catch(SqliteException ex) when(ex.SqliteErrorCode==19){}
+            Check(CoopCampaignContextPublication.ReadStage(c,null,"B")==stage&&(long)Value(c,"SELECT dirty FROM session_runtime WHERE campaign_id='B'")! ==1);
+            Exec(c,"DROP TRIGGER stage_abort");Check(CoopCampaignContextPublication.Publish(c,"B",1,12,111900,candidate,staged with{StageId=stage.Id},(tx,h)=>CoopLobby.ApplyEconomyReceipt(c,tx,"B",12,h,CoopFinanceReceipt.Parse("sc13-finance-1 39000 39000 0\n")))==13);
+            Check(CoopCampaignContextPublication.ReadStage(c,null,"B")==null&&(long)Value(c,"SELECT dirty FROM session_runtime WHERE campaign_id='B'")! ==0);
         }
         using(var c=new SqliteConnection(cs))
         {

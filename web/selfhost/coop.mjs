@@ -55,7 +55,7 @@ function render(campaigns,proof,sessionProof,replicaProof,communications){
       }
       if(c.initialEconomy)card.append(element('p',`Orçamento inicial após IMP: $${c.initialEconomy.personal} pessoal · $${c.initialEconomy.treasury} tesouraria (não é o saldo atual)`));
       if(checkpoint.status==='checkpoint'&&sessionProof)card.append(button('Entrar na sessão',()=>openSession(c)));
-      if(checkpoint.status==='checkpoint'&&replicaProof){const link=element('a','Vista tática local (prova)');link.href='/coop/replica/'+c.id;card.append(link);}
+      if(checkpoint.status==='checkpoint'&&replicaProof){const link=element('a','Vista tática local (prova)');link.href='/coop/replica/'+c.id+(new URLSearchParams(location.search).get('parallel')==='1'?'?parallel=1':'');card.append(link);}
       if(checkpoint.status==='running')card.append(element('p','A preparar campanha…'));
       if(checkpoint.status==='failed')card.append(element('p','A criação anterior falhou. Podes rever os IMP e tentar novamente.'));
     }
@@ -539,7 +539,7 @@ function openSession(c){
   manualNo.addEventListener('click',()=>manualPost('vote',{ballotId:getBallot()?.id,approve:false}));
 
   const scheme=location.protocol==='https:'?'wss:':'ws:';
-  const ws=new WebSocket(scheme+'//'+location.host+'/api/coop/campaigns/'+c.id+'/session');liveSocket=ws;
+  const ws=new WebSocket(scheme+'//'+location.host+'/api/coop/campaigns/'+c.id+'/session'+(new URLSearchParams(location.search).get('parallel')==='1'?'?parallel=1':''));liveSocket=ws;
   const send=(op,run)=>{if(ws===liveSocket&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({account,op,...(run===undefined?{}:{run})}));};
   const walletControls=()=>{
     finances.hidden=!current?.financeEnabled;
