@@ -737,11 +737,22 @@ static INT8 CalcIfSoldierCanSeeGridNo(const SOLDIERTYPE* pSoldier, INT16 sTarget
     return CountVirtualSightStances(pSoldier,sTargetGridNo,fRoof,usSightLimit,bAware);
 }
 
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 static UINT8 SightColour(INT8 count)
 {
     return count==3?5:count==2?3:count==1?2:1;
 }
+
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+// The caller supplies range for a hypothetical empty, observed tile of the
+// selected owned actor. Geometry is only the local presentation replica.
+UINT8 CoopReplicaVirtualSightColour(const SOLDIERTYPE* soldier, INT16 grid, UINT8 range)
+{
+    if(!soldier||grid<0||grid>=WORLD_MAX||soldier->bLevel!=0)return 0;
+    return SightColour(CountVirtualSightStances(soldier,grid,FALSE,range,FALSE));
+}
+#endif
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 // This does not perform authorization or map sanitization. Call only in the
 // disposable query context with independently admitted geometry.
 UINT8 CoopVirtualEmptyTileSightColour(const SOLDIERTYPE* soldier, INT16 grid)

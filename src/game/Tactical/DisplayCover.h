@@ -26,6 +26,7 @@ UINT8 CoopOriginalEmptyTileSightColourForProof(const SOLDIERTYPE* soldier, INT16
 // isolated browser replica, without invoking the original tactical queries.
 #if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
 void CoopReplicaCoverTile(INT16 grid, UINT8 colour, bool add);
+UINT8 CoopReplicaVirtualSightColour(const SOLDIERTYPE* soldier, INT16 grid, UINT8 range);
 #endif
 
 #endif

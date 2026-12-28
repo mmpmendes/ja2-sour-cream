@@ -828,7 +828,7 @@ struct CoopSessionProof {
         const auto observed=CoopQueryObservedVisibility(const_cast<SOLDIERTYPE*>(&viewer));
         std::set<int> rooms(observed.rooms.begin(),observed.rooms.end());
         const int centre=viewer.sGridNo,radius=4;
-        std::map<int,int> colours;
+        std::map<int,std::pair<int,int>> colours;
         int parity=0,mismatch=0;
         const auto start=Clock::now();
         for(const int grid:observed.groundTiles){
@@ -838,7 +838,9 @@ struct CoopSessionProof {
             if(room!=NO_ROOM&&!rooms.count(room))continue;
             const auto colour=CoopVirtualEmptyTileSightColour(&viewer,grid);
             if(colour!=1&&colour!=2&&colour!=3&&colour!=5)throw std::runtime_error("invalid original virtual sight colour");
-            colours.emplace(grid,colour);
+            const int range=CoopEmptyTileSightRange(&viewer,grid,0);
+            if(range<0||range>255)throw std::runtime_error("invalid original virtual sight range");
+            colours.emplace(grid,std::make_pair(int(colour),range));
             const auto oracle=CoopOriginalEmptyTileSightColourForProof(&viewer,grid);
             if(oracle){++parity;if(oracle!=colour)++mismatch;}
         }
@@ -847,7 +849,7 @@ struct CoopSessionProof {
         std::filesystem::path target=std::filesystem::path(destination)/("qa-sight-"+std::to_string(slot));
         auto temp=target;temp+=".tmp";
         std::ofstream out(temp);out<<"qa-sight-1 "<<slot<<' '<<int(viewer.ubProfile)<<' '<<saveSeq<<' '<<GetWorldTotalSeconds()<<' '<<int(gWorldSector.x)<<' '<<int(gWorldSector.y)<<' '<<int(gWorldSector.z)<<' '<<centre<<' '<<radius<<' '<<colours.size()<<' '<<parity<<' '<<mismatch<<' '<<micros<<'\n';
-        for(const auto& [grid,colour]:colours)out<<grid<<' '<<colour<<'\n';
+        for(const auto& [grid,value]:colours)out<<grid<<' '<<value.first<<' '<<value.second<<'\n';
         out.close();if(!out)throw std::runtime_error("original virtual sight QA write failed");
         std::filesystem::rename(temp,target);qaSightProved.insert(slot);
     }

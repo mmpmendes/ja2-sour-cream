@@ -296,6 +296,17 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2DoorState(int grid){
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2RoomState(int room){
     if(!v2Ready)return -1;return v2RoomState(room);
 }
+// Local-only calculation on the replica's admitted actors and remembered
+// geometry. A fresh server-authorized range is required by the caller; this
+// primitive cannot access the authoritative engine or hidden live entities.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownTileSight(int profile,int grid,int range){
+    if(!v2Ready||gWorldSector.z!=0||grid<0||grid>=WORLD_MAX||range<0||range>255)return 0;
+    const auto actor=v2Actors.find(profile);
+    if(actor==v2Actors.end()||GetSelectedMan()!=actor->second||actor->second->bTeam!=OUR_TEAM)return 0;
+    const auto room=GetRoom(grid);
+    if(room!=NO_ROOM&&!v2AppliedRooms.count(room))return 0;
+    return CoopReplicaVirtualSightColour(actor->second,grid,static_cast<UINT8>(range));
+}
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Draw(){
     if(!v2Ready)return 0;return v2Apply()?1:0;
 }
