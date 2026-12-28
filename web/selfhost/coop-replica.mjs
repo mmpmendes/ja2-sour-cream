@@ -471,8 +471,9 @@ $('replica-team-walk').addEventListener('click',selectTeamAll);
 const overlayKeys=new Set();
 window.addEventListener('keydown',e=>{
  const editing=!!e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),#replica-shortcuts');
- if(!editing&&(e.key==='Delete'||e.key==='End')&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey)overlayKeys.add(e.key);
- const id=actionForEvent(shortcutBindings,e,{overlayHeld:overlayKeys.size>0,editing});
+ if(!editing&&(e.key==='Delete'||e.key==='End'))overlayKeys.add(e.key);
+ const overlayHeld=overlayKeys.has('Delete')||overlayKeys.has('End')&&!e.shiftKey;
+ const id=actionForEvent(shortcutBindings,e,{overlayHeld,editing});
  if(!id||!canAct()||teamWalk||npcView?.active||surrenderView)return;
  const button=$(shortcutActions[id].button);
  if(button.disabled||button.hidden||button.closest('[hidden]')||id==='team'&&!teamAvailable())return;

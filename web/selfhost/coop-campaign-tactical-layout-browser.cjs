@@ -59,6 +59,8 @@ const fs=require('node:fs');
    await a.locator('#replica-shortcuts summary').click();await a.locator('#canvas').focus();
    await a.keyboard.down('Delete');await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');await a.keyboard.up('Delete');
    await a.keyboard.down('End');await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');await a.keyboard.up('End');
+   await a.keyboard.down('Shift');await a.keyboard.down('Delete');await a.keyboard.up('Shift');await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');await a.keyboard.up('Delete');
+   await a.keyboard.down('Shift');await a.keyboard.down('End');await a.keyboard.up('Shift');await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');await a.keyboard.up('End');
    await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'true');await a.locator('#replica-team-cancel').click();
    await b.locator('#canvas').focus();await b.keyboard.press('=');assert.equal(await bTeam.getAttribute('aria-pressed'),'true');await b.locator('#replica-team-cancel').click();
    const final=await Promise.all(pages.map(view));assert(final.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.request&&!s.lastCommand));

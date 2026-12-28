@@ -16,7 +16,8 @@ const choices=Object.freeze([...new Set([...Object.values(defaults()),'q',...Arr
 export const availableKeys=()=>[...choices];
 export function bindingForEvent(e){
  if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.getModifierState?.('AltGraph'))return null;
- const key=String(e.key).toLowerCase();
+ // Match the native SDL unmodified physical Equals key on non-US layouts.
+ const key=!e.shiftKey&&e.code==='Equal'?'=':String(e.key).toLowerCase();
  const candidate=(e.shiftKey?'shift+':'')+key;
  return choices.includes(candidate)?candidate:null;
 }
