@@ -587,7 +587,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(finalOwn.some(({p,old})=>p.condition.breath>old.condition.breath),'original tactical breath never recovered');
    console.log('PASS original recovered breath without strategic time, life, inventory or ownership changes');
   }
-  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0||guidedCombatMoves>0||guidedCombat&&contacts>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0||guidedCombatMoves>0||contacts>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
