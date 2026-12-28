@@ -224,8 +224,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       const name='guided-'+i+'-'+s.view+'-'+p.profile+'.png';
       await canvas.screenshot({path:artifact+'/'+name});
       const box=await canvas.boundingBox();
-      if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&await page.locator('#replica-sight').isVisible()&&await page.locator('#replica-sight').isEnabled()){
-       const pos=await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},own(v,p.profile).grid);
+      if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&await page.locator('#replica-sight').isVisible()){
+       // A command receipt and the next fully settled snapshot can arrive
+       // separately. Wait briefly for the read-only UI before choosing;
+       // never force an unavailable original action.
+       await page.waitForFunction(()=>!document.querySelector('#replica-sight').disabled,{},{timeout:5000}).catch(e=>{if(e.name!=='TimeoutError')throw e;});
+       const pos=await page.locator('#replica-sight').isEnabled()?await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},own(v,p.profile).grid):null;
        if(pos){await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
         try{await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:5000});await canvas.screenshot({path:artifact+'/'+name.replace('.png','-sight.png')});}
         catch(e){if(e.name!=='TimeoutError')throw e;}
@@ -237,7 +241,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       // external player cannot invent a grid or inspect hidden locks.
       const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
       const visibleGround=await page.evaluate(()=>{const s=window.coopReplica.get(),c=document.querySelector('#canvas');return (s.state.ground??[]).map(g=>{const n=Module._sc13ReplicaV2GridScreen(g.grid);return n<0?null:{...g,x:(n>>>16)/c.width,y:(n&65535)/c.height};}).filter(Boolean);});
-      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
+      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
      }
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,available}));
@@ -256,8 +260,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      await select.selectOption(String(c.door));
      const door=v.state.doors?.find(d=>d.id===c.door);
      if(door&&await button.isEnabled()){
-      result=await act(page,door.open?'original door close':'original door open',v,()=>button.click(),true);
-      if(result?.lastCommand.result==='applied')doorActions++;
+      const approach=(await button.textContent())==='Aproximar';
+      result=await act(page,approach?'original door approach walk':door.open?'original door close':'original door open',v,()=>button.click(),true);
+      if(result?.lastCommand.result==='applied'){if(approach)walks++;else doorActions++;}
      }
     }else if(c.kind==='wait'){
      const wait=page.locator('#replica-battle-wait');

@@ -105,6 +105,16 @@ function rememberRequest(){
  if(!requestKey)return;
  try{if(request)sessionStorage.setItem(requestKey,JSON.stringify(request));else sessionStorage.removeItem(requestKey);}catch{}
 }
+let doorApproachCache=null;
+function doorApproachFor(actor,door){
+ if(!actor||!door||observeSlot||sightActive||state?.sector?.[2]!==0||
+    lastDraw?.epoch!==epoch||lastDraw?.generation!==generation||lastDraw?.rev!==state.rev||lastDraw?.selected!==actor.id||lastDraw?.observed!==0||
+    typeof Module._sc13ReplicaV2DoorApproach!=='function')return -1;
+ const key=[epoch,generation,state.rev,actor.id,actor.grid,door.id,door.open].join(':');
+ if(doorApproachCache?.key===key)return doorApproachCache.grid;
+ const grid=Module._sc13ReplicaV2DoorApproach(actor.id,door.id);
+ doorApproachCache={key,grid};return grid;
+}
 const commandPanel=()=>{
  $('replica-commands').hidden=!commandEnabled||!!observeSlot; $('replica-observe').disabled=!!request||!!teamWalk;
  const active=canAct()&&!teamWalk&&!teamMode;
@@ -124,7 +134,11 @@ const commandPanel=()=>{
  const battleWait=$("replica-battle-wait");battleWait.hidden=!(realtimeWaitEnabled&&hostile&&!round);battleWait.disabled=!(active&&condition?.available&&!condition.servicing);
  const doorSelect=$('replica-door'),doorButton=$('replica-door-use'),doorActor=state?.actors.find(a=>a.id===selectedProfile&&a.owner===view),doors=(state?.doors??[]).filter(d=>doorActor&&Math.abs(d.id%160-doorActor.grid%160)<=2&&Math.abs(Math.floor(d.id/160)-Math.floor(doorActor.grid/160))<=2);
  const doorOptions=doors.map(d=>d.id+':'+Number(d.open)).join(',');if(doorSelect.dataset.options!==doorOptions){const prior=doorSelect.value;doorSelect.replaceChildren(...doors.map(d=>new Option('Porta '+d.id+' · '+(d.open?'aberta':'fechada'),String(d.id))));doorSelect.dataset.options=doorOptions;if(doors.some(d=>String(d.id)===prior))doorSelect.value=prior;}
- const currentDoor=doors.find(d=>d.id===Number(doorSelect.value));$('replica-door-label').hidden=!(doorActionEnabled&&hostile&&doors.length);doorButton.disabled=!(active&&condition?.available&&!condition.servicing&&currentDoor);doorButton.textContent=currentDoor?.open?'Fechar':'Tentar abrir';
+ const currentDoor=doors.find(d=>d.id===Number(doorSelect.value)),doorGrid=doorApproachFor(doorActor,currentDoor);
+ $('replica-door-label').hidden=!(doorActionEnabled&&hostile&&doors.length);
+ doorButton.disabled=!(active&&condition?.available&&!condition.servicing&&currentDoor&&doorGrid>=0);
+ doorButton.textContent=doorGrid<0?'Aproximação indisponível':doorGrid!==doorActor?.grid?'Aproximar':currentDoor?.open?'Fechar':'Tentar abrir';
+ doorButton.title=doorGrid<0?'Escolhe uma posição próxima e observada.':doorGrid!==doorActor?.grid?'Deslocação normal até à posição de interação; não abre a porta automaticamente.':'Interação validada pelo motor original.';
  const stopPath=$('replica-stop-path');stopPath.hidden=!(pathStopEnabled&&hostile&&condition?.pausedMove);stopPath.disabled=!(active&&round?.owner===view&&!round.interrupt&&condition?.pausedMove);
  const equipment=$('replica-equip'),oldEquipment=equipment.value,inventory=personal?.inventory??[],held=inventory.find(x=>x.slot===5);const items=Array.from({length:13},(_,i)=>i+6).map(slot=>inventory.find(x=>x.slot===slot)??{slot,item:0,count:0}).filter(x=>x.count===1||x.count===0&&held);
  const equipOptions=items.map(x=>`${x.slot}:${x.item}`);if(equipment.dataset.items!==equipOptions.join(',')){equipment.replaceChildren(...items.map(x=>new Option(`${slotLabel(x.slot)} · ${itemLabel(x.item)}`,String(x.slot))));equipment.dataset.items=equipOptions.join(',');if(items.some(x=>String(x.slot)===oldEquipment))equipment.value=oldEquipment;}
@@ -346,7 +360,7 @@ function draw(){
  const expectedRooms=knownRooms??[];
  if((knownRooms!==null||observeRooms)&&(roomRows.length!==expectedRooms.length+1||roomRows[0]?.length!==1||roomRows[0][0]!==0||expectedRooms.some(r=>!roomRows.some(x=>x.length===2&&x[0]===r&&x[1]===1)))||
     knownRooms===null&&!observeRooms&&roomRows.length!==0)throw Error('Apresentação das salas divergente.');
- frames++;lastDraw={seq,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,overlayMode:sightActive?sightMode:null};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');
+ frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,overlayMode:sightActive?sightMode:null};$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&doorActionEnabled)commandPanel();
 }
 let pendingDraw=false,renderMismatch=null;
 function render(){if(!shownFrame()||pendingDraw)return;pendingDraw=true;requestAnimationFrame(()=>{try{draw();}catch(e){fail(e);}finally{pendingDraw=false;}});}
@@ -590,7 +604,7 @@ $('replica-crouch').addEventListener('click',()=>queueLocomotion('crouch'));
 $('replica-stealth').addEventListener('click',()=>{const p=state?.privates?.find(x=>x.profile===selectedProfile);if(canAct()&&hostile&&stealthEnabled&&typeof p?.condition?.stealth==='boolean'&&!p.condition.servicing)queueCommand((round?'combat-':'battle-')+'stealth-'+(p.condition.stealth?'off':'on'),turnKey());});
 $('replica-battle-wait').addEventListener('click',()=>{if(canAct()&&realtimeWaitEnabled&&hostile&&!round)queueCommand('battle-wait',turnKey());});
 $('replica-door').addEventListener('change',commandPanel);
-$('replica-door-use').addEventListener('click',()=>{if(!canAct()||!doorActionEnabled||!hostile||$('replica-door-use').disabled)return;const d=state?.doors?.find(x=>x.id===Number($('replica-door').value));if(d)queueCommand((round?'combat-':'battle-')+'door-'+(d.open?'close':'open'),{grid:d.id,...turnKey()});});
+$('replica-door-use').addEventListener('click',()=>{if(!canAct()||!doorActionEnabled||!hostile||$('replica-door-use').disabled||sightActive)return;const d=state?.doors?.find(x=>x.id===Number($('replica-door').value)),actor=state?.actors.find(a=>a.owner===view&&a.id===selectedProfile),grid=doorApproachFor(actor,d);if(!d||!actor||grid<0)return;if(grid!==actor.grid){queueLocomotion('walk',{grid});return;}queueCommand((round?'combat-':'battle-')+'door-'+(d.open?'close':'open'),{grid:d.id,...turnKey()});});
 $('replica-stop-path').addEventListener('click',()=>{if(canAct()&&pathStopEnabled&&round?.owner===view&&!round.interrupt&&state.privates?.find(p=>p.profile===selectedProfile)?.condition?.pausedMove)queueCommand('combat-stop-path',turnKey());});
 $('replica-stand').addEventListener('click',()=>queueLocomotion('stand'));
 $('replica-equip-use').addEventListener('click',()=>{if(canAct()&&hostile&&(!round||round.owner===view))queueCommand(round?'combat-equip':'battle-equip',{pocket:Number($('replica-equip').value),...turnKey()});});
