@@ -19,6 +19,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const view=p=>p.evaluate(()=>window.coopReplica.get());
   const initial=await Promise.all(pages.map(view));assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&(allowRealtime||s.round)&&s.hostile&&(!s.state||s.lastDraw)&&!s.error)&&initial.some(s=>s.state&&s.lastDraw));
   assert.deepEqual(initial[0].round,initial[1].round);
+  if(process.env.SOURCREAM_COOP_INTEGRATED_BATTLE_OBSERVE_ONLY==='1'){
+   for(const [i,page] of pages.entries())if(initial[i].state&&initial[i].lastDraw)await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:initial[0].generation,epoch:initial[0].epoch,world:manifest.world,observeOnly:true,turns:0,steps:0,reloads:0,states:initial}));console.log('PASS original battle observations without game action',JSON.stringify({generation:initial[0].generation,round:initial[0].round}));return;
+  }
   const own=(s,id)=>s.state?.actors.find(a=>a.owner===s.view&&a.id===id);
   const initialLife=new Map(initial.flatMap(s=>(s.state?.privates??[]).map(p=>[s.view+':'+p.profile,p.life])));
   const rescue=process.env.SOURCREAM_COOP_INTEGRATED_HELP_MANEUVER==='1';
@@ -277,8 +281,22 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     fs.writeFileSync(artifact+'/guided-'+i+'-result.json',JSON.stringify({generation:result?.generation??v.generation,result:result?.lastCommand??null}));
    }
   }
+  const stealthOnly=process.env.SOURCREAM_COOP_INTEGRATED_STEALTH_ALL_CASE==='1';let stealthChanges=0;
+  if(!guided&&allowRealtime&&!initial[0].round&&stealthOnly){
+   for(const ownView of initial)for(const original of ownView.state?.privates??[]){
+    const ss=await synchronized();
+    if(ss[0].round||ss.some(v=>!v.hostile||v.state?.privates.some(p=>p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.condition?.bleeding>0||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    const page=pages[ownView.view-1],s=ss[ownView.view-1],p=personal(s,original.profile);
+    if(!p||p.condition?.stealth!==false||!p.condition.available)continue;
+    if(!await chooseActor(page,p.profile,null))break;
+    const button=page.locator('#replica-stealth');await page.waitForFunction(()=>{const s=window.coopReplica.get(),el=document.querySelector('#replica-stealth');return s.round||!s.hostile||el&&!el.hidden&&!el.disabled;},{},{timeout:20000});
+    const before=await view(page);if(before.round||!before.hostile||!await button.isEnabled())break;
+    const v=await act(page,'original enable stealth',before,()=>button.click());if(v.lastCommand.result!=='applied')break;
+    assert.equal(personal(v,p.profile)?.condition?.stealth,true);stealthChanges++;
+   }
+  }
   const recoveryOnly=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_RECOVERY==='1';
-  if(!guided&&allowRealtime&&!initial[0].round&&recoveryOnly){
+  if(!guided&&allowRealtime&&!initial[0].round&&recoveryOnly&&!stealthOnly){
    const count=Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??4);
    assert(careful&&Number.isInteger(count)&&count>=1&&count<=12);
    for(let i=0;i<count;i++){
@@ -300,7 +318,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     if(result.lastCommand.outcome!=='complete')break;
    }
   }
-  if(!guided&&allowRealtime&&!initial[0].round&&!recoveryOnly){
+  if(!guided&&allowRealtime&&!initial[0].round&&!recoveryOnly&&!stealthOnly){
    const goalRadius=process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS==null?null:Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS);
    if(goalRadius!==null)assert(Number.isInteger(goalRadius)&&goalRadius>=1&&goalRadius<=8&&keepInterruptAP&&careful);
    const attempted=new Set(),blockedScouts=new Set();
@@ -504,7 +522,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(finalOwn.some(({p,old})=>p.condition.breath>old.condition.breath),'original tactical breath never recovered');
    console.log('PASS original recovered breath without strategic time, life, inventory or ownership changes');
   }
-  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
@@ -513,7 +531,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
    }
   }
-  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,realtimeWaits,doorActions,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,realtimeWaits,doorActions,stealthChanges,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
   console.log(partialReason?'PARTIAL original game progress preserved; selection needs investigation':'PASS original multi-merc player turns and genuine game progression',JSON.stringify({generation,turns,steps,contacts,walks,equips,aids,reloads,round:final[0].round,hostile:final[0].hostile}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

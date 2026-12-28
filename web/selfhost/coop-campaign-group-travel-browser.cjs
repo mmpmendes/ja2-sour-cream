@@ -67,7 +67,19 @@ const fs=require('node:fs');
    }
    snapshot=await pauseBoth();encounter=encounter||snapshot.some(engaged);
   }
-  let entered=false;
+  let entered=false,battleEntered=false;
+  if(snapshot.some(x=>x.state.encounter?.stage==='prebattle')){
+   // The original prebattle is not a stable save boundary. Both owners
+   // actually participate if the authorized original entry mask says so.
+   // No automatic combat resolution or simulated encounter completion.
+   await pages[0].waitForFunction(()=>window.qaState?.encounter?.stage==='prebattle'&&window.qaState.encounter.entryMask>0&&!window.qaState.permit,{},{timeout:130000});
+   const before=await state(pages[0]),mask=before.encounter.entryMask;assert(mask>0&&mask<=3);
+   for(let i=0;i<pages.length;i++)if(mask&(1<<i)){const button=pages[i].locator('#battle-enter');await button.waitFor({timeout:30000});assert(await button.isEnabled());await button.click();}
+   await Promise.all(pages.map(p=>p.waitForFunction(w=>window.qaState?.encounter?.stage==='tactical'&&window.qaState.phase==='paused'&&window.qaState.world===w,before.world,{timeout:100000})));
+   snapshot=await synchronized();
+   for(let i=0;i<pages.length;i++)if(!(mask&(1<<i)))assert.equal(snapshot[i].state.sectorView,null);
+   battleEntered=true;encounter=true;console.log('PASS original prebattle entered by all participating owners',mask);
+  }
   if(snapshot.every(atDestination)&&!encounter&&snapshot[0].state.scene===1){
    await actor.selectOption(String(entryActor));const button=enter.getByRole('button',{name:'Entrar no sector',exact:true});assert(await button.isEnabled());await button.click();
    await enter.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:60000});snapshot=await synchronized();entered=snapshot.every(x=>x.state.scene===2&&x.state.sectorView?.join(',')===dest.join(','));
@@ -76,7 +88,7 @@ const fs=require('node:fs');
   const final=await synchronized();assert(final.every((s,i)=>s.roster.every(m=>m.slot===i+1)&&s.state.world===final[0].state.world));assert(final[0].state.generation>manifest.generation);
   const original=members.map(m=>[m.profile,m.slot,m.group]).sort((a,b)=>a[0]-b[0]),actual=final.flatMap(s=>s.roster.filter(m=>m.state==='active')).map(m=>[m.profile,m.slot,m.group]).sort((a,b)=>a[0]-b[0]);
   assert.deepEqual(actual,original);
-  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:final[0].state.generation,epoch:final[0].state.epoch,world:final[0].state.world,dest,entered,encounter,routes,owner:final[0].roster,ally:final[1].roster,arrived:final.every(atDestination)}));
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:final[0].state.generation,epoch:final[0].state.epoch,world:final[0].state.world,dest,entered,encounter,battleEntered,routes,owner:final[0].roster,ally:final[1].roster,arrived:final.every(atDestination)}));
   console.log('PASS genuine original multi-owner travel',JSON.stringify({generation:final[0].state.generation,world:final[0].state.world,entered,encounter,routes:routes.length,arrived:final.every(atDestination)}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
