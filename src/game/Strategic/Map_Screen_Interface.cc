@@ -3549,6 +3549,24 @@ static void StopUpdateButtonCallback(GUI_BUTTON *btn, UINT32 reason)
 }
 
 
+int CoopStrategicUpdateNoticeReason()
+{
+    if(!fShowUpdateBox||GetNumberOfMercsInUpdateList()<=0||!PauseStateLocked()||
+       (guiLockPauseStateLastReasonId!=LOCK_PAUSE_DISPLAY_SOLDIER_UPDATE&&
+        guiLockPauseStateLastReasonId!=LOCK_PAUSE_CREATE_SOLDIER_UPDATE))return -1;
+    return int(iReasonForSoldierUpDate);
+}
+
+bool CoopStopStrategicUpdateNotice()
+{
+    const int reason=CoopStrategicUpdateNoticeReason();
+    // Every named original update box offers only Stop/Continue; this is
+    // NOT a contract renewal, assignment change, or other player decision.
+    if(reason<CONTRACT_FINISHED_FOR_UPDATE||reason>CONTRACT_EXPIRE_WARNING_REASON)return false;
+    EndUpdateBox(FALSE);
+    return true;
+}
+
 void EndUpdateBox( BOOLEAN fContinueTimeCompression )
 {
 	fShowUpdateBox = FALSE;

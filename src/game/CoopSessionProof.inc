@@ -1732,6 +1732,7 @@ struct CoopSessionProof {
         s<<phase<<' '<<permitSeq<<' '<<GetWorldTotalSeconds()<<' '<<saveSeq<<' '<<int(GamePaused());
         if(clockTracking)s<<' '<<(GamePaused()?0:std::max(0,std::min(4,giTimeCompressMode)))<<' '<<(PauseStateLocked()?guiLockPauseStateLastReasonId:0);
         if(sectorEntryTracking)s<<' '<<sceneMode();
+        if(clockTracking)s<<' '<<lastStrategicNotice;
         s<<'\n';
         const auto text=s.str();
         if(text==lastState)return;
@@ -2198,7 +2199,7 @@ struct CoopSessionProof {
         if((initiativeTracking&&(!stablePlayerTurn()||!originalDeathsSettled()))||(battleEntryTracking&&(gfEnterTacticalPlacementGUI||gfTacticalPlacementGUIActive))||
            (encounterTracking&&(gfPreBattleInterfaceActive||fDisableMapInterfaceDueToBattle||(PauseStateLocked()&&(guiLockPauseStateLastReasonId==LOCK_PAUSE_PREBATTLE||guiLockPauseStateLastReasonId==LOCK_PAUSE_PREBATTLE_CURRENT_SQUAD||guiLockPauseStateLastReasonId==LOCK_PAUSE_SIMULTANEOUS_ARRIVAL))))||
            (sectorEntryTracking&&PauseStateLocked()&&guiLockPauseStateLastReasonId==LOCK_PAUSE_MERC_TALKING)||
-           gfInMeanwhile||gfMeanwhileTryingToStart||AreReloadingFromMeanwhile()||CoopMeanwhileNoticeActive()||
+           (clockTracking&&fShowUpdateBox)||gfInMeanwhile||gfMeanwhileTryingToStart||AreReloadingFromMeanwhile()||CoopMeanwhileNoticeActive()||
            ARE_IN_FADE_IN()||gfFadeOut||gfTacticalDoHeliRun||gfFirstHeliRun||!CanGameBeSaved()||
            (guiCurrentScreen!=GAME_SCREEN&&(guiCurrentScreen!=MAP_SCREEN||!fInMapMode||fLeavingMapScreen)))return false;
         const bool commitArrival=groupsTracking&&!CoopGroupOwner::arrivals.empty();
@@ -2827,6 +2828,44 @@ struct CoopSessionProof {
         pendingSave=true;publish("checkpoint-pending");
         SDL_Delay(8);return -1;
     }
+    bool drainingAssignmentNotice=false;
+    int lastStrategicNotice=0;
+    uint32_t assignmentNoticeWorld=0;
+    Clock::time_point assignmentNoticeStarted;
+    // Original strategic updates use the informational Stop/Continue
+    // box, including completed assignments or contract warnings. Select only Stop and
+    // let the original panel release its own lock, then checkpoint and
+    // require the existing cooperative clock pause/ack handshake.
+    int drainOriginalAssignmentNotice(bool fresh){
+        if(!clockTracking)return 0;
+        const int reason=guiCurrentScreen==MAP_SCREEN&&fInMapMode?CoopStrategicUpdateNoticeReason():-1;
+        const bool active=reason>=CONTRACT_FINISHED_FOR_UPDATE&&reason<=CONTRACT_EXPIRE_WARNING_REASON;
+        if(!active&&!drainingAssignmentNotice)return 0;
+        if(!drainingAssignmentNotice){drainingAssignmentNotice=true;assignmentNoticeWorld=GetWorldTotalSeconds();assignmentNoticeStarted=Clock::now();}
+        PauseGame();StopTimeCompression();
+        if(!fresh||!allPresent){
+            assignmentNoticeStarted=Clock::now();publish("checkpoint-pending");UpdateClock();SDL_Delay(8);
+            if(!fresh&&Clock::now()-(lastPermit==Clock::time_point::min()?created:lastPermit)>std::chrono::seconds(12))requestGameExit();
+            return 1;
+        }
+        if(GetWorldTotalSeconds()!=assignmentNoticeWorld||Clock::now()-assignmentNoticeStarted>std::chrono::seconds(30)){
+            std::ofstream(dir/"error")<<"original assignment notice did not complete safely\n";requestGameExit();return 1;
+        }
+        if(active&&CoopStopStrategicUpdateNotice()){lastStrategicNotice=reason;SLOGI("SC13 original strategic notice reason={}; Stop selected",reason);}
+        PauseGame();StopTimeCompression();
+        if(!fShowUpdateBox&&!PauseStateLocked()&&checkpoint()){
+            // Bind the original Stop choice to the immutable checkpoint,
+            // so the authority revokes strategic speed and marks it clean.
+            const auto receipt=dir/("checkpoint-"+std::to_string(saveSeq)+".strategic-notice");
+            auto temp=receipt;temp+=".tmp";
+            std::ofstream out(temp);out<<"strategic-notice-1 "<<assignmentNoticeWorld<<' '<<lastStrategicNotice<<'\n';out.close();
+            if(!out){std::ofstream(dir/"error")<<"original strategic notice receipt failed\n";requestGameExit();return 1;}
+            std::filesystem::rename(temp,receipt);
+            drainingAssignmentNotice=false;pendingSave=false;wasAllowed=false;arrivalHold=true;
+            publish("native-hold");return 1;
+        }
+        pendingSave=true;publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return -1;
+    }
     // A natural strategic arrival can open its prebattle panel only after
     // an original map quote. Before the first original render, the panel
     // deliberately ignores input. Do not deadlock it by suppressing every
@@ -3034,6 +3073,7 @@ struct CoopSessionProof {
         if(npcAction)return tickNpc(fresh)>0;
         if(turnAction)return tickTurnAction(fresh)>0;
         const auto meanwhile=drainOriginalMeanwhile(fresh);if(meanwhile!=0)return meanwhile>0;
+        const auto assignmentNotice=drainOriginalAssignmentNotice(fresh);if(assignmentNotice!=0)return assignmentNotice>0;
         if(battleEntry)return tickBattleEntry(fresh)>0;
         if(dueTransition)return tickDueTransition(fresh)>0;
         if(motion)return tickMotion(fresh);
@@ -3094,6 +3134,7 @@ struct CoopSessionProof {
             return true;
         }
         if(!wasAllowed) {
+            lastStrategicNotice=0;
             wasAllowed=true;
             if(!fixtureDeparture()){
                 std::ofstream(dir/"error")<<"invalid QA departure fixture\n";requestGameExit();return true;

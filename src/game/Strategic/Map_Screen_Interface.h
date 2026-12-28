@@ -463,6 +463,9 @@ void SaveLeaveItemList(HWFILE);
 BOOLEAN CheckIfSalaryIncreasedAndSayQuote( SOLDIERTYPE *pSoldier, BOOLEAN fTriggerContractMenu );
 
 void EndUpdateBox( BOOLEAN fContinueTimeCompression );
+// Cooperative authority can identify original informational strategic update boxes, and select Stop (never Continue).
+int CoopStrategicUpdateNoticeReason();
+bool CoopStopStrategicUpdateNotice();
 
 BOOLEAN MapscreenCanPassItemToChar(const SOLDIERTYPE*);
 
