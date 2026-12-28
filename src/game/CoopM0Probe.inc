@@ -416,6 +416,32 @@ struct M0Probe {
                    CoopMercBill(40)!=200||CoopMercBill(41)!=150){
                     file("error","original MERC map recruitment failed\n");requestGameExit();return true;
                 }
+                if(std::getenv("SC13_M2_PARALLEL_TEAM_FIXTURE")){
+                    // Explicit isolated QA only. The source is the verified
+                    // B13/C13 split-sector map; place the original MERC hires
+                    // into their own IMP squads with original squad routines.
+                    // Synthetic placement, NOT a natural arrival or travel proof.
+                    for(int i=0;i<2;++i){
+                        auto* imp=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(51+i));
+                        auto* merc=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(40+i));
+                        const SGPSector sector(13,2+i,0);
+                        if(!imp||!merc||imp->sSector!=sector||imp->fBetweenSectors||imp->bAssignment<0||imp->bAssignment>=ON_DUTY||
+                           merc->bAssignment!=IN_TRANSIT||NumHostilesInSector(sector)!=0||PauseStateLocked()||(gTacticalStatus.uiFlags&INCOMBAT)){
+                            file("error","invalid parallel team fixture preconditions\n");requestGameExit();return true;
+                        }
+                        DeleteStrategicEvent(EVENT_DELAYED_HIRING_OF_MERC,merc->ubID);
+                        merc->sSector=sector;merc->ubStrategicInsertionCode=INSERTION_CODE_CENTER;
+                        if(!AddCharacterToSquad(merc,imp->bAssignment)||merc->sSector!=sector||merc->fBetweenSectors||merc->bAssignment!=imp->bAssignment||merc->ubGroupID!=imp->ubGroupID||
+                           GetCurrentBalance()!=39000||CoopMercBill(40)!=200||CoopMercBill(41)!=150){
+                            file("error","parallel team fixture original squad placement failed\n");requestGameExit();return true;
+                        }
+                    }
+                    PauseGame();StopTimeCompression();guiPreviousOptionScreen=MAP_SCREEN;
+                    if(!SaveGame("M2ParallelTeamFixture","Private M2 QA original MERC hires in separate squads")){
+                        file("error","parallel team fixture save failed\n");requestGameExit();return true;
+                    }
+                    file("parallel-team-fixture","40 51 B13 41 52 C13 39000 200 150\n");requestGameExit();return true;
+                }
                 guiPreviousOptionScreen=MAP_SCREEN;
                 if(!SaveGame("M2MercMapFixture","Private M2 QA MERC credit on strategic map")){
                     file("error","MERC map fixture save failed\n");requestGameExit();return true;
