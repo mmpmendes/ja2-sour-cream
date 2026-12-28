@@ -401,6 +401,23 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
       assert len(rows)==1 and rows[0][0:2]==("battle-wait",0) and rows[0][4] in ("complete","interrupted","lost") and rows[0][5:]==(resume["world"],prop.get("generation",gen)),rows
       assert db.execute("SELECT count(*) FROM session_command WHERE campaign_id=? AND request_id=?",(resume["cid"],prop["id"])).fetchone()==(1,)
       print("PASS original realtime wait checkpoint receipt and exact-once ledger",rows[0])
+    if realtime_npc_case and final.get("guideReleased"):
+     released=final["guideReleased"]
+     assert db.execute("SELECT actor,action,result,generation FROM session_command WHERE campaign_id=? AND request_id=?",(resume["cid"],released["id"])).fetchall()==[(released["profile"],"walk:"+str(released["grid"]),"applied",gen)]
+     assert db.execute("SELECT count(*) FROM coop_npc_action WHERE campaign_id=? AND request_id=?",(resume["cid"],released["id"])).fetchone()==(0,)
+     print("PASS ordinary walk after original guide transition, no NPC receipt")
+    if realtime_npc_case and final.get("guideScopeGuard"):
+     assert final.get("follow") and final["guideScopeGuard"] is True
+     stories=db.execute("SELECT actor,group_id,from_x,from_y,from_z,to_x,to_y,to_z,world FROM coop_npc_story WHERE campaign_id=? AND generation>?",(resume["cid"],resume["generation"])).fetchall()
+     if any(s.get("localSector")==[10,1,1] and s.get("view")==1 and s.get("state") for s in final["states"]):
+      assert stories==[(51,30,10,1,0,10,1,1,resume["world"])],stories
+      row=db.execute("SELECT n.kind FROM coop_npc_action n JOIN coop_npc_story s USING(campaign_id,account_id,request_id) WHERE n.campaign_id=? AND s.generation>?",(resume["cid"],resume["generation"])).fetchall()
+      assert len(row)==1 and row[0][0] in ("walk","npc-wait"),row
+      print("PASS exact original scoped guide group transition receipt",row[0][0])
+    if realtime_npc_case and final.get("recruited"):
+     recruit=final["recruited"]
+     assert db.execute("SELECT slot,generation,salary FROM coop_rpc_owner WHERE campaign_id=? AND profile=?",(resume["cid"],recruit["profile"])).fetchall()==[(recruit["slot"],recruit["generation"],0)]
+     print("PASS original free RPC durable ownership and zero salary")
     if realtime_npc_case and final.get("delivered"):
      prop=final["delivered"]
      rows=db.execute("SELECT action,result,generation FROM session_command WHERE campaign_id=? AND request_id=? AND actor=?",(resume["cid"],prop["id"],prop["profile"])).fetchall()

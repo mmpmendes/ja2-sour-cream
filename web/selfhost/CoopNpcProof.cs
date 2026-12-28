@@ -11,6 +11,21 @@ sealed partial class CoopLobby
     sealed record NpcChoicePending(string Account,NpcChoiceRequest Request,long Serial,bool Sent,long Started);
     sealed record NpcReceipt(int Actor,int Target,string Kind,int Pocket,int BeforeDelivered,int Delivered,int BeforeRead,int Read,int BeforeQuest,int Quest,bool Given,bool TargetHasLetter,uint World,NpcStoryReceipt? Story=null,RpcReceipt[]? Rpc=null);
     sealed record NpcStoryReceipt(int Actor,int Group,int FromX,int FromY,int FromZ,int X,int Y,int Z,uint World);
+    sealed record RebelGuide(string Account,int Profile);
+    // The original letter presentation commits the guide owner. Until the
+    // original first basement transition, unrelated players cannot trigger
+    // its pending scripted callback by advancing the shared tactical motor.
+    RebelGuide? PendingRebelGuide(string id)
+    {
+        using var c=Open();using var q=Cmd(c,null,"""
+            SELECT n.account_id,n.actor FROM coop_npc_action n
+            WHERE n.campaign_id=$id AND n.target=101 AND n.kind='npc-letter' AND n.delivered=1 AND n.given=1
+              AND NOT EXISTS(SELECT 1 FROM coop_npc_story s WHERE s.campaign_id=n.campaign_id AND s.generation>n.generation
+                 AND s.from_x=10 AND s.from_y=1 AND s.from_z=0 AND s.to_x=10 AND s.to_y=1 AND s.to_z=1)
+            ORDER BY n.generation DESC LIMIT 1
+            """,("$id",id));
+        using var row=q.ExecuteReader();return row.Read()?new(row.GetString(0),row.GetInt32(1)):null;
+    }
     static bool IsNpcAction(string? action)=>action is "npc-talk" or "npc-letter" or "npc-wait";
     void CreateNpcLedger(SqliteConnection c)=>Cmd(c,null,"""
       CREATE TABLE IF NOT EXISTS coop_npc_action(campaign_id TEXT NOT NULL,account_id TEXT NOT NULL,request_id TEXT NOT NULL,generation INTEGER NOT NULL,checkpoint_hash TEXT NOT NULL,actor INTEGER NOT NULL,target INTEGER NOT NULL,kind TEXT NOT NULL,pocket INTEGER NOT NULL,delivered INTEGER NOT NULL,read_letter INTEGER NOT NULL,quest INTEGER NOT NULL,given INTEGER NOT NULL,world INTEGER NOT NULL,PRIMARY KEY(campaign_id,account_id,request_id));
@@ -42,12 +57,19 @@ sealed partial class CoopLobby
             if(r.Action=="npc-letter"&&letter==null)return null;
             return new(actor,state.World,inv,letter,roster);
         }
+        NpcPlan? PlanNpcWalk(CommandRequest r,TacticalFrame view,int slot)
+        {
+            if(!npcStoryTracking||r.Action!="walk"||view.Sector is not [10,1,0]||currentRoster is not {} roster||currentInventory is not {} inv||inv.Save!=lastSave||inv.RosterRev!=roster.Revision)return null;
+            var actor=view.Actors.SingleOrDefault(a=>a.Id==r.Actor&&a.Owner==slot);
+            if(actor==null||actor.Level!=0||actor.Grid==r.Grid||view.Actors.Any(a=>a.Grid==r.Grid&&a.Level==0))return null;
+            return new(actor,state.World,inv,null,roster);
+        }
         NpcView? PublicNpc(string account)=>pendingCommand?.Npc!=null&&pendingCommand.Account==account?currentNpc:null;
         public NpcChoiceReply SubmitNpcChoice(string account,NpcChoiceRequest r){
             lock(gate){
                 if(r.Choice is 9 or 10)return SubmitSurrenderChoice(account,r);
                 if(!npcTracking||!ValidId(r.RequestId)||r.Epoch!=epoch||r.Choice is not (0 or 1 or 2 or 3 or 5 or 6 or 7 or 8 or 11 or 12)||r.Choice==5&&(!CanRecruitRpc(currentNpc?.Target??-1)))return new(r.RequestId,"invalid");
-                if(pendingCommand is not {} p||p.Npc==null||p.Account!=account||!IsActive(account))return new(r.RequestId,"forbidden");
+                if(pendingCommand is not {} p||p.Npc==null||p.Account!=account||!IsActive(account)||p.Request.Action=="walk"&&r.Choice is not (7 or 8))return new(r.RequestId,"forbidden");
                 if(npcChoiceReplies.TryGetValue(r.RequestId!,out var old))return old.Request==r?old.Reply:new(r.RequestId,"conflict");
                 if(!AllActivePresent)return new(r.RequestId,"absent");
                 if(currentNpc is not {} n||n.Operation!=r.Operation||n.Revision!=r.Revision||!n.Active||(r.Choice==8?!n.Talking:!n.Ready)||(n.Salary>0)!=(r.Choice is 11 or 12))return new(r.RequestId,"stale-view");
@@ -86,7 +108,7 @@ sealed partial class CoopLobby
             var f=new FileInfo(Path.Combine(ipc,$"checkpoint-{save}.npc"));if(!f.Exists||f.LinkTarget!=null||f.Length is <=0 or >512)throw new InvalidDataException("NPC receipt missing.");
             var x=File.ReadAllText(f.FullName).Trim().Split(' ');if(x.Length!=15||x[0]!="npc-action-1"||!long.TryParse(x[1],out var seq)||seq!=p.NativeSeq||!uint.TryParse(x[14],out var stamp)||stamp!=world||stamp!=plan.World||life==null)throw new InvalidDataException("NPC receipt binding.");
             var r=new NpcReceipt(IntField(x[2],0,199),IntField(x[3],-1,199),x[4],IntField(x[5],-1,18),IntField(x[6],0,1),IntField(x[7],0,1),IntField(x[8],0,1),IntField(x[9],0,1),IntField(x[10],0,2),IntField(x[11],0,2),IntField(x[12],0,1)==1,IntField(x[13],0,1)==1,stamp);
-            if(r.Actor!=p.Request.Actor||r.Kind!=p.Request.Action||(p.Request.Action=="npc-wait"&&p.Request.ContactId==null?r.Target!=-1:r.Target is not (57 or 101)&&(!npcStoryTracking||r.Target is not (58 or 59 or 60 or 114)&&!CanRecruitRpc(r.Target)))||r.Pocket!=(p.Request.Pocket??-1)||r.Given&&(plan.Letter==null||!r.TargetHasLetter&&r.Delivered==0&&r.Read==0))throw new InvalidDataException("NPC original outcome mismatch.");
+            if(r.Actor!=p.Request.Actor||r.Kind!=p.Request.Action||((p.Request.Action=="walk"||p.Request.Action=="npc-wait"&&p.Request.ContactId==null)?r.Target!=-1:r.Target is not (57 or 101)&&(!npcStoryTracking||r.Target is not (58 or 59 or 60 or 114)&&!CanRecruitRpc(r.Target)))||r.Pocket!=(p.Request.Pocket??-1)||r.Given&&(plan.Letter==null||!r.TargetHasLetter&&r.Delivered==0&&r.Read==0))throw new InvalidDataException("NPC original outcome mismatch.");
             var added=ReadRpcReceipt(ipc,save,p,world,life);var addedIds=added.Select(x=>x.Profile).ToHashSet();
             var after=ReadInventoryCheckpoint(ipc,save,life.Frame).Entries;
             var expected=plan.Inventory.Entries.Select(e=>r.Given&&e.Profile==r.Actor&&e.Slot==r.Pocket?e with {Item=0,Count=0,Condition=0,Fingerprint="0000000000000000",Money=0}:e);

@@ -225,6 +225,22 @@ sealed partial class CoopLobby
                     if(!owner.BeginCommand(id,account,request,generation))return new(request.RequestId,"busy",generation);
                     dirty=true;pendingCommand=new(account,request,++nativeCommandSeq,clock.ElapsedMilliseconds,false,Exit:exit);return new(request.RequestId,"pending",generation);
                 }
+                // A pending original rebel-guide script owns the first
+                // hideout transition. Its own normal walk may trigger that
+                // script, so admit it with the same durable NPC scope rather
+                // than with the ordinary motion-only checkpoint.
+                var local=tacticalViews[account];
+                if(npcStoryTracking&&local.Sector is [10,1,0]&&(request.Action=="walk"||IsNpcAction(request.Action))&&
+                   owner.PendingRebelGuide(id) is {} guide&&currentRoster?.Members.SingleOrDefault(m=>m.Profile==guide.Profile&&m.State=="active"&&m.Life>=15) is {} guideMember){
+                    var acting=currentRoster.Members.SingleOrDefault(m=>m.Profile==request.Actor&&m.Slot==player.Slot&&m.State=="active");
+                    if(account!=guide.Account||acting==null||acting.Group!=guideMember.Group||guideMember.Slot!=player.Slot)return new(request.RequestId,"guide-wait",generation);
+                    if(request.Action=="walk"){
+                        if(currentRound?.Schedule.Order.Length>0||currentEncounter?.Stage=="tactical")return new(request.RequestId,"unavailable",generation);
+                        var scoped=PlanNpcWalk(request,local,player.Slot);if(scoped==null)return new(request.RequestId,"unavailable",generation);
+                        if(!owner.BeginCommand(id,account,request,generation))return new(request.RequestId,"busy",generation);
+                        FinishNpcAction();dirty=true;pendingCommand=new(account,request,++nativeCommandSeq,clock.ElapsedMilliseconds,false,Npc:scoped);return new(request.RequestId,"pending",generation);
+                    }
+                }
                 if(IsNpcAction(request.Action)){
                     if(request.TurnGeneration!=generation||currentRound?.Schedule.Order.Length>0||
                        currentEncounter?.Stage=="tactical"&&(!realtimeNpcTracking||request.Action=="npc-wait"))return new(request.RequestId,"unavailable",generation);
@@ -258,7 +274,8 @@ sealed partial class CoopLobby
                 p.Request.TurnEncounter is uint encounter?FormattableString.Invariant($" {encounter} {p.Request.TurnRound} {p.Request.TurnIndex} {(p.Request.TurnInterrupt==true?1:0)}\n"):
                 p.Request.BattleGroup is int bg?(multiBattleTracking?FormattableString.Invariant($" {bg} {p.BattleMask}\n"):FormattableString.Invariant($" {bg}\n")):
                 p.Request.Grid is int grid?FormattableString.Invariant($" {grid}\n"):"\n";
-            File.WriteAllText(temp,FormattableString.Invariant($"{p.NativeSeq} {slot} {p.Request.Actor} {p.Request.Rev} {p.Request.Action}")+suffix);
+            var nativeAction=p.Npc!=null&&p.Request.Action=="walk"?"npc-walk":p.Request.Action;
+            File.WriteAllText(temp,FormattableString.Invariant($"{p.NativeSeq} {slot} {p.Request.Actor} {p.Request.Rev} {nativeAction}")+suffix);
             File.Move(temp,Path.Combine(ipc,"command"),true);
             pendingCommand=p with {Sent=true};
         }
