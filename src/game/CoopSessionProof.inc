@@ -1053,6 +1053,15 @@ struct CoopSessionProof {
     struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;};
     std::optional<TurnAction> turnAction;
     bool originalNoiseQaIssued=false;
+    // A fatal original animation can remain unfinished even after attack
+    // busy count reaches zero and a new turn is published. Loading such a
+    // soldier executes its death callback while strategic data is incomplete.
+    // Wait for the original callback/corpse transition; never mark it dead
+    // artificially or replay the callback during checkpoint restoration.
+    bool originalDeathsSettled() const {
+        CFOR_EACH_SOLDIER(s)if(s->bActive&&s->bInSector&&s->bLife==0&&!(s->uiStatusFlags&SOLDIER_DEAD))return false;
+        return true;
+    }
     bool stablePlayerTurn() const {
         return !(gTacticalStatus.uiFlags&INCOMBAT)||
             (CoopRounds::state.active()&&gTacticalStatus.ubCurrentTeam==OUR_TEAM&&gTacticalStatus.ubAttackBusyCount==0&&
@@ -1467,7 +1476,7 @@ struct CoopSessionProof {
         const bool finishedRetreat=m.action&&m.action->retreatFinal&&m.action->retreated&&guiCurrentScreen==MAP_SCREEN&&fInMapMode&&!fLeavingMapScreen;
         const bool finishedBattle=m.outcomeTransition&&resolved&&guiCurrentScreen==MAP_SCREEN&&fInMapMode&&!fLeavingMapScreen&&!PauseStateLocked()&&!gfInMsgBox&&guiPendingScreen==NO_PENDING_SCREEN;
         const bool settledTactical=guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&(!m.outcomeTransition||(!gpCustomizableTimerCallback&&!gfInMsgBox&&guiPendingScreen==NO_PENDING_SCREEN&&!PauseStateLocked()));
-        if(++m.frames>=4&&actionReady&&(finishedRetreat||finishedBattle||settledTactical)&&stablePlayerTurn()&&
+        if(++m.frames>=4&&actionReady&&(finishedRetreat||finishedBattle||settledTactical)&&stablePlayerTurn()&&originalDeathsSettled()&&
            !ARE_IN_FADE_IN()&&!gfFadeOut&&!gfInTalkPanel&&CanGameBeSaved()){
             const auto seq=m.seq;
             if(m.action&&m.action->kind=="battle-wait"&&std::getenv("SC13_SESSION_QA_AI_ACTIVITY")){
@@ -2186,7 +2195,7 @@ struct CoopSessionProof {
         }
         // Do not save an incomplete opening animation or transition. If
         // disconnected there, retain the previous checkpoint and freeze.
-        if((initiativeTracking&&!stablePlayerTurn())||(battleEntryTracking&&(gfEnterTacticalPlacementGUI||gfTacticalPlacementGUIActive))||
+        if((initiativeTracking&&(!stablePlayerTurn()||!originalDeathsSettled()))||(battleEntryTracking&&(gfEnterTacticalPlacementGUI||gfTacticalPlacementGUIActive))||
            (encounterTracking&&(gfPreBattleInterfaceActive||fDisableMapInterfaceDueToBattle||(PauseStateLocked()&&(guiLockPauseStateLastReasonId==LOCK_PAUSE_PREBATTLE||guiLockPauseStateLastReasonId==LOCK_PAUSE_PREBATTLE_CURRENT_SQUAD||guiLockPauseStateLastReasonId==LOCK_PAUSE_SIMULTANEOUS_ARRIVAL))))||
            (sectorEntryTracking&&PauseStateLocked()&&guiLockPauseStateLastReasonId==LOCK_PAUSE_MERC_TALKING)||
            gfInMeanwhile||gfMeanwhileTryingToStart||AreReloadingFromMeanwhile()||CoopMeanwhileNoticeActive()||
