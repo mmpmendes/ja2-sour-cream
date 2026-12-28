@@ -310,6 +310,16 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     assert Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).name=="qa-medical-native-launcher"
    subprocess.run(["node",runner,base,password,str(game/"data"),str(artifacts),json.dumps(resume)]+([str(root/"state")] if medical_fixture or repair_fixture or payroll_fixture or vehicle_fixture else []),check=True);stop()
    final=json.loads((artifacts/"integrated-resume-final.json").read_text())
+   if os.getenv("SC13_POSTURE_STEP_CASE")=="1":
+    assert layout_case and resume and final["generation"]==resume["generation"]+4 and final["world"]==resume["world"]
+    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+     epoch,gen,digest,dirty,original=db.execute("SELECT epoch,generation,hash,dirty,checkpoint FROM session_runtime WHERE campaign_id=?",(resume["cid"],)).fetchone()
+     assert epoch==resume["epoch"]+1 and gen==final["generation"] and dirty==0 and hashlib.sha256(original).hexdigest()==digest
+     assert db.execute("SELECT actor,action,result,generation FROM session_command WHERE campaign_id=? AND generation>? AND result='applied' ORDER BY generation",(resume["cid"],resume["generation"])).fetchall()==[(final["profile"],a["kind"],"applied",a["generation"]) for a in final["postureSteps"]]
+    for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
+    assert not (artifacts/"integrated-state").exists()
+    print("PASS original four posture command receipts, no boundary actions, discarded copy source intact")
+    sys.exit(0)
    if os.getenv("SC13_PRONE_UI_CASE")=="1":
     # Original mutating stance trial in a discarded copy, never export a
     # replacement for the user's current development campaign.

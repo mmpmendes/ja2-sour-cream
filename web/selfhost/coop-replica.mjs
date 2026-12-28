@@ -601,6 +601,15 @@ window.addEventListener('keydown',e=>{
  const action=shortcutActions[id];
  if(action.local){if(localSelectionShortcut(action)){e.preventDefault();e.stopPropagation();}return;}
  if(!canAct()||teamWalk||npcView?.active||surrenderView)return;
+ if(action.stance){
+  if(teamMode)return;
+  const a=state.actors.find(x=>x.owner===view&&x.id===selectedProfile);
+  if(!a||![1,3,6].includes(a.height))return;
+  // Original Page Up/Down semantics: one posture at a time; the ordinary
+  // authoritative stance action checks eligibility, AP and checkpoint.
+  const next=action.stance==='raise'?(a.height===1?'crouch':a.height===3?'stand':null):(a.height===6?'crouch':a.height===3?'prone':null);
+  e.preventDefault();e.stopPropagation();if(next)queueLocomotion(next);return;
+ }
  const button=$(action.button);
  if(button.disabled||button.hidden||button.closest('[hidden]')||id==='team'&&!teamAvailable())return;
  e.preventDefault();e.stopPropagation();button.click();

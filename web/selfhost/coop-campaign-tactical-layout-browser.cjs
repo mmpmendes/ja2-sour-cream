@@ -126,6 +126,32 @@ const fs=require('node:fs');
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
    console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
   }
+  if(process.env.SC13_POSTURE_STEP_CASE==='1'){
+   // Ordinary original peaceful stance transitions, separate discarded copy.
+   const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.hostile&&!s.round&&!s.error));
+   const page=pages[1],peer=pages[0],get=p=>p.evaluate(()=>window.coopReplica.get()),before=initial[1];
+   const actor=before.state.privates.filter(p=>p.life>=55&&p.condition?.available).map(p=>before.state.actors.find(a=>a.owner===2&&a.id===p.profile)).find(a=>a?.height===6);assert(actor);
+   await page.locator('#replica-actor').selectOption(String(actor.id));await page.waitForFunction(id=>window.coopReplica.get().lastDraw?.selected===id,actor.id);
+   const canvas=page.locator('#canvas'),proof=[];
+   await canvas.focus();await page.keyboard.press('PageUp');assert.equal((await get(page)).generation,manifest.generation);
+   for(const [key,height,kind] of [['PageDown',3,'crouch'],['PageDown',1,'prone'],['PageUp',3,'crouch'],['PageUp',6,'stand']]){
+    const prior=await get(page);
+    await page.waitForFunction(()=>!document.querySelector('#replica-prone').disabled);
+    await canvas.focus();await page.keyboard.press(key);
+    await page.waitForFunction(id=>{const s=window.coopReplica.get();return s.lastCommand?.requestId&&s.lastCommand.requestId!==id&&s.lastCommand.result!=='pending';},prior.lastCommand?.requestId??null,{timeout:130000});
+    const result=await get(page);assert.equal(result.lastCommand.result,'applied');
+    await Promise.all(pages.map(p=>p.waitForFunction(g=>{const v=window.coopReplica.get();return v.generation===g&&v.lastDraw?.rev===v.state?.rev;},prior.generation+1,{timeout:45000})));
+    const after=await get(page),a=after.state.actors.find(a=>a.owner===2&&a.id===actor.id);
+    assert.equal(a.height,height);assert.equal(a.grid,actor.grid);assert.equal(after.world,manifest.world);
+    assert.deepEqual((await get(peer)).state.privates,initial[0].state.privates);
+    proof.push({generation:after.generation,kind,height});
+    if(height===1){const id=after.lastCommand.requestId;await canvas.focus();await page.keyboard.press('PageDown');assert.equal((await get(page)).lastCommand.requestId,id);}
+   }
+   const final=await get(page);assert.equal(final.generation,manifest.generation+4);assert(!final.request);
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:final.generation,world:final.world,postureSteps:proof,profile:actor.id}));
+   console.log('PASS original posture stepping and boundary no-op',JSON.stringify(proof));return;
+  }
   if(process.env.SC13_PRONE_UI_CASE==='1'){
    // Ordinary original stance action on a disposable campaign copy.
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
