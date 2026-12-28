@@ -363,6 +363,17 @@ static void RemoveCoverObjectFromWorld(INT16 sGridNo, UINT16 usGraphic, BOOLEAN 
 }
 
 
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+void CoopReplicaCoverTile(INT16 grid, UINT8 colour, bool add)
+{
+    if(grid<0||grid>=WORLD_MAX||colour<1||colour>5)return;
+    const UINT16 graphic=SPECIALTILE_COVER_1+colour-1;
+    if(add)AddCoverObjectToWorld(grid,graphic,FALSE);
+    else RemoveCoverObjectFromWorld(grid,graphic,FALSE);
+}
+#endif
+
+
 static SOLDIERTYPE* GetCurrentMercForDisplayCover(void)
 {
 	return GetSelectedMan();

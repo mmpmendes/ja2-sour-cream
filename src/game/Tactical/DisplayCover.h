@@ -17,4 +17,10 @@ void ChangeSizeOfDisplayCover( INT32 iNewSize );
 
 void ChangeSizeOfLOS( INT32 iNewSize );
 
+// Presentation only: render already-authorized cover/LOS colours in the
+// isolated browser replica, without invoking the original tactical queries.
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+void CoopReplicaCoverTile(INT16 grid, UINT8 colour, bool add);
+#endif
+
 #endif

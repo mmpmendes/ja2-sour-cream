@@ -17,6 +17,7 @@
 #include "Overhead.h"
 #include "WorldDef.h"
 #include "FOV.h"
+#include "DisplayCover.h"
 #include "Render_Fun.h"
 #include "WorldMan.h"
 #include "Keys.h"
@@ -47,7 +48,16 @@ std::map<int,V2Ground> v2Ground;
 std::map<int,bool> v2DoorBaseline,v2AppliedDoors;
 bool v2RoomMode=false;
 std::set<int> v2AppliedRooms;
+// Only server-authorized colour classes, never local inference of opponents.
+// This slice is ground/surface only. The caller must bind rows to its own
+// selected profile, sector, revision and current overlay request.
+std::map<int,int> v2Overlay;
+void v2ClearOverlay(){
+    for(const auto& [grid,colour]:v2Overlay)CoopReplicaCoverTile(grid,colour,false);
+    v2Overlay.clear();
+}
 bool v2ReloadMap(const SGPSector& sector){
+    v2ClearOverlay();
     SetSelectedMan(nullptr);
     for(const auto& [id,p]:v2Actors)if(p&&p->bTeam==OUR_TEAM)RemoveCharacterFromSquads(p);
     TrashAllSoldiers();v2Actors.clear();v2Ground.clear();v2AppliedDoors.clear();v2DoorBaseline.clear();v2AppliedRooms.clear();
@@ -131,6 +141,13 @@ bool v2Apply(){
     std::vector<V2Ground> ground(items);std::set<int> gids;
     for(auto& g:ground)if(!(in>>g.id>>g.grid>>g.level>>g.item>>g.count)||!gids.insert(g.id).second||g.grid<0||g.grid>=WORLD_MAX||g.level!=0||g.item<=0||g.item>65535||g.count<=0||g.count>MAX_OBJECTS_PER_SLOT){v2Error("invalid ground");return true;}
     std::map<int,bool> doors;std::set<int> rooms;bool roomMode=false;std::string tag;
+    int overlayCentre=-1,overlayRadius=0,overlayMode=0;
+    std::map<int,int> overlay;
+    auto overlayValid=[&](int grid,int colour){
+        return overlayMode&&grid>=0&&grid<WORLD_MAX&&colour>=1&&colour<=5&&(overlayMode!=2||colour!=4)&&
+            std::abs(grid%WORLD_COLS-overlayCentre%WORLD_COLS)<=overlayRadius&&
+            std::abs(grid/WORLD_COLS-overlayCentre/WORLD_COLS)<=overlayRadius;
+    };
     while(in>>tag){
         if(tag=="D"){
             int grid,open;
@@ -142,6 +159,14 @@ bool v2Apply(){
                 if(roomMode){v2Error("duplicate room authority");return true;}
                 roomMode=true;
             }else if(!roomMode||!rooms.insert(room).second||observing){v2Error("invalid room ID");return true;}
+        }else if(tag=="O"){
+            if(observing||gWorldSector.z!=0||overlayMode||!(in>>overlayMode>>overlayCentre>>overlayRadius)||
+                (overlayMode!=1&&overlayMode!=2)||overlayCentre<0||overlayCentre>=WORLD_MAX||
+                overlayRadius<4||overlayRadius>11){v2Error("invalid overlay header");return true;}
+        }else if(tag=="C"){
+            int grid,colour;
+            if(!(in>>grid>>colour)||!overlayValid(grid,colour)||overlay.size()>=529||
+                !overlay.emplace(grid,colour).second){v2Error("invalid overlay tile");return true;}
         }else{v2Error("invalid presentation record");return true;}
     }
     in.close();std::filesystem::remove("/sc13-v2-frame");
@@ -149,6 +174,7 @@ bool v2Apply(){
         // Removing learned room geometry requires a fresh original local
         // map baseline. It is never a native campaign reload. Suppress
         // synthetic actor FOV before creating any actors on this map.
+        v2ClearOverlay();
         CoopReplicaSuppressLocalFov(roomMode);
         if(roomMode!=v2RoomMode||!std::includes(rooms.begin(),rooms.end(),v2AppliedRooms.begin(),v2AppliedRooms.end())){
             if(!v2ReloadMap(gWorldSector)){v2Error("room baseline reload failed");return true;}
@@ -212,12 +238,21 @@ bool v2Apply(){
         }
         v2AppliedRooms=rooms;
         SetSelectedMan(observing?nullptr:v2Actors.at(selection));gsRenderCenterX=x;gsRenderCenterY=y;
+        // Never paint unrevealed room interiors. Do not query their contents.
+        // Old overlay is cleared even on an ordinary snapshot, observation or
+        // new sector. Subsequent requests must supply a fresh validated frame.
+        for(const auto& [grid,colour]:overlay){
+            const auto room=GetRoom(grid);
+            if(room!=NO_ROOM&&!v2AppliedRooms.count(room))continue;
+            CoopReplicaCoverTile(grid,colour,true);v2Overlay.emplace(grid,colour);
+        }
         SetRenderFlags(RENDER_FLAG_FULL);RenderWorld();InvalidateScreen();RefreshScreen();sequence=next;
         int localActors=0,localGround=0;CFOR_EACH_SOLDIER(p){if(p->bActive&&p->bInSector)++localActors;}CFOR_EACH_WORLD_ITEM(g){++localGround;}
         std::ofstream ack("/sc13-v2-ack");ack<<sequence<<' '<<gsRenderCenterX<<' '<<gsRenderCenterY<<' '<<guiGameCycleCounter<<' '<<GetWorldTotalSeconds()<<' '<<localActors<<' '<<localGround<<char(10);
         for(const auto& [id,p]:v2Actors)ack<<"A "<<id<<' '<<p->sGridNo<<' '<<p->dXPos<<' '<<p->dYPos<<' '<<int(p->bDirection)<<' '<<p->usAnimState<<' '<<p->usAniFrame<<char(10);
         for(const auto& [id,g]:v2Ground)ack<<"G "<<id<<' '<<g.grid<<' '<<g.item<<' '<<g.count<<char(10);
         for(const auto& [grid,open]:v2AppliedDoors)ack<<"D "<<grid<<' '<<CoopReplicaDoorState(grid)<<char(10);
+        for(const auto& [grid,colour]:v2Overlay)ack<<"C "<<grid<<' '<<colour<<char(10);
         if(v2RoomMode){
             ack<<"R 0\n";
             for(const int room:v2AppliedRooms)ack<<"R "<<room<<' '<<v2RoomState(room)<<char(10);
