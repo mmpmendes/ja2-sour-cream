@@ -139,6 +139,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   }
   let realtimeMoves=0,realtimeWaits=0,doorActions=0;
   const guided=process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SCREEN==='1';
+  const guidedCombat=process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_COMBAT==='1';let guidedCombatMoves=0;
   const roomMotion=process.env.SOURCREAM_COOP_INTEGRATED_ROOM_MOTION_CASE==='1';
   const seenRooms=[new Set(),new Set()],roomTransitions=[];
   async function checkRoomMotion(states){
@@ -158,7 +159,50 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    }
    fs.writeFileSync(artifact+'/guided-room-transitions.json',JSON.stringify(roomTransitions));
   }
-  if(guided){
+  if(guidedCombat){
+   // A local test player makes ordinary screen choices on the active
+   // player's actual authenticated view. Never offer foreign units or
+   // issue the other player's action, and never advance turns implicitly.
+   assert(careful&&initial[0].round);
+   const max=Number(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_STEPS??4);assert(Number.isInteger(max)&&max>=1&&max<=12);
+   for(let i=0;i<max;i++){
+    const ss=await synchronized(),turn=ss[0].round;
+    if(!turn||!turn.owner||!ss[0].hostile)break;
+    const player=ss[turn.owner-1],page=pages[turn.owner-1],turnKey=key(turn),available=[];
+    for(const p of (player.state?.privates??[]).filter(p=>p.life>=15&&p.condition?.available!==false&&!p.condition?.servicing)){
+     if(!await chooseActor(page,p.profile,turnKey))continue;
+     const v=await view(page),canvas=page.locator('#canvas'),name='guided-'+i+'-'+player.view+'-'+p.profile+'.png';
+     await canvas.screenshot({path:artifact+'/'+name});
+     const box=await canvas.boundingBox();
+     available.push({view:player.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,ap:personal(v,p.profile).ap,endTurnEnabled:await page.locator('#replica-end-turn').isEnabled(),contacts:await page.locator('#replica-contact-label').isVisible()?await page.locator('#replica-contact option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[]});
+    }
+    fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,round:turn,available}));
+    const choicePath=artifact+'/guided-'+i+'-choice.json',until=Date.now()+150000;
+    while(!fs.existsSync(choicePath)&&Date.now()<until)await sleep(250);
+    if(!fs.existsSync(choicePath))break;
+    const c=JSON.parse(fs.readFileSync(choicePath,'utf8'));if(c.stop===true)break;
+    const offered=available.find(x=>x.view===c.view&&x.profile===c.profile);assert(offered&&c.view===turn.owner);
+    if(!await chooseActor(page,c.profile,turnKey))break;
+    const v=await view(page);assert.equal(v.generation,ss[0].generation);assert.equal(key(v.round),turnKey);
+    let result=null;
+    if(c.kind==='end-turn'){
+     assert(offered.endTurnEnabled&&await page.locator('#replica-end-turn').isEnabled());
+     result=await act(page,'original guided player end-turn',v,()=>page.locator('#replica-end-turn').click());if(result?.lastCommand.result==='applied')turns++;
+    }else if(c.kind==='contact'){
+     assert(Number.isInteger(c.contact)&&offered.contacts.some(t=>t.id===c.contact)&&await page.locator('#replica-contact-use').isEnabled());
+     await page.locator('#replica-contact').selectOption(String(c.contact));
+     const aim=Number(c.aim??0);assert(Number.isInteger(aim)&&aim>=0&&aim<=4);
+     if(v.gameAimEnabled)await page.locator('#replica-game-aim').selectOption(String(aim));
+     result=await act(page,'original guided visible game contact',v,()=>page.locator('#replica-contact-use').click());if(result?.lastCommand.result==='applied')contacts++;
+    }else{
+     assert(Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
+     const box=await page.locator('#canvas').boundingBox();
+     result=await act(page,'original guided combat walk',v,()=>page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height),true);
+     if(result?.lastCommand.result==='applied'){guidedCombatMoves++;walks++;}
+    }
+    fs.writeFileSync(artifact+'/guided-'+i+'-result.json',JSON.stringify({generation:result?.generation??v.generation,result:result?.lastCommand??null}));
+   }
+  }else if(guided){
    // Development gameplay through genuine visible UI, not a save editor.
    // Snapshot each own actor's centred view; an external player selects a
    // visible pixel in THAT view. Native receives only the ordinary click.
@@ -359,7 +403,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const maxRounds=Number(process.env.SOURCREAM_COOP_INTEGRATED_TEAM_ROUNDS??3),startRound=afterRealtime[0].round?.round??0;
   const visited=new Map(),explored=new Map();let partialReason=null;
   for(let guard=0;guard<maxRounds*6+10;guard++){
-   if(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_ONLY==='1')break;
+   if(guidedCombat||process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_ONLY==='1')break;
    const both=await synchronized(),turn=both[0].round;
    if(!turn||!both.some(x=>x.hostile)||turn.round>=startRound+maxRounds)break;
    if(!turn.owner){await sleep(250);continue;}
@@ -531,7 +575,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(finalOwn.some(({p,old})=>p.condition.breath>old.condition.breath),'original tactical breath never recovered');
    console.log('PASS original recovered breath without strategic time, life, inventory or ownership changes');
   }
-  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0||stealthChanges>0||guidedCombatMoves>0||guidedCombat&&contacts>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
