@@ -481,7 +481,7 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
      if final["reloads"]:
       assert db.execute("SELECT count(*) FROM coop_combat_action WHERE campaign_id=? AND generation>? AND kind IN ('combat-reload','battle-reload') AND outcome='complete'",(resume["cid"],resume["generation"])).fetchone()[0]==final["reloads"]
      if final.get("stealthChanges"):
-      assert db.execute("SELECT count(*) FROM coop_combat_action WHERE campaign_id=? AND generation>? AND kind='battle-stealth-on' AND outcome='complete' AND before_ap=after_ap AND before_grid=after_grid",(resume["cid"],resume["generation"])).fetchone()[0]==final["stealthChanges"]
+      assert db.execute("SELECT count(*) FROM coop_combat_action WHERE campaign_id=? AND generation>? AND kind IN ('battle-stealth-on','combat-stealth-on') AND outcome='complete' AND before_ap=after_ap AND before_grid=after_grid",(resume["cid"],resume["generation"])).fetchone()[0]==final["stealthChanges"]
       print("PASS original own stealth toggles without AP or position changes")
      if final.get("doorActions"):
       assert db.execute("SELECT count(*) FROM coop_combat_action WHERE campaign_id=? AND generation>? AND kind IN ('battle-door-open','battle-door-close')",(resume["cid"],resume["generation"])).fetchone()[0]==final["doorActions"]

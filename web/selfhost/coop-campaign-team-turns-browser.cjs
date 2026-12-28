@@ -388,6 +388,14 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       break;
      }
      if(!actor||!p||p.life<15||p.ap<3||c?.collapsed||c?.servicing||c?.available===false)break;
+     // Original movement preference after an encounter begins during travel.
+     // Each player enables stealth only on their own active turn and actor.
+     if(process.env.SOURCREAM_COOP_INTEGRATED_COMBAT_STEALTH==='1'&&c?.stealth===false&&await page.locator('#replica-stealth').isEnabled()){
+      const v=await act(page,'original combat stealth enabled',state,()=>page.locator('#replica-stealth').click());
+      if(v?.lastCommand.result==='applied'){assert.equal(personal(v,id)?.condition?.stealth,true);stealthChanges++;continue;}
+      if(v&&key(v.round)!==turnKey)break;
+      state=await view(page);
+     }
      if(c?.gameRounds>=0){const held=p.inventory.find(x=>x.slot===5);if(held)remembered.set(state.view+':'+id,held.item);}
      // Original game inventory/aid controls, only when presented as
      // available for the selected merc. No synthetic changes.
