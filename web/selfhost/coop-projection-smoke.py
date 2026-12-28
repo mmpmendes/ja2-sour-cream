@@ -111,6 +111,15 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
           SOURCREAM_GAME_PATH=str(game/"data"),SOURCREAM_STATE_PATH=str(root/"state"),SOURCREAM_PUBLIC_ORIGIN="",SOURCREAM_LEGACY_BASIC="0",
           SOURCREAM_COOP_LOBBY="1",SOURCREAM_COOP_SESSION_PROOF="1",SOURCREAM_COOP_PROJECTION_PROOF="1",
           SOURCREAM_COOP_ENGINE_GAME_ROOT=str(game))
+ if os.getenv("SC13_ORIGINAL_COVER_CASE")=="1":
+  assert resume and os.getenv("SOURCREAM_COOP_INTEGRATED_LAYOUT_CASE")=="1"
+  # This is a discarded, earlier encounter copy. Never export its save.
+  assert Path(resume_path).parent.name=="m3-integrated-guided-original-drassen-b13-airport-observe.KiITzw"
+  engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()
+  assert engine.is_file() and engine.name=="ja2"
+  launcher=root/"qa-original-cover-launcher"
+  launcher.write_text("#!/bin/sh\nexport SC13_SESSION_QA_ORIGINAL_COVER_PATH="+shlex.quote(str(artifacts))+"\ncd "+shlex.quote(str(engine.parent))+"\nexec "+shlex.quote(str(engine))+' "$@"\n')
+  launcher.chmod(0o700);env["SOURCREAM_COOP_NATIVE_PROOF"]=str(launcher)
  if os.getenv("SC13_VIRTUAL_SIGHT_CASE")=="1":
   assert resume and os.getenv("SOURCREAM_COOP_INTEGRATED_LAYOUT_CASE")=="1"
   engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()

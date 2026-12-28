@@ -42,6 +42,62 @@ const fs=require('node:fs');
    try{await page.getByText(/Ligados: 2\/2/).waitFor({timeout:60000});}
    catch(e){console.log('Layout presence failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error})));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false});throw e;}
   }
+  if(process.env.SC13_ORIGINAL_COVER_CASE==='1'){
+   // Isolated math/graphics trial only. No live endpoint and no game action.
+   const proof=[];
+   for(const [i,page] of pages.entries()){
+    const s=await page.evaluate(()=>window.coopReplica.get()),path=artifact+'/qa-cover-'+(i+1);
+    const deadline=Date.now()+15000;while(!fs.existsSync(path)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+    const [header,...lines]=fs.readFileSync(path,'utf8').trim().split('\n'),[kind,...fields]=header.split(' '),[slot,profile,save,world,x,y,z,center,radius,contacts,count,micros]=fields.map(Number);
+    assert.equal(kind,'qa-cover-1');assert.equal(slot,s.view);assert.equal(profile,s.profile);
+    assert.equal(world,manifest.world);assert.deepEqual([x,y,z],s.state.sector);
+    assert.equal(center,s.state.actors.find(a=>a.owner===slot&&a.id===profile).grid);assert.equal(radius,4);
+    assert.equal(contacts,s.state.actors.filter(a=>a.owner===0&&a.team===1).length);
+    assert(count>=0&&count<=81&&micros>=0);assert.equal(count===0,contacts===0);
+    const tiles=lines.map(r=>{const [grid,colour]=r.split(' ').map(Number);assert(Number.isInteger(colour)&&colour>=1&&colour<=5);return {grid,colour};});
+    assert.equal(tiles.length,count);
+    const result=await page.evaluate(async({tiles,center,radius,profile})=>{
+     const {encodeFrame,encodeColourOverlayFrame}=await import('/coop/projection.mjs'),c=window.coopReplica.get(),s=c.state,fs=Module.FS,canvas=Module.canvas;
+     let seq=c.lastDraw.seq;
+     const context={epoch:c.epoch,generation:c.generation},base=()=>encodeFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,profile);
+     const draw=frame=>{
+      fs.writeFile('/sc13-v2-frame',frame);
+      if(Module._sc13ReplicaV2Draw()!==1||fs.analyzePath('/sc13-v2-error').exists)throw Error('cover render rejected');
+      const [header,...rows]=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n');
+      return {counts:header.split(' ').map(Number).slice(3),actors:rows.filter(r=>r.startsWith('A ')||r.startsWith('G ')),colours:rows.filter(r=>r.startsWith('C ')).map(r=>r.split(' ').slice(1).map(Number)),picture:canvas.toDataURL('image/png')};
+     };
+     const initial=draw(base()),normal=draw(base());
+     const overlay={...context,view:c.view,profile,rev:s.rev,sector:s.sector,mode:'cover',center,radius,tiles};
+     const shown=tiles.length?draw(encodeColourOverlayFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,profile,context,overlay)):normal,clear=draw(base());
+     // Combat backgrounds may animate between draws. Prove that every
+     // pixel changed by the overlay is restored, not just its bookkeeping.
+     async function pixels(frame){
+      const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(frame.picture.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/png'}));
+      const off=new OffscreenCanvas(bitmap.width,bitmap.height),ctx=off.getContext('2d');ctx.drawImage(bitmap,0,0);
+      const data=ctx.getImageData(0,0,bitmap.width,bitmap.height).data;bitmap.close();return data;
+     }
+     const [a,b,d]=await Promise.all([normal,shown,clear].map(pixels));
+     let changed=0,residual=0;
+     for(let i=0;i<a.length;i+=4){
+      if(a[i]===b[i]&&a[i+1]===b[i+1]&&a[i+2]===b[i+2]&&a[i+3]===b[i+3])continue;
+      changed++;
+      if(a[i]!==d[i]||a[i+1]!==d[i+1]||a[i+2]!==d[i+2]||a[i+3]!==d[i+3])residual++;
+     }
+     return {initial,normal,shown,clear,changed,residual,generation:c.generation,world:c.world,request:c.request};
+    },{tiles,center,radius,profile});
+    assert.equal(result.generation,manifest.generation);assert.equal(result.world,manifest.world);assert(!result.request);
+    assert.deepEqual(result.normal.counts,result.shown.counts);assert.deepEqual(result.normal.actors,result.shown.actors);
+    assert.equal(result.shown.colours.length,tiles.length);assert.deepEqual(result.clear.colours,[]);
+    if(count)assert.notEqual(result.normal.picture,result.shown.picture);
+    for(const name of ["initial","normal","shown","clear"])fs.writeFileSync(artifact+"/cover-"+slot+"-"+name+".png",Buffer.from(result[name].picture.split(",")[1],"base64"));
+    assert.equal(result.residual,0,"cover renderer left changed overlay pixels");assert.equal(result.changed>0,count>0);
+    proof.push({slot,profile,contacts,count,micros,pixelsRestored:result.changed});
+    if(count)fs.writeFileSync(artifact+'/view-'+slot+'-actual-original-cover.png',Buffer.from(result.shown.picture.split(',')[1],'base64'));
+   }
+   assert(proof.some(p=>p.contacts>0&&p.count>0)&&proof.some(p=>p.contacts===0&&p.count===0));
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
+   console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
+  }
   if(process.env.SC13_SIGHT_UI_CASE==='1'){
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
    const combatSight=process.env.SC13_SIGHT_UI_COMBAT==='1';
