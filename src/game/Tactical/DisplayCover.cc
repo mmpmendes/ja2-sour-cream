@@ -26,6 +26,7 @@
 #include "WeaponModels.h"
 
 #include <algorithm>
+#include <vector>
 
 #define DC_MAX_COVER_RANGE		31
 
@@ -267,7 +268,8 @@ static void CalculateCoverInRadiusAroundGridno(INT16 const sTargetGridNo, int se
 }
 
 
-static INT8 CalcCoverForGridNoBasedOnTeamKnownEnemies(SOLDIERTYPE const* const pSoldier, INT16 const sTargetGridNo, INT8 const bStance)
+// Optional admitted contact list is for disposable multiplayer QA only.
+static INT8 CalcCoverForGridNoWithKnowledge(SOLDIERTYPE const* const pSoldier, INT16 const sTargetGridNo, INT8 const bStance, const std::vector<const SOLDIERTYPE*>* admitted)
 {
 	// loop through all the enemies and determine the cover
 	INT32 iTotalCoverPoints = 0;
@@ -287,8 +289,9 @@ static INT8 CalcCoverForGridNoBasedOnTeamKnownEnemies(SOLDIERTYPE const* const p
 		INT8 const* const pbPublOL = gbPublicOpplist[OUR_TEAM] + pOpponent->ubID;
 
 		// if this opponent is unknown personally and publicly
-		if (*pbPersOL != SEEN_CURRENTLY && *pbPersOL != SEEN_THIS_TURN &&
-			*pbPublOL != SEEN_CURRENTLY && *pbPublOL != SEEN_THIS_TURN)
+		if (admitted ? std::find(admitted->begin(), admitted->end(), pOpponent)==admitted->end() :
+			(*pbPersOL != SEEN_CURRENTLY && *pbPersOL != SEEN_THIS_TURN &&
+			 *pbPublOL != SEEN_CURRENTLY && *pbPublOL != SEEN_THIS_TURN))
 		{
 			continue;
 		}
@@ -332,6 +335,22 @@ static INT8 CalcCoverForGridNoBasedOnTeamKnownEnemies(SOLDIERTYPE const* const p
 	}
 	return bPercentCoverForGridno;
 }
+
+static INT8 CalcCoverForGridNoBasedOnTeamKnownEnemies(SOLDIERTYPE const* const soldier, INT16 const grid, INT8 const stance)
+{
+    return CalcCoverForGridNoWithKnowledge(soldier,grid,stance,nullptr);
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// This calls the original game calculation, which may mutate its simulation.
+// Invoke ONLY in a disposable QA process. No network/public authority use.
+UINT8 CoopOriginalKnownCoverColourForProof(const SOLDIERTYPE* soldier, INT16 grid, INT8 stance, const std::vector<const SOLDIERTYPE*>& admitted)
+{
+    if(!soldier||grid<0||grid>=WORLD_MAX||soldier->bLevel!=0||admitted.empty())return 0;
+    const auto cover=CalcCoverForGridNoWithKnowledge(soldier,grid,stance,&admitted);
+    return cover<=20?1:cover<=40?2:cover<=60?3:cover<=80?4:5;
+}
+#endif
 
 
 static void AddCoverObjectToWorld(INT16 const sGridNo, UINT16 const usGraphic, BOOLEAN const fRoof)

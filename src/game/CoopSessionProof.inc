@@ -854,6 +854,36 @@ struct CoopSessionProof {
         out.close();if(!out)throw std::runtime_error("original virtual sight QA write failed");
         std::filesystem::rename(temp,target);qaSightProved.insert(slot);
     }
+    // Explicit, disposable copy only. Not a production query: geometry and
+    // hidden actor counterfactuals must be isolated before exposing colours.
+    std::set<int> qaCoverProved;
+    void qaOriginalCoverColours(int slot,const SOLDIERTYPE& viewer,const std::vector<const SOLDIERTYPE*>& admitted) {
+        const auto* destination=std::getenv("SC13_SESSION_QA_ORIGINAL_COVER_PATH");
+        if(!destination||qaCoverProved.count(slot)||!roomViewTracking||
+           gWorldSector.z!=0||viewer.bLevel!=0||viewer.bLife<OKLIFE||ownerSlot(viewer.ubProfile)!=slot)return;
+        const auto observed=CoopQueryObservedVisibility(const_cast<SOLDIERTYPE*>(&viewer));
+        const std::set<int> rooms(observed.rooms.begin(),observed.rooms.end());
+        const int centre=viewer.sGridNo,radius=4;
+        std::map<int,int> colours;
+        const auto start=Clock::now();
+        if(!admitted.empty())for(const int grid:observed.groundTiles){
+            if(grid<0||grid>=WORLD_MAX||std::abs(grid%WORLD_COLS-centre%WORLD_COLS)>radius||
+               std::abs(grid/WORLD_COLS-centre/WORLD_COLS)>radius||colours.count(grid))continue;
+            const auto room=GetRoom(grid);
+            if(room!=NO_ROOM&&!rooms.count(room))continue;
+            const auto colour=CoopOriginalKnownCoverColourForProof(&viewer,grid,ANIM_STAND,admitted);
+            if(colour<1||colour>5)throw std::runtime_error("invalid original cover colour");
+            colours.emplace(grid,colour);
+        }
+        if(!admitted.empty()&&colours.empty())return;
+        const auto micros=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+        std::filesystem::path target=std::filesystem::path(destination)/("qa-cover-"+std::to_string(slot));
+        auto temp=target;temp+=".tmp";
+        std::ofstream out(temp);out<<"qa-cover-1 "<<slot<<' '<<int(viewer.ubProfile)<<' '<<saveSeq<<' '<<GetWorldTotalSeconds()<<' '<<int(gWorldSector.x)<<' '<<int(gWorldSector.y)<<' '<<int(gWorldSector.z)<<' '<<centre<<' '<<radius<<' '<<admitted.size()<<' '<<colours.size()<<' '<<micros<<'\n';
+        for(const auto& [grid,colour]:colours)out<<grid<<' '<<colour<<'\n';
+        out.close();if(!out)throw std::runtime_error("original cover QA write failed");
+        std::filesystem::rename(temp,target);qaCoverProved.insert(slot);
+    }
     // Range-only query of one owned merc on its own currently observed ground.
     // No CTGT, no opponent lookup for the hypothetical target, no authority
     // mutation. The browser computes geometry against its admitted replica.
@@ -917,6 +947,14 @@ struct CoopSessionProof {
                 !gfTacticalDoHeliRun&&!gfFirstHeliRun&&!ARE_IN_FADE_IN()&&!gfFadeOut&&!own.empty();
             if(available) {
                 if(imp&&supported(*imp))qaVirtualSightColours(int(i+1),*imp);
+                if(std::getenv("SC13_SESSION_QA_ORIGINAL_COVER_PATH")&&imp&&supported(*imp)){
+                    std::vector<const SOLDIERTYPE*> contacts;
+                    CFOR_EACH_SOLDIER(s)if(supported(*s)&&s->ubID<=200&&s->bTeam==ENEMY_TEAM&&s->bLife>=OKLIFE&&
+                        s->bLastRenderVisibleValue!=-1&&std::any_of(own.begin(),own.end(),[&](const auto* viewer){return viewer->bOppList[s->ubID]==SEEN_CURRENTLY;}))
+                        contacts.push_back(s);
+                    qaOriginalCoverColours(int(i+1),*imp,contacts);
+                }
+
                 if(std::getenv("SC13_SESSION_QA_VISIBLE_CONTACTS")){
                     // Discarded QA only: compare already authorized
                     // original current contact to renderer admission.
