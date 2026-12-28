@@ -26,6 +26,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const own=(s,id)=>s.state?.actors.find(a=>a.owner===s.view&&a.id===id);
   const initialLife=new Map(initial.flatMap(s=>(s.state?.privates??[]).map(p=>[s.view+':'+p.profile,p.life])));
   const rescue=process.env.SOURCREAM_COOP_INTEGRATED_HELP_MANEUVER==='1';
+  const aidThreshold=Number(process.env.SOURCREAM_COOP_INTEGRATED_AID_THRESHOLD??10);assert(Number.isInteger(aidThreshold)&&aidThreshold>=1&&aidThreshold<=10);
   let reportedHelp=null;
   if(rescue){
    for(const ownView of initial){
@@ -366,9 +367,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    // Each decision is read only from the current player's own authorized
    // view. Shared data here is only the public turn and generation.
    const ownRoster=both[turn.owner-1].state?.privates??[];
-   const treatmentNeeded=ownRoster.some(p=>p.life>0&&p.condition?.bleeding>=10);
+   const treatmentNeeded=ownRoster.some(p=>p.life>0&&p.condition?.bleeding>=aidThreshold);
    const ownIds=ownRoster.filter(p=>p.life>=15&&p.ap>0&&(p.condition?.available!==false||p.condition?.pausedMove===true)&&!p.condition?.servicing)
-     .sort((x,y)=>treatmentNeeded?(Number(y.condition?.bleeding>=10&&y.inventory.some(i=>[201,202].includes(i.item)))-Number(x.condition?.bleeding>=10&&x.inventory.some(i=>[201,202].includes(i.item)))||Number(y.inventory.some(i=>[201,202].includes(i.item)))-Number(x.inventory.some(i=>[201,202].includes(i.item)))||x.profile-y.profile):x.profile-y.profile).map(p=>p.profile);
+     .sort((x,y)=>treatmentNeeded?(Number(y.condition?.bleeding>=aidThreshold&&y.inventory.some(i=>[201,202].includes(i.item)))-Number(x.condition?.bleeding>=aidThreshold&&x.inventory.some(i=>[201,202].includes(i.item)))||Number(y.inventory.some(i=>[201,202].includes(i.item)))-Number(x.inventory.some(i=>[201,202].includes(i.item)))||x.profile-y.profile):x.profile-y.profile).map(p=>p.profile);
    for(const id of (process.env.SOURCREAM_COOP_INTEGRATED_END_TURN_ONLY==='1'?[]:ownIds)){
     let state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
     if(!await chooseActor(page,id,turnKey)){
@@ -399,7 +400,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      if(c?.gameRounds>=0){const held=p.inventory.find(x=>x.slot===5);if(held)remembered.set(state.view+':'+id,held.item);}
      // Original game inventory/aid controls, only when presented as
      // available for the selected merc. No synthetic changes.
-     const injured=(state.state?.privates??[]).filter(q=>q.life>0&&q.condition?.bleeding>=10&&!q.condition?.servicing)
+     const injured=(state.state?.privates??[]).filter(q=>q.life>0&&q.condition?.bleeding>=aidThreshold&&!q.condition?.servicing)
         .sort((x,y)=>y.condition.bleeding-x.condition.bleeding||x.life-y.life)[0];
      if(injured){
       const patient=own(state,injured.profile),kit=p.inventory.find(x=>[201,202].includes(x.item)&&x.count===1&&x.slot!==5);
@@ -438,7 +439,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
         }
         if(near)continue;
        }
-       if(patient.id===id&&injured.condition.bleeding>=10)break;
+       if(patient.id===id&&injured.condition.bleeding>=aidThreshold)break;
       }
      }
      if(c?.gameRounds===0&&c.reloadPocket>=6&&await page.locator('#replica-reload').isEnabled()){

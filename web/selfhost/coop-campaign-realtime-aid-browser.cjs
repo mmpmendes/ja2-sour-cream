@@ -18,8 +18,9 @@ const fs=require('node:fs');
    await a.locator('#replica-comms').click();const received=a.locator('#chat-log').getByText(msg,{exact:true});await received.waitFor();reportedGrid=Number((await received.textContent()).match(/célula (\d+)/)[1]);await a.getByRole('button',{name:'Fechar',exact:true}).click();
    console.log('PASS original communication from injured owner to medical ally');
   }
-  await a.locator('#replica-actor').selectOption(String(helper.profile));await a.locator('#canvas').scrollIntoViewIfNeeded();
-  await a.waitForFunction(id=>{const s=window.coopReplica.get();return s.selectedProfile===id&&s.lastDraw&&s.state&&s.lastDraw.rev===s.state.rev&&s.lastDraw.x===s.camera.x&&s.lastDraw.y===s.camera.y&&!s.request&&!s.commandBusy;},helper.profile,{timeout:15000});
+  const priorDraw=(await view(a)).lastDraw?.seq??0;
+  await a.locator('#replica-squad-cards [data-profile="'+helper.profile+'"]').click();await a.locator('#canvas').scrollIntoViewIfNeeded();
+  await a.waitForFunction(({id,prior})=>{const s=window.coopReplica.get();return s.selectedProfile===id&&s.lastDraw&&s.state&&s.lastDraw.rev===s.state.rev&&s.lastDraw.seq>prior&&!s.request&&!s.commandBusy;},{id:helper.profile,prior:priorDraw},{timeout:20000});
   const dist=(x,y)=>Math.abs(x%160-y%160)+Math.abs(Math.floor(x/160)-Math.floor(y/160)),attempted=new Set(),actions=[];
   const settled=async(before)=>{await a.waitForFunction(prev=>{const s=window.coopReplica.get();return s.lastCommand&&s.lastCommand.requestId!==prev;},before.lastCommand?.requestId??null,{timeout:120000});const s=await view(a);assert(s.world===manifest.world);actions.push(s.lastCommand);return s;};
   if(selfMedic&&!helper.condition.aidKit){
