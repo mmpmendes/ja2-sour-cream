@@ -224,6 +224,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       const name='guided-'+i+'-'+s.view+'-'+p.profile+'.png';
       await canvas.screenshot({path:artifact+'/'+name});
       const box=await canvas.boundingBox();
+      if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&await page.locator('#replica-sight').isVisible()&&await page.locator('#replica-sight').isEnabled()){
+       const pos=await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},own(v,p.profile).grid);
+       if(pos){await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
+        try{await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:5000});await canvas.screenshot({path:artifact+'/'+name.replace('.png','-sight.png')});}
+        catch(e){if(e.name!=='TimeoutError')throw e;}
+        finally{await page.keyboard.up('End');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0,{},{timeout:10000});}
+        const unchanged=await view(page);assert.equal(unchanged.generation,v.generation);assert.equal(unchanged.world,v.world);
+       }
+      }
       // Only the ordinary local door selector offers interactions. The
       // external player cannot invent a grid or inspect hidden locks.
       const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
