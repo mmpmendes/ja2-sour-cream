@@ -4,9 +4,11 @@
 <p id="replica-intro">Prova local: apresentação independente a partir da projeção autorizada, sem gravações da campanha no browser. Comandos de postura apenas quando a prova de comandos está ativa.</p>
 <section id="replica-setup"><label for="replica-folder">Dados locais do jogo</label><input id="replica-folder" type="file" webkitdirectory multiple disabled><button id="replica-server" disabled>Usar dados do servidor</button><button id="replica-start" disabled>Entrar na vista</button></section>
 <p id="replica-status" role="status">A preparar renderizador…</p>
+<details id="replica-shortcuts" hidden><summary>Atalhos de teclado</summary><p>Personaliza os atalhos já disponíveis nesta vista. As restantes teclas originais ficam reservadas.</p><div id="replica-shortcut-fields"></div><button id="replica-shortcut-reset" type="button">Restaurar atalhos originais</button><p id="replica-shortcut-status" role="status"></p></details>
 <div id="replica-shell"><section id="replica-map-panel" aria-label="Mapa tático">
 <div id="replica-stage" hidden><canvas id="canvas" tabindex="0"></canvas></div>
 <section id="replica-controls" hidden aria-label="Câmara local"><button id="pan-left">←</button><button id="pan-right">→</button><button id="pan-up">↑</button><button id="pan-down">↓</button><button id="replica-reconnect" hidden>Voltar a ligar</button><button id="replica-comms" hidden>Comunicações</button><label id="replica-observe-label" hidden>Perspetiva <select id="replica-observe"><option value="0">A minha equipa</option></select></label><button id="replica-exit">Voltar ao lobby</button></section>
+
 </section><aside id="replica-action-panel" aria-label="Painel tático da equipa">
 <div id="replica-squad-cards" aria-label="Equipa própria" role="group" hidden></div>
 <label id="replica-actor-label" hidden>Mercenário próprio <select id="replica-actor"></select></label><p id="replica-identity"></p><p id="replica-inventory"></p><p id="replica-noise" role="status" hidden></p><p id="replica-target-hint" role="status" hidden></p>

@@ -26,6 +26,7 @@ sealed partial class CoopLobby
         foreach(var (url,name,type) in new[]{
             ("/coop/replica.mjs","coop-replica.mjs","text/javascript"),
             ("/coop/projection.mjs","coop-projection.mjs","text/javascript"),
+            ("/coop/shortcuts.mjs","coop-shortcuts.mjs","text/javascript"),
             ("/coop/replica.css","coop-replica.css","text/css")})
             app.MapGet(url,(HttpContext http)=>Browser(http,false) is null?Results.Unauthorized():Results.Content(Resource(name),type+"; charset=utf-8"));
     }

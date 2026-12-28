@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="coop.html;coop.mjs;coop.css;coop-replica.html;coop-replica.mjs;coop-replica.css;coop-projection.mjs;coop-communications.mjs" />
+    <EmbeddedResource Include="coop.html;coop.mjs;coop.css;coop-replica.html;coop-replica.mjs;coop-replica.css;coop-projection.mjs;coop-communications.mjs;coop-shortcuts.mjs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />

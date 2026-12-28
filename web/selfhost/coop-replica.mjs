@@ -1,3 +1,4 @@
+import {actions as shortcutActions,defaults as shortcutDefaults,availableKeys,loadBindings,saveBindings,labelForKey,bindingConflict,actionForEvent} from '/coop/shortcuts.mjs';
 import {applyProjection,encodeFrame,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
 import {gameRoot,planFolder,importFolder,importRemote} from '/import.mjs';
 const $=id=>document.getElementById(id);
@@ -14,6 +15,7 @@ function itemLabel(id){
 }
 const slotLabel=slot=>({0:'Capacete',1:'Colete',2:'Calças',3:'Cabeça 1',4:'Cabeça 2',5:'Mão principal',6:'Mão secundária'})[slot]??('Bolso '+slot);
 
+let shortcutBindings=shortcutDefaults();
 let account,ready=false,selected=false,started=false,busy=false,engineReady=null,socket=null,state=null,view=null,profile=null,epoch=null,lastRev=0,frameSeq=0,camera=null,lastDraw=null,frames=0,deltas=0,snapshots=0,resyncs=0,error=null,desired=true,skipNext=false;
 let selectedProfile=null,localSector=[9,1,0];
 let generation=0,commandEnabled=false,motionEnabled=false,lootEnabled=false,moneyEnabled=false,allPresent=false,commandReady=false,request=null,retry=false,lastCommand=null,dropReply=false;
@@ -106,7 +108,7 @@ const commandPanel=()=>{
  const active=canAct()&&!teamWalk&&!teamMode;
  const teamBtn=$('replica-team-walk'),teamCancel=$('replica-team-cancel');
  teamBtn.hidden=!teamAvailable();teamBtn.disabled=!(canAct()&&!teamWalk&&teamAvailable());teamBtn.setAttribute('aria-pressed',String(teamMode));
- teamBtn.textContent=teamMode?'Selecionar todos (=)':'Mover equipa (=)';
+ teamBtn.textContent=(teamMode?'Selecionar todos':'Mover equipa')+' ('+labelForKey(shortcutBindings.team)+')';
  teamCancel.hidden=!teamWalk&&!teamMode;teamCancel.disabled=!teamWalk&&!teamMode;
 
  $("replica-end-turn").hidden=!hostile||!round;$("replica-end-turn").disabled=!(active&&round?.owner===view);$("replica-end-turn").textContent=round?.interrupt?"Terminar interrupção":"Terminar turno";
@@ -172,6 +174,37 @@ const controls=()=>{ $('replica-folder').disabled=!ready||started||busy;$('repli
 function fail(e){error=String(e);say(error);$('replica-stage').hidden=true;}
 const identity=await fetch('/api/auth/session',{cache:'no-store'});if(!identity.ok)throw Error('Sessão inválida');
 account=(await identity.json()).id;
+shortcutBindings=loadBindings(localStorage,account);
+const shortcutPanel=$('replica-shortcuts'),shortcutStatus=$('replica-shortcut-status');
+function syncShortcutFields(){
+ for(const [id,a] of Object.entries(shortcutActions)){
+  const binding=shortcutBindings[id],key=labelForKey(binding);
+  $('shortcut-'+id).value=binding;
+  $(a.button).title=a.label+' ('+key+')';
+  $(a.button).setAttribute('aria-keyshortcuts',binding.startsWith('shift+')?'Shift+'+binding.slice(6).toUpperCase():binding.toUpperCase());
+ }
+ if(state)commandPanel();
+}
+for(const [id,a] of Object.entries(shortcutActions)){
+ const label=document.createElement('label'),select=document.createElement('select');
+ label.textContent=a.label;select.id='shortcut-'+id;select.setAttribute('aria-label',a.label);
+ for(const key of availableKeys())select.add(new Option(labelForKey(key),key));
+ select.addEventListener('change',()=>{
+  const key=select.value,conflict=bindingConflict(shortcutBindings,id,key);
+  if(conflict){shortcutStatus.textContent='Conflito: '+labelForKey(key)+' já está atribuído a '+shortcutActions[conflict].label+'.';syncShortcutFields();return;}
+  const next={...shortcutBindings,[id]:key};
+  if(!saveBindings(localStorage,account,next)){shortcutStatus.textContent='Não foi possível guardar a configuração.';syncShortcutFields();return;}
+  shortcutBindings=next;syncShortcutFields();shortcutStatus.textContent='Atalho guardado neste browser.';
+ });
+ label.append(select);$('replica-shortcut-fields').append(label);
+}
+$('replica-shortcut-reset').addEventListener('click',()=>{
+ const next=shortcutDefaults();
+ if(!saveBindings(localStorage,account,next)){shortcutStatus.textContent='Não foi possível guardar a configuração.';return;}
+ shortcutBindings=next;syncShortcutFields();shortcutStatus.textContent='Atalhos originais restaurados.';
+});
+syncShortcutFields();shortcutPanel.hidden=false;
+
 requestKey='sc13-command:'+account+':'+campaign;
 try{
  const saved=JSON.parse(sessionStorage.getItem(requestKey)||'null');
@@ -433,10 +466,22 @@ $('canvas').addEventListener('pointerup',e=>{
  queueLocomotion('walk',{grid});
 });
 $('replica-team-walk').addEventListener('click',selectTeamAll);
+// Preserve the original overlay modifier context even before overlays are
+// implemented in this replica: equals must never select the team in that mode.
+const overlayKeys=new Set();
 window.addEventListener('keydown',e=>{
- if(e.key!=='='||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.target?.closest?.('input,textarea,select,[contenteditable=true]')||!teamAvailable()||!canAct()||teamWalk)return;
- e.preventDefault();e.stopPropagation();selectTeamAll();
+ const editing=!!e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),#replica-shortcuts');
+ if(!editing&&(e.key==='Delete'||e.key==='End')&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey)overlayKeys.add(e.key);
+ const id=actionForEvent(shortcutBindings,e,{overlayHeld:overlayKeys.size>0,editing});
+ if(!id||!canAct()||teamWalk||npcView?.active||surrenderView)return;
+ const button=$(shortcutActions[id].button);
+ if(button.disabled||button.hidden||button.closest('[hidden]')||id==='team'&&!teamAvailable())return;
+ e.preventDefault();e.stopPropagation();button.click();
 },true);
+window.addEventListener('keyup',e=>overlayKeys.delete(e.key),true);
+window.addEventListener('blur',()=>overlayKeys.clear());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)overlayKeys.clear();});
+
 $('replica-team-cancel').addEventListener('click',()=>{stopTeamWalk('Deslocações ainda não enviadas canceladas.');commandPanel();});
 for(const id of ['replica-drop-pocket','replica-pickup-pocket','replica-ground'])$(id).addEventListener('change',commandPanel);
 $('replica-drop').addEventListener('click',()=>{if(!$('replica-drop').disabled)queueCommand('drop',{pocket:Number($('replica-drop-pocket').value)});});

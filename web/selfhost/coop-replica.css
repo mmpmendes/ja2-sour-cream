@@ -64,3 +64,11 @@ body.replica-active #replica-inventory:empty{display:none}
  #replica-controls{gap:.35rem}
  #replica-squad-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Integrated keyboard preferences, local to the authenticated player. */
+#replica-shortcuts{margin-top:.5rem;padding:.5rem;border:1px solid #827351;background:#242a20;color:#eee2c3;font-size:.85rem}
+#replica-shortcuts summary{cursor:pointer;color:#d4be86}
+#replica-shortcut-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.5rem;margin:.5rem 0}
+#replica-shortcut-fields label{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
+#replica-shortcuts select,#replica-shortcuts button{background:#353a2d;color:#eee2c3;border:1px solid #93805a;font:inherit;padding:.35rem}
+#replica-shortcut-status{margin:.4rem 0 0;color:#e0bb70}

@@ -17,6 +17,17 @@ const fs=require('node:fs');
    try{
     await page.goto(base+'/coop');log('lobby');
     await page.locator('article').filter({has:page.getByRole('heading',{name:'Integrated campaign QA'})}).getByRole('link',{name:'Vista tática local (prova)'}).click();log('replica');
+    if(process.env.SC13_SHORTCUTS_CASE==='1'){
+     await page.locator('#replica-shortcuts summary').click();
+     const team=page.locator('#shortcut-team'),crouch=page.locator('#shortcut-crouch'),status=page.locator('#replica-shortcut-status');
+     assert.equal(await team.inputValue(),'=');assert.equal(await crouch.inputValue(),'c');
+     if(i===0){
+      await team.selectOption('c');assert.equal(await team.inputValue(),'=');assert.match(await status.textContent(),/Conflito/);
+      await team.selectOption('shift+q');assert.equal(await team.inputValue(),'shift+q');assert.match(await status.textContent(),/guardado/);
+      await page.reload();await page.locator('#replica-shortcuts summary').click();assert.equal(await team.inputValue(),'shift+q');
+     }
+     await page.locator('#replica-shortcuts summary').click();
+    }
     await page.locator('#replica-folder').waitFor({timeout:30000});
     await page.waitForFunction(()=>!document.querySelector('#replica-folder').disabled,{},{timeout:120000});log('folder ready');
     await page.locator('#replica-folder').setInputFiles(data,{timeout:120000});log('files selected');
@@ -30,6 +41,30 @@ const fs=require('node:fs');
   for(const [i,page] of pages.entries()){
    try{await page.getByText(/Ligados: 2\/2/).waitFor({timeout:60000});}
    catch(e){console.log('Layout presence failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error})));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false});throw e;}
+  }
+  if(process.env.SC13_SHORTCUTS_CASE==='1'){
+   const [a,b]=pages,view=p=>p.evaluate(()=>window.coopReplica.get()),initial=await Promise.all(pages.map(view));
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.round&&!s.error));
+   const aTeam=a.locator('#replica-team-walk'),bTeam=b.locator('#replica-team-walk');
+   assert.equal(await aTeam.getAttribute('aria-keyshortcuts'),'Shift+Q');assert.equal(await bTeam.getAttribute('aria-keyshortcuts'),'=');
+   assert(await aTeam.isEnabled());assert(await bTeam.isEnabled());
+   await a.locator('#canvas').focus();await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');
+   await a.keyboard.press('Shift+Q');assert.equal(await aTeam.getAttribute('aria-pressed'),'true');assert.equal(await bTeam.getAttribute('aria-pressed'),'false');
+   const own=initial[0].state.privates.map(p=>p.profile);
+   assert.equal(await a.locator('#replica-squad-cards .replica-merc-card[aria-pressed=true]').count(),own.filter(id=>initial[0].state.privates.some(p=>p.profile===id&&p.life>=15&&p.condition.available&&!p.condition.collapsed&&!p.condition.servicing)).length);
+   await a.locator('#replica-team-cancel').click();
+   await a.locator('#replica-shortcuts summary').click();await a.locator('#shortcut-team').focus();await a.keyboard.press('Shift+Q');
+   assert.equal(await aTeam.getAttribute('aria-pressed'),'false');
+   await a.locator('#replica-shortcut-reset').click();assert.equal(await aTeam.getAttribute('aria-keyshortcuts'),'=');
+   await a.locator('#replica-shortcuts summary').click();await a.locator('#canvas').focus();
+   await a.keyboard.down('Delete');await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');await a.keyboard.up('Delete');
+   await a.keyboard.down('End');await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'false');await a.keyboard.up('End');
+   await a.keyboard.press('=');assert.equal(await aTeam.getAttribute('aria-pressed'),'true');await a.locator('#replica-team-cancel').click();
+   await b.locator('#canvas').focus();await b.keyboard.press('=');assert.equal(await bTeam.getAttribute('aria-pressed'),'true');await b.locator('#replica-team-cancel').click();
+   const final=await Promise.all(pages.map(view));assert(final.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.request&&!s.lastCommand));
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,shortcuts:true}));
+   console.log('PASS original configurable keyboard selection, conflict rejection, reload persistence, per-player isolation, overlay key reservation and no game state change');
+   return;
   }
   await pages[1].setViewportSize({width:390,height:844});
   const touch=await pages[1].context().newCDPSession(pages[1]);
