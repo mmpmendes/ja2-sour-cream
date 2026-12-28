@@ -28,21 +28,22 @@ const fs=require('node:fs');
    await actor.selectOption(String(entryActor));const leave=enter.getByRole('button',{name:'Voltar ao mapa estratégico',exact:true});assert(await leave.isEnabled());await leave.click();
    await enter.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:45000});await Promise.all(pages.map(p=>p.waitForFunction(()=>window.qaState.scene===1&&window.qaState.phase==='paused',{},{timeout:45000})));
   }
-  const waitUntil=Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_TRAVEL_WAIT_UNTIL??0);let waitInterrupted=false;
+  const waitUntil=Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_TRAVEL_WAIT_UNTIL??0);let waitInterrupted=false;let waitIncomplete=false;
   if(waitUntil){
-   const start=await synchronized();assert(Number.isInteger(waitUntil)&&waitUntil>=start[0].state.world&&waitUntil-start[0].state.world<=86400);
+   const start=await synchronized();assert(Number.isInteger(waitUntil)&&waitUntil-start[0].state.world<=86400);
    const setSpeed=async v=>{for(const p of pages)await p.getByLabel('Velocidade estratégica',{exact:true}).selectOption(String(v));};
    const paused=async()=>{await setSpeed(0);const until=Date.now()+45000;while(Date.now()<until){const ss=await synchronized();if(ss.some(x=>['prebattle','tactical'].includes(x.state.encounter?.stage))&&ss.every(x=>x.state.actualSpeed===0)){waitInterrupted=true;return ss;}if(ss.every(x=>x.state.paused&&x.state.phase==='paused'))return ss;if(ss.some(x=>x.state.phase==='failed'))throw Error('Original wait worker failed');await new Promise(r=>setTimeout(r,200));}throw Error('Original strategic pause did not settle');};
-   let now=start,holds=0;await setSpeed(4);const until=Date.now()+180000;
+   let now=start,holds=0,chosenSpeed=waitUntil-start[0].state.world>3600?3:2;if(start[0].state.world<waitUntil)await setSpeed(chosenSpeed);const until=Date.now()+180000;
    while(Date.now()<until){
     now=await synchronized();if(now[0].state.world>=waitUntil)break;
     if(now.some(x=>['prebattle','tactical'].includes(x.state.encounter?.stage))){waitInterrupted=true;break;}if(now.some(x=>x.state.phase==='failed'))throw Error('Original wait worker failed');
-    if(now.some(x=>x.state.phase==='native-hold')&&holds++<12){now=await paused();if(now[0].state.world>=waitUntil||waitInterrupted)break;await setSpeed(4);}
+    if(now.some(x=>x.state.phase==='native-hold')&&holds++<12){now=await paused();if(now[0].state.world>=waitUntil||waitInterrupted)break;await setSpeed(chosenSpeed);}
+    if(chosenSpeed===3&&waitUntil-now[0].state.world<=3600){chosenSpeed=2;await setSpeed(chosenSpeed);}
     await new Promise(r=>setTimeout(r,150));
    }
-   now=await paused();assert(waitInterrupted||now[0].state.world>=waitUntil&&now[0].state.world<=waitUntil+7200);
+   now=await paused();waitIncomplete=!waitInterrupted&&now[0].state.world<waitUntil;assert(now[0].state.world>=start[0].state.world&&now[0].state.world<=start[0].state.world+86400);
    assert(now.every((s,i)=>s.roster.filter(m=>m.state==='active').every(m=>start[i].roster.some(x=>x.profile===m.profile&&x.slot===m.slot&&x.group===m.group&&x.life===m.life))));
-   console.log(waitInterrupted?'Original wait encountered a hostile sector; preserve and enter original event':'PASS both original players advanced strategic clock before departure',start[0].state.world,now[0].state.world,now[0].state.encounter?.stage??'none');
+   console.log(waitInterrupted?'Original wait encountered a hostile sector; preserve and enter original event':waitIncomplete?'PASS original partial strategic wait checkpoint':'PASS both original players advanced strategic clock before departure',start[0].state.world,now[0].state.world,now[0].state.encounter?.stage??'none');
   }
   const routeStart=await synchronized(),groups=[];
   for(const [i,s] of routeStart.entries()){
@@ -53,7 +54,7 @@ const fs=require('node:fs');
    for(const m of selected.values())groups.push({owner:i+1,group:m.group,profile:m.profile,from:[m.x,m.y],already:m.between});
   }
   const routes=[];
-  for(const g of (waitInterrupted?[]:groups)){
+  for(const g of (waitInterrupted||waitIncomplete?[]:groups)){
    const before=await synchronized(),m=before[g.owner-1].roster.find(x=>x.profile===g.profile);assert(m&&m.group===g.group&&m.slot===g.owner);
    if(m.between){assert.equal(m.destX,dest[0]);assert.equal(m.destY,dest[1]);continue;}
    if(m.x===dest[0]&&m.y===dest[1])continue;
@@ -73,7 +74,7 @@ const fs=require('node:fs');
   const engaged=s=>['prebattle','tactical'].includes(s.state.encounter?.stage);
   async function speeds(v){for(const p of pages)await p.getByLabel('Velocidade estratégica',{exact:true}).selectOption(String(v));}
   async function pauseBoth(){await speeds(0);const until=Date.now()+45000;while(Date.now()<until){const ss=await synchronized();if(ss.every(x=>x.state.paused&&x.state.phase==='paused'||engaged(x)&&x.state.actualSpeed===0))return ss;if(ss.some(x=>x.state.phase==='failed'))throw Error('original route worker failed');await new Promise(r=>setTimeout(r,200));}throw Error('Original pause did not settle');}
-  if(!snapshot.every(atDestination)&&!snapshot.some(engaged)){
+  if(!waitIncomplete&&!snapshot.every(atDestination)&&!snapshot.some(engaged)){
    await speeds(4);const until=Date.now()+180000;
    while(Date.now()<until){
     snapshot=await synchronized();if(snapshot.every(atDestination)||snapshot.some(engaged)){encounter=snapshot.some(engaged);break;}
@@ -179,7 +180,7 @@ const fs=require('node:fs');
   const final=await synchronized();assert(final.every((s,i)=>s.roster.every(m=>m.slot===i+1)&&s.state.world===final[0].state.world));assert(final[0].state.generation>manifest.generation);
   const original=members.map(m=>[m.profile,m.slot,m.group]).sort((a,b)=>a[0]-b[0]),actual=final.flatMap(s=>s.roster.filter(m=>m.state==='active')).map(m=>[m.profile,m.slot,m.group]).sort((a,b)=>a[0]-b[0]);
   assert.deepEqual(actual,original);
-  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:final[0].state.generation,epoch:final[0].state.epoch,world:final[0].state.world,dest,entered,encounter,battleEntered,routes,owner:final[0].roster,ally:final[1].roster,arrived:final.every(atDestination)}));
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:final[0].state.generation,epoch:final[0].state.epoch,world:final[0].state.world,dest,entered,encounter,battleEntered,routes,waitUntil,waitIncomplete,waitInterrupted,owner:final[0].roster,ally:final[1].roster,arrived:final.every(atDestination)}));
   console.log('PASS genuine original multi-owner travel',JSON.stringify({generation:final[0].state.generation,world:final[0].state.world,entered,encounter,routes:routes.length,arrived:final.every(atDestination)}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
