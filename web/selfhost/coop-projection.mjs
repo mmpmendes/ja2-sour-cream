@@ -96,6 +96,20 @@ export function validateSightRanges(s,view,selected,context,reply){
 // Presentation primitive, not a visibility calculation or game command.
 // The future query response must be authenticated and tied to the exact
 // scene revision. Only bounded colour classes enter the local renderer.
+// Preview only routes entirely contained in fresh, admitted ground and
+// locally visible geometry. No partial paths or hidden-detour hints.
+export function localPathTiles(origin,target,radius,path,cells,visible){
+ if(!int(origin,0,25599)||!int(target,0,25599)||!int(radius,4,11)||!Array.isArray(path)||path.length<1||path.length>32||
+    path.at(-1)!==target||new Set([origin,...path]).size!==path.length+1)return [];
+ const ranges=new Map(cells.map(c=>[c.grid,c.range])),x=origin%160,y=Math.floor(origin/160);
+ let prev=origin;
+ for(const grid of path){
+  if(!int(grid,0,25599)||Math.abs(grid%160-prev%160)>1||Math.abs(Math.floor(grid/160)-Math.floor(prev/160))>1||
+     Math.abs(grid%160-x)>radius||Math.abs(Math.floor(grid/160)-y)>radius||!ranges.has(grid)||![2,3,5].includes(visible(grid,ranges.get(grid))))return [];
+  prev=grid;
+ }
+ return path.map((grid,i)=>({grid,colour:i===path.length-1?3:5}));
+}
 export function encodeColourOverlayFrame(s,profile,view,seq,x,y,selected,context,overlay,knownDoors=s.doors??[],knownRooms=s.rooms??null){
  const base=encodeFrame(s,profile,view,seq,x,y,selected,knownDoors,knownRooms);
  check(s.v===2&&s.sector[2]===0&&context&&int(context.epoch,1,Number.MAX_SAFE_INTEGER)&&int(context.generation,0,Number.MAX_SAFE_INTEGER),'invalid overlay context');

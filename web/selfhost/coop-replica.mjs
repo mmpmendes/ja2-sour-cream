@@ -1,5 +1,5 @@
 import {actions as shortcutActions,defaults as shortcutDefaults,availableKeys,loadBindings,saveBindings,labelForKey,bindingConflict,actionForEvent,bindingForEvent} from '/coop/shortcuts.mjs';
-import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
+import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,localPathTiles,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
 import {gameRoot,planFolder,importFolder,importRemote} from '/import.mjs';
 const $=id=>document.getElementById(id);
 const campaign=location.pathname.split('/').at(-1);
@@ -121,6 +121,7 @@ const commandPanel=()=>{
  const active=canAct()&&!teamWalk&&!teamMode;
  const sightButton=$('replica-sight');sightButton.hidden=!sightViewEnabled||!!observeSlot||state?.sector?.[2]!==0;sightButton.disabled=!sightAvailable();sightButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='los'));sightButton.textContent='Linha de visão ('+labelForKey(shortcutBindings.sight)+')';
  const coverButton=$('replica-cover');coverButton.hidden=!coverViewEnabled||!!observeSlot||state?.sector?.[2]!==0;coverButton.disabled=!sightAvailable('cover');coverButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='cover'));coverButton.textContent='Cobertura ('+labelForKey(shortcutBindings.cover)+')';
+ const pathButton=$('replica-path');pathButton.hidden=!sightViewEnabled||!roomViewEnabled||!!observeSlot||state?.sector?.[2]!==0||typeof Module._sc13ReplicaV2KnownPath!=='function';pathButton.disabled=!sightAvailable('path');pathButton.setAttribute('aria-pressed',String(sightActive&&sightMode==='path'));
  $('replica-sight-status').hidden=!sightActive;
 
  const teamBtn=$('replica-team-walk'),teamCancel=$('replica-team-cancel');
@@ -258,6 +259,7 @@ $('replica-server').addEventListener('click',async()=>{
  }catch(e){fail(e);}finally{busy=false;controls();}
 });
 function sightAvailable(mode="los"){
+ if(mode==="path"&&(!roomViewEnabled||!canAct()||teamMode||typeof Module._sc13ReplicaV2KnownPath!=="function"||typeof Module._sc13ReplicaV2PathGrid!=="function"))return false;
  return sightViewEnabled&&(mode!=="cover"||coverViewEnabled&&typeof Module._sc13ReplicaV2KnownTileCover==="function")&&!observeSlot&&state?.v===2&&state.sector?.[2]===0&&commandReady&&allPresent&&!commandBusy&&!request&&!teamWalk&&!npcBusy&&!npcView?.active&&!surrenderView&&
    socket?.readyState===WebSocket.OPEN&&state.privates.some(p=>p.profile===selectedProfile&&p.life>=15&&!p.condition?.collapsed);
 }
@@ -266,13 +268,13 @@ function sightMatches(){
 }
 function stopSight(){
  const was=sightActive||sightPacket;sightActive=false;sightKey=null;sightPacket=null;sightPending=false;sightTicket++;sightLastFetch=0;sightPaintedCentre=null;sightMode='los';
- if(was){$('replica-sight-status').hidden=true;$('replica-sight').setAttribute('aria-pressed','false');$('replica-cover').setAttribute('aria-pressed','false');render();}
+ if(was){$('replica-sight-status').hidden=true;$('replica-sight').setAttribute('aria-pressed','false');$('replica-cover').setAttribute('aria-pressed','false');$('replica-path').setAttribute('aria-pressed','false');render();}
 }
 function beginSight(key=null,mode='los'){
  if(!sightAvailable(mode)||sightActive&&sightMode===mode)return;
  if(sightActive)stopSight();
- lookMode=false;sightActive=true;sightMode=mode;sightKey=key;mapPointer=null;$(mode==='cover'?'replica-cover':'replica-sight').setAttribute('aria-pressed','true');$('replica-sight-status').hidden=false;
- $('replica-sight-status').textContent=(mode==='cover'?'Cobertura estimada no terreno observado':'Linha de visão no terreno observado')+' · raio '+sightRadius;
+ lookMode=false;sightActive=true;sightMode=mode;sightKey=key;mapPointer=null;$(mode==='path'?'replica-path':mode==='cover'?'replica-cover':'replica-sight').setAttribute('aria-pressed','true');$('replica-sight-status').hidden=false;
+ $('replica-sight-status').textContent=(mode==='path'?'Percurso estimado: aponta para o terreno (Esc para sair)':mode==='cover'?'Cobertura estimada no terreno observado':'Linha de visão no terreno observado')+' · raio '+sightRadius;
  refreshSight();
 }
 async function refreshSight(){
@@ -329,23 +331,34 @@ function draw(){
  };
  const localAlreadyCurrent=lastDraw?.rev===frame.rev&&lastDraw?.selected===selectedProfile&&lastDraw?.observed===0&&lastDraw?.x===pos.x&&lastDraw?.y===pos.y;
  const base=()=>drawFrame(observeSlot?encodeObservationFrame(frame,observeSlot,seq,pos.x,pos.y,observeRooms):encodeFrame(frame,profile,view,seq,pos.x,pos.y,selectedProfile??profile,known,knownRooms));
- const isCover=sightMode==='cover',willDrawSight=sightActive&&sightMatches()&&typeof Module._sc13ReplicaV2KnownTileSight==='function'&&(!isCover||typeof Module._sc13ReplicaV2KnownTileCover==='function');
+ const isPath=sightMode==='path',isCover=sightMode==='cover',willDrawSight=sightActive&&sightMatches()&&typeof Module._sc13ReplicaV2KnownTileSight==='function'&&(!isCover||typeof Module._sc13ReplicaV2KnownTileCover==='function');
  let drewBase=false,drawnSight=[];
  if(!willDrawSight||!localAlreadyCurrent||isCover){base();drewBase=true;}
  if(willDrawSight){
   const centre=sightCentre();sightPaintedCentre=centre;
   if(centre!==null){
    const cx=centre%160,cy=Math.floor(centre/160);
-   drawnSight=sightPacket.cells.filter(c=>Math.abs(c.grid%160-cx)<=sightRadius&&Math.abs(Math.floor(c.grid/160)-cy)<=sightRadius)
+   if(isPath){
+    const origin=sightPacket.center;
+    // Query only a bounded local path, with no request to the authoritative engine.
+    if(sightPointer&&sightPacket.cells.some(c=>c.grid===centre)&&Math.abs(centre%160-origin%160)<=sightRadius&&Math.abs(Math.floor(centre/160)-Math.floor(origin/160))<=sightRadius){
+     const count=Module._sc13ReplicaV2KnownPath(selectedProfile,centre,sightRadius);
+     if(Number.isInteger(count)&&count>0&&count<=32){
+      const route=Array.from({length:count},(_,i)=>Module._sc13ReplicaV2PathGrid(i));
+      drawnSight=localPathTiles(origin,centre,sightRadius,route,sightPacket.cells,(grid,range)=>Module._sc13ReplicaV2KnownTileSight(selectedProfile,grid,range));
+     }
+    }
+   }else drawnSight=sightPacket.cells.filter(c=>Math.abs(c.grid%160-cx)<=sightRadius&&Math.abs(Math.floor(c.grid/160)-cy)<=sightRadius)
     .map(c=>({grid:c.grid,colour:isCover?Module._sc13ReplicaV2KnownTileCover(selectedProfile,c.grid,state.actors.find(a=>a.owner===view&&a.id===selectedProfile)?.height??0):Module._sc13ReplicaV2KnownTileSight(selectedProfile,c.grid,c.range)})).filter(c=>c.colour>0);
    if(drawnSight.length){
-    const context={epoch,generation},overlay={...context,view,profile:selectedProfile,rev:state.rev,sector:state.sector,mode:sightMode,center:centre,radius:sightRadius,tiles:drawnSight};
+    const context={epoch,generation},overlay={...context,view,profile:selectedProfile,rev:state.rev,sector:state.sector,mode:isPath?'los':sightMode,center:isPath?sightPacket.center:centre,radius:sightRadius,tiles:drawnSight};
     if(drewBase)seq=++frameSeq;drawFrame(encodeColourOverlayFrame(state,profile,view,seq,pos.x,pos.y,selectedProfile,context,overlay,known,knownRooms));
    }
   }
   if(!drawnSight.length&&!drewBase)base();
   const visibleContact=state.actors.some(a=>a.owner===0&&a.team===1);
-  $('replica-sight-status').textContent=(isCover?'Cobertura estimada (contactos visíveis)':'Linha de visão no terreno observado')+' · raio '+sightRadius+(drawnSight.length?' · '+drawnSight.length+' casas':isCover&&!visibleContact?' · sem contactos conhecidos':' · sem casas observadas aqui');
+  if(isPath)$('replica-sight-status').textContent=drawnSight.length?'Percurso estimado · '+drawnSight.length+' casas · Esc para sair antes de mover':'Percurso estimado indisponível neste terreno observado · Esc para sair';
+  else $('replica-sight-status').textContent=(isCover?'Cobertura estimada (contactos visíveis)':'Linha de visão no terreno observado')+' · raio '+sightRadius+(drawnSight.length?' · '+drawnSight.length+' casas':isCover&&!visibleContact?' · sem contactos conhecidos':' · sem casas observadas aqui');
  }
  const lines=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n'),m=lines.shift().split(' ').map(Number);
  const colourRows=lines.filter(x=>x.startsWith('C ')).map(x=>x.split(' ').slice(1).map(Number));
@@ -528,6 +541,7 @@ $('replica-actor').addEventListener('change',()=>{
 // destination issues a normal authenticated walk, never a local teleport.
 let mapPointer=null;
 $('canvas').addEventListener('pointerdown',e=>{
+ if(sightActive&&sightMode==='path'&&e.isPrimary&&e.button===0){sightPointer={x:e.clientX,y:e.clientY};render();}
  if(sightActive||!e.isPrimary||e.button!==0){mapPointer=null;return;}
  mapPointer={id:e.pointerId,x:e.clientX,y:e.clientY};
 });
@@ -568,6 +582,7 @@ const overlayKeys=new Set();
 const shortcutEditing=e=>!!e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),#replica-shortcuts');
 $('replica-sight').addEventListener('click',()=>{if(sightActive&&sightMode==='los')stopSight();else beginSight();});
 $('replica-cover').addEventListener('click',()=>{if(sightActive&&sightMode==='cover')stopSight();else beginSight(null,'cover');});
+$('replica-path').addEventListener('click',()=>{if(sightActive&&sightMode==='path')stopSight();else beginSight(null,'path');});
 $('canvas').addEventListener('pointermove',e=>{sightPointer={x:e.clientX,y:e.clientY};if(sightActive&&sightCentre()!==sightPaintedCentre)render();});
 $('canvas').addEventListener('pointerleave',()=>{sightPointer=null;if(sightActive)render();});
 // These original view controls only select among the authenticated player's
@@ -604,6 +619,7 @@ function localSelectionShortcut(action){
 }
 window.addEventListener('keydown',e=>{
  const editing=shortcutEditing(e);
+ if(!editing&&sightActive&&sightMode==='path'&&e.key==='Escape'){stopSight();e.preventDefault();e.stopPropagation();return;}
  if(!editing&&lookMode&&e.key==='Escape'){lookMode=false;$('replica-target-hint').hidden=true;commandPanel();e.preventDefault();e.stopPropagation();return;}
  if(!editing&&(e.key==='Delete'&&(!coverViewEnabled||shortcutBindings.cover==='delete')||e.key==='End'&&(!sightViewEnabled||shortcutBindings.sight==='end')))overlayKeys.add(e.key);
  if(sightKey&&(e.code||e.key)===sightKey&&e.repeat){e.preventDefault();e.stopPropagation();return;}

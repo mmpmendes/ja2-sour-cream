@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,validateState,validateObservation,encodeObservationFrame,planTeamWalk} from './coop-projection.mjs';
+import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,localPathTiles,validateState,validateObservation,encodeObservationFrame,planTeamWalk} from './coop-projection.mjs';
 const actor=(id,owner)=>({id,owner,team:0,body:0,grid:15282,x:825,y:955,direction:1,animation:0,frame:1,height:6,level:0,held:1,face:200,name:'41',head:'42',pants:'43',vest:'44',skin:'45'});
 const fixture={v:1,kind:'snapshot',view:1,rev:2,sector:[9,1,0],actors:[actor(165,1)],private:{profile:165,life:55,ap:8,inventory:[{slot:7,item:2,count:1,condition:100}]},ground:[]};
 test('dynamic authenticated profile, not fixed 51',()=>{assert.equal(validateState(fixture,165,1).private.profile,165);assert.throws(()=>validateState(fixture,51,1));});
@@ -206,4 +206,14 @@ test('range reply has exact owner, epoch, generation, revision, observed-cell bo
  const valid=(r=reply)=>validateSightRanges(multi,1,165,ctx,r);
  assert.deepEqual(valid(),reply);
  for(const r of [{...reply,view:2},{...reply,profile:52},{...reply,epoch:5},{...reply,generation:23},{...reply,rev:multi.rev+1},{...reply,center:center+1},{...reply,sector:[1,1,0]},{...reply,cells:[{grid:center,range:-1}]},{...reply,cells:[{grid:center,range:256}]},{...reply,cells:[{grid:0,range:20}]},{...reply,cells:[{grid:center,range:1},{grid:center,range:2}]},{...reply,cells:[{grid:center,range:20,colour:5}]},{...reply,hiddenActors:[]}])assert.throws(()=>valid(r));
+});
+
+test('local path preview refuses missing, unseen, discontinuous, looping and truncated routes',()=>{
+ const origin=1600+40,target=origin+2,cells=[{grid:origin+1,range:4},{grid:target,range:4}],route=[origin+1,target];
+ assert.deepEqual(localPathTiles(origin,target,4,route,cells,()=>5),[{grid:origin+1,colour:5},{grid:target,colour:3}]);
+ assert.deepEqual(localPathTiles(origin,target,4,route,cells.slice(0,1),()=>5),[]);
+ for(const colour of [0,1,4,NaN,undefined])assert.deepEqual(localPathTiles(origin,target,4,route,cells,()=>colour),[]);
+ assert.deepEqual(localPathTiles(origin,target,4,[target],cells,()=>5),[]);
+ assert.deepEqual(localPathTiles(origin,target,4,[origin+1,origin,target],cells,()=>5),[]);
+ assert.deepEqual(localPathTiles(origin,target,4,[origin+1],cells,()=>5),[]);
 });

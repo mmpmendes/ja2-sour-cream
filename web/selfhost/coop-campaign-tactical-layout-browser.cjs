@@ -126,6 +126,58 @@ const fs=require('node:fs');
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
    console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
   }
+  if(process.env.SC13_PATH_UI_CASE==='1'){
+   const get=p=>p.evaluate(()=>window.coopReplica.get()),initial=await Promise.all(pages.map(get)),results=[];
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.error));
+   for(const [i,page] of pages.entries()){
+    const s=initial[i],button=page.locator('#replica-path'),canvas=page.locator('#canvas');
+    if(s.round&&s.round.owner!==s.view){assert(await button.isDisabled());continue;}
+    await button.waitFor();assert(await button.isEnabled());
+    await canvas.scrollIntoViewIfNeeded();
+    const candidate=await page.evaluate(async()=>{
+     const v=window.coopReplica.get(),id=(await(await fetch('/api/auth/session')).json()).id;
+     const q='/api/coop/campaigns/'+location.pathname.split('/').at(-1)+'/sight/'+v.selectedProfile+'?epoch='+v.epoch+'&generation='+v.generation+'&revision='+v.state.rev;
+     let response;for(let i=0;i<40;i++){response=await fetch(q,{headers:{'X-SourCream-Account':id,'X-SourCream-Sync':'1'}});if(response.status!==202)break;await new Promise(r=>setTimeout(r,150));}
+     if(!response.ok)return null;
+     const a=await response.json(),{localPathTiles}=await import('/coop/projection.mjs'),visible=(g,r)=>Module._sc13ReplicaV2KnownTileSight(v.selectedProfile,g,r);
+     const foreign=v.state.actors.find(x=>x.owner!==v.view&&x.owner>0);if(foreign&&Module._sc13ReplicaV2KnownPath(foreign.id,a.center,4)!==0)throw Error('foreign preview permitted');
+     for(const t of a.cells){
+      const n=Module._sc13ReplicaV2KnownPath(v.selectedProfile,t.grid,4);
+      if(!n||n>32)continue;const route=Array.from({length:n},(_,i)=>Module._sc13ReplicaV2PathGrid(i));
+      const tiles=localPathTiles(a.center,t.grid,4,route,a.cells,visible),xy=Module._sc13ReplicaV2GridScreen(t.grid);
+      if(tiles.length<2||xy<0)continue;
+      const c=Module.canvas,r=c.getBoundingClientRect();
+      return {grid:t.grid,tiles:tiles.length,x:r.left+(xy>>>16)*r.width/c.width,y:r.top+(xy&65535)*r.height/c.height};
+     }
+     return null;
+    });
+    assert(candidate,'no short observed path candidate for own selected actor');
+    await button.click();await canvas.scrollIntoViewIfNeeded();await canvas.focus();await page.mouse.move(candidate.x,candidate.y);
+    await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.overlayMode==='path'&&window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:12000});
+    const shown=await get(page);assert.equal(shown.lastDraw.sightTiles,candidate.tiles);assert.equal(shown.generation,s.generation);assert.equal(shown.world,s.world);
+    assert.equal(await button.getAttribute('aria-pressed'),'true');
+    await page.screenshot({path:artifact+'/path-preview-'+s.view+'.png',fullPage:false});
+    await page.mouse.click(candidate.x,candidate.y);const after=await get(page);assert.equal(after.generation,s.generation);assert(!after.request&&!after.lastCommand);
+    await page.keyboard.press('Escape');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
+    assert.equal(await button.getAttribute('aria-pressed'),'false');
+    const observe=page.locator('#replica-observe');
+    if(await observe.isVisible()){
+     await observe.selectOption(String(initial[1-i].view));
+     await page.waitForFunction(()=>window.coopReplica.get().observeSlot!==0&&window.coopReplica.get().lastDraw?.observed!==0);
+     assert(await button.isHidden());await observe.selectOption('0');
+     await page.waitForFunction(()=>window.coopReplica.get().observeSlot===0&&window.coopReplica.get().lastDraw?.observed===0);
+    }
+    await page.setViewportSize({width:390,height:844});await button.scrollIntoViewIfNeeded();
+    assert(await button.isVisible()&&await button.isEnabled());
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile path controls overflow');
+    await page.screenshot({path:artifact+'/path-preview-mobile-'+s.view+'.png',fullPage:false});
+    const end=await get(page);assert.deepEqual(end.state.actors,s.state.actors);assert.deepEqual(end.state.privates,s.state.privates);assert.equal(end.world,s.world);assert.equal(end.generation,s.generation);
+    results.push({view:s.view,profile:s.selectedProfile,route:candidate.tiles,mobile:true});
+   }
+   assert(results.length>0);
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,pathUI:results}));
+   console.log('PASS local original path preview, observed cells only, click/escape no campaign change',JSON.stringify(results));return;
+  }
   if(process.env.SC13_LOOK_UI_CASE==='1'){
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
    assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&s.hostile&&!s.error));
