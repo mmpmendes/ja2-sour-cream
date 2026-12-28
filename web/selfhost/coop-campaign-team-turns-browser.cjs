@@ -486,6 +486,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
        if(patient.id===id&&injured.condition.bleeding>=aidThreshold)break;
       }
      }
+     // Optional original game posture preference; the engine alone
+     // determines whether crouching is available and its AP effect.
+     if(process.env.SOURCREAM_COOP_INTEGRATED_COMBAT_CROUCH==='1'&&actor.height===6&&p.ap>=10&&!injured&&await page.locator('#replica-crouch').isEnabled()){
+      const v=await act(page,'original combat crouch',state,()=>page.locator('#replica-crouch').click());
+      if(v?.lastCommand.result==='applied'){assert.equal(own(v,id)?.height,3);continue;}
+      if(v&&key(v.round)!==turnKey)break;
+     }
      if(c?.gameRounds===0&&c.reloadPocket>=6&&await page.locator('#replica-reload').isEnabled()){
       const v=await act(page,'original game reload',state,()=>page.locator('#replica-reload').click());
       if(v?.lastCommand.result==='applied'){assert(personal(v,id)?.condition?.gameRounds>0);reloads++;continue;}
