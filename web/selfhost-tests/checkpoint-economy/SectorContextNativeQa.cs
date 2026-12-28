@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 // Test-only bridge for the explicitly discarded native two-context fixture.
 // This authenticates neither network clients nor arbitrary files; the only
 // caller is the isolated native QA harness. Never register as a server route.
-static class SectorContextNativeQa
+static partial class SectorContextNativeQa
 {
     static readonly JsonSerializerOptions Json=new(){PropertyNameCaseInsensitive=true};
     static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -78,7 +78,10 @@ static class SectorContextNativeQa
     {public string Reason{get;}=reason;}
     static CoopSectorContextLedger.ProfileDelta[] LocalEffects(Worker w,long before,long after)
     {
-        var old=ReadScope(w,before);var next=ReadScope(w,after);
+        return LocalEffects(ReadScope(w,before),ReadScope(w,after));
+    }
+    static CoopSectorContextLedger.ProfileDelta[] LocalEffects(Scope old,Scope next)
+    {
         // Any actual fact/quest or non-tactical-schedule event change must
         // close local admission and be reconciled by global authority. This
         // test stops here; it does not invent a global receipt or merge saves.
@@ -97,6 +100,7 @@ static class SectorContextNativeQa
     }
     public static void Run(string[] args)
     {
+        if(args.Length==2&&args[0]=="--sector-context-shared-qa"){RunShared(args[1]);return;}
         if(args.Length!=2||args[0]!="--sector-context-native-qa")throw new ArgumentException("Only explicit discarded context QA supported");
         var root=Path.GetFullPath(args[1]);
         Check(Path.GetFileName(root).StartsWith("sc13-sector-context-qa-",StringComparison.Ordinal)&&Directory.Exists(root));
