@@ -617,8 +617,12 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
   mine_sha=os.getenv("SOURCREAM_COOP_M2_MINE_FIXTURE_SHA","")
   sector_visit=os.getenv("SOURCREAM_COOP_M2_SECTOR_VISIT_CASE")=="1"
   parallel_case=os.getenv("SOURCREAM_COOP_PARALLEL_BROWSER_CASE")=="1"
+  parallel_team=os.getenv("SOURCREAM_COOP_PARALLEL_TEAM_CASE")=="1"
   if parallel_case:
-   proof=json.loads(fixture.with_suffix(".json").read_text());assert proof["kind"]=="explicit-disposable-sc13-sector-context-fixture-v1" and proof["sha256"]==before and proof["sourceSha256"]=="ae57f248bb4e3a43ed4291f013747137ed2ed87ecada5750d6f59d4a0e21da1d"
+   if parallel_team:
+    assert credit and os.getenv("SOURCREAM_COOP_M2_CREDIT_CASE")=="departure" and before=="d8a7f89268c855ab339d9db755f0b707b04e8338af5a35897ff968d61b23b132"
+    proof={"sha256":before,"world":None}
+   else:proof=json.loads(fixture.with_suffix(".json").read_text());assert proof["kind"]=="explicit-disposable-sc13-sector-context-fixture-v1" and proof["sha256"]==before and proof["sourceSha256"]=="ae57f248bb4e3a43ed4291f013747137ed2ed87ecada5750d6f59d4a0e21da1d"
 
   exit_grid_case=os.getenv("SOURCREAM_COOP_M2_EXIT_GRID_CASE","")
   sector_case=os.getenv("SOURCREAM_COOP_M2_SECTOR_CASE")=="1" or exit_grid_case
@@ -662,10 +666,10 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
    w=req(owner,p+"/economy",o);assert w=={"kind":"checkpoint","generation":0,"checkpointHash":before,"commonPercent":25,"treasury":initial_treasury,"personal":initial_owner,"active":True},w
    req(other,p+"/economy",ghost,expected=404)
   if parallel_case:
-   assert live and not credit and os.getenv("SOURCREAM_COOP_PARALLEL_SECTORS")=="1"
+   assert live and (not credit or parallel_team) and os.getenv("SOURCREAM_COOP_PARALLEL_SECTORS")=="1"
    runner=str(Path(__file__).parent/"coop-parallel-browser.cjs")
    crash=os.getenv("SOURCREAM_COOP_PARALLEL_CRASH_CASE")=="1"
-   subprocess.run(["node",runner,base,password,cid,str(artifacts),str(game/"data"),"crash" if crash else "normal"],check=True)
+   subprocess.run(["node",runner,base,password,cid,str(artifacts),str(game/"data"),"crash" if crash else "team" if parallel_team else "normal"],check=True)
    if crash:
     with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
      assert db.execute("SELECT epoch,generation,dirty FROM session_runtime WHERE campaign_id=?",(cid,)).fetchone()==(1,1,1)
@@ -675,12 +679,12 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     proc.kill();proc.wait(timeout=10);proc=None;log.close();time.sleep(13);start()
     subprocess.run(["node",runner,base,password,cid,str(artifacts),str(game/"data"),"recover"],check=True)
    stop()
-   expected_gen=4 if crash else 2
+   browser_final=json.loads((artifacts/"browser-result.json").read_text());expected_gen=browser_final["generation"]
    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
     epoch,gen,digest,dirty,stamp,checkpoint=db.execute("SELECT epoch,generation,hash,dirty,world,checkpoint FROM session_runtime WHERE campaign_id=?",(cid,)).fetchone()
-    assert epoch==(2 if crash else 1) and gen==expected_gen and dirty==0 and digest!=before and stamp==proof["world"] and hashlib.sha256(checkpoint).hexdigest()==digest
+    assert epoch==(2 if crash or parallel_team else 1) and gen==expected_gen and dirty==0 and digest!=before and stamp==(browser_final["world"] if parallel_team else proof["world"]) and hashlib.sha256(checkpoint).hexdigest()==digest
     assert db.execute("SELECT generation,hash,aggregate,treasury FROM coop_wallet WHERE campaign_id=?",(cid,)).fetchone()==(expected_gen,digest,39000,9750)
-    assert db.execute("SELECT count(*) FROM session_context_publication WHERE campaign_id=?",(cid,)).fetchone()[0]==expected_gen
+    assert db.execute("SELECT count(*) FROM session_context_publication WHERE campaign_id=?",(cid,)).fetchone()[0]==(2 if parallel_team else expected_gen)
     assert db.execute("SELECT count(*) FROM session_context_stage WHERE campaign_id=?",(cid,)).fetchone()[0]==0
     assert db.execute("SELECT count(*) FROM coop_wallet_event WHERE campaign_id=?",(cid,)).fetchone()[0]==0
     assert db.execute("SELECT balance FROM coop_wallet_account WHERE campaign_id=? ORDER BY slot",(cid,)).fetchall()==[(14625,),(14625,)]

@@ -465,7 +465,9 @@ $('replica-exit-grid').addEventListener('click',()=>{if(canAct()&&undergroundEna
 $('replica-end-turn').addEventListener('click',()=>{if(canAct()&&hostile&&round?.owner===view)queueCommand('end-turn',{rev:world,...turnKey()});});
 $('replica-retry').addEventListener('click',()=>{if(request){retry=true;commandPanel();}});
 $('replica-reconnect').addEventListener('click',connect);
-$('replica-exit').addEventListener('click',()=>{close();location.href='/coop';});
+const replicaLobby='/coop'+(new URLSearchParams(location.search).get('parallel')==='1'?'?parallel=1':'');
+for(const link of document.querySelectorAll('header a[href="/coop"]'))link.href=replicaLobby;
+$('replica-exit').addEventListener('click',()=>{close();location.href=replicaLobby;});
 window.addEventListener('pagehide',close);
 // Read-only diagnostics limited to this opt-in experimental page.
 window.coopReplica={get:()=>({state:structuredClone(state),profile,selectedProfile,localSector:[...localSector],view,epoch,frames,snapshots,deltas,resyncs,error,lastDraw,renderMismatch:structuredClone(renderMismatch),camera:structuredClone(camera),engineReady,generation,world,hostile,round:structuredClone(round),combatActionsEnabled,realtimeWaitEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,aidEnabled,realtimeAidEnabled,withdrawalEnabled,npcEnabled,realtimeNpcEnabled,npcStoryEnabled,npcBusy,commandBusy,npcView,surrenderView,undergroundEnabled,exitOffers:structuredClone(exitOffers),observeSlot,observedFrame:structuredClone(observedFrame),observeCamera:structuredClone(observeCamera),lastCommand:structuredClone(lastCommand),request:structuredClone(request)}),queueCommand:(action,override)=>queueCommand(action,override),dropReply:()=>{dropReply=true;},skipDelta:()=>{skipNext=true;},reconnect:connect,disconnect:()=>{socket?.close();}};

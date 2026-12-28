@@ -67,6 +67,7 @@ sealed partial class CoopLobby
             using (var r=q.ExecuteReader()) while(r.Read()) ids.Add(r.GetString(0));
             var views=ids.Select(id=>View(c,tx,id,a.Id)).ToArray();
             tx.Commit();
+            if(parallelLiveEnabled)return Results.Json(new { campaigns=views, impCreation=bootstrapEnabled, sessionProof=sessionSupervisor is not null, replicaProof=projectionEnabled, initialEconomy=initialEconomyEnabled, communications=communicationsEnabled,parallelContext=true });
             return Results.Json(new { campaigns=views, impCreation=bootstrapEnabled, sessionProof=sessionSupervisor is not null, replicaProof=projectionEnabled, initialEconomy=initialEconomyEnabled, communications=communicationsEnabled });
         });
         app.MapPost("/api/coop/campaigns", (Delegate)Create);

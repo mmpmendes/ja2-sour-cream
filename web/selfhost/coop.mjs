@@ -12,9 +12,11 @@ async function call(path,body,method){
 }
 function element(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n;}
 function button(title,fn){const b=element('button',title);b.type='button';b.addEventListener('click',()=>run(fn));return b;}
-function render(campaigns,proof,sessionProof,replicaProof,communications){
+function render(campaigns,proof,sessionProof,replicaProof,communications,parallelContext){
   const root=$('campaigns');root.replaceChildren();
   if(!campaigns.length)root.append(element('p','Ainda não tens campanhas nem convites.'));
+  if(parallelContext){const experimental=new URLSearchParams(location.search).get('parallel')==='1';const mode=element('p',experimental?'Sectores independentes (experimental): duas equipas IMP/AIM, superfície, movimento em paz. Ambos entram antes de começar; voltar ao mapa guarda o lote.':'Modo de sectores independentes disponível para teste em campanha descartável.');const switcher=element('a',experimental?'Voltar à sessão normal':'Entrar em sectores independentes');switcher.href=experimental?'/coop':'/coop?parallel=1';mode.append(document.createTextNode(' '),switcher);root.append(mode);}
+
   for(const c of campaigns){
     const card=element('article');card.append(element('h2',c.name),element('p',c.locked?(proof?'Grupo fixo confirmado. Preparação dos IMP.':'Grupo fixo confirmado. Aguarda integração do motor.'):`Preparação · ${c.members.length}/${c.capacity} participantes`));
     if(Number.isInteger(c.commonPercent))card.append(element('p',`Economia: ${c.commonPercent}% comum / ${100-c.commonPercent}% individual`));
@@ -1079,7 +1081,7 @@ async function refresh(){
       }
     }catch{c.creation=null;}
   }
-  render(r.campaigns,r.impCreation,r.sessionProof,r.replicaProof,r.communications);
+  render(r.campaigns,r.impCreation,r.sessionProof,r.replicaProof,r.communications,r.parallelContext);
 }
 async function run(fn){
   if(busy||!account)return;busy=true;

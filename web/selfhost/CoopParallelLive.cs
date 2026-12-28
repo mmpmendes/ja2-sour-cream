@@ -55,7 +55,7 @@ sealed partial class CoopLobby
         readonly Dictionary<string,TacticalFrame> frames=[];readonly Dictionary<string,long> frameRevision=[];
         readonly Task lifetime;readonly TaskCompletionSource finish=new(TaskCreationOptions.RunContinuationsAsynchronously);
         string? scratch,stageId;CoopContextProcess.Seed? seed;CoopContextProcess? strategic;CoopContextCoordinator? coordinator;CoopContextBarrier? barrier;CoopContextBarrier.Admitted? admitted;
-        ProfileAssignment[] ordered;RosterFrame? roster;InventoryFrame? inventory;long epoch,generation;uint world;string priorHash="";bool failed,finished,preparing,closing,ready;int presentFlag;long revision;
+        ProfileAssignment[] ordered;CoopContextCoordinator.AccountActor[] owned=[];RosterFrame? roster;InventoryFrame? inventory;long epoch,generation;uint world;string priorHash="";bool failed,finished,preparing,closing,ready;int presentFlag;long revision;
         public bool Finished{get{lock(gate)return finished;}}
         public ParallelLiveWorker(CoopLobby owner,string id,ProfileAssignment[] profiles,string engine,string game,CancellationToken stop)
         {this.owner=owner;this.id=id;this.profiles=profiles;ordered=profiles.OrderBy(p=>p.Slot).ToArray();this.engine=engine;this.game=game;this.stop=stop;lifetime=Task.Run(Run);}
@@ -76,15 +76,16 @@ sealed partial class CoopLobby
                 var locks=Directory.CreateDirectory(Path.Combine(owner.statePath,"session-locks")).FullName;var path=Path.Combine(locks,id+".host");if(File.Exists(path)&&new FileInfo(path).LinkTarget!=null)throw new IOException();
                 if(!OperatingSystem.IsLinux())throw new PlatformNotSupportedException();hostLease=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.ReadWrite);hostLease.Lock(0,1);
                 await RecoverOutstandingStage();
-                var initial=owner.BeginWorker(id,profiles);if(initial.EconomyBalance is not int aggregate||initial.Recruits.Length!=0||initial.Credit!=null||initial.Rpcs.Length!=0||initial.Turns!=null)throw new InvalidDataException("Parallel proof currently requires two original IMPs only and no advanced ledger flags");
+                var initial=owner.BeginWorker(id,profiles);if(initial.EconomyBalance is not int aggregate||initial.Turns!=null&&ParseRounds(initial.Turns,CampaignSeed(id)).Order.Length!=0)throw new InvalidDataException("Parallel contexts require an idle original round");
+                owned=BuildOwners(initial.Recruits,initial.Credit,initial.Rpcs);
                 lock(gate){epoch=initial.Epoch;generation=initial.Generation;priorHash=Hash(initial.Checkpoint);}
                 scratch=Directory.CreateDirectory(Path.Combine(owner.statePath,"parallel-context-"+id+"-"+Guid.NewGuid().ToString("N")),UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute).FullName;
-                seed=new(initial.Checkpoint,ordered.Select(p=>new CoopContextProcess.Owner(p.Slot,p.Profile)).ToArray(),[],aggregate);
+                seed=BuildSeed(initial.Checkpoint,aggregate,initial.Recruits,initial.Credit,initial.Rpcs,initial.Turns,generation);
                 // Wait for both authenticated players before launching original engine.
                 while(!Present())await Task.Delay(150,stop);
                 strategic=CoopContextProcess.Start(engine,game,scratch,seed,Permit,stop);world=await strategic.InitializeAsync(1);
                 var r=ParseRoster(strategic.PrivateRoster());var inv=ParseInventory(strategic.PrivateInventory());owner.ValidateRoster(id,r,profiles);CheckInventory(r,inv);
-                if(r.Members.Length!=2||r.Members.Any(m=>m.Kind!="imp"||m.State!="active"||m.Z!=0||m.Between||m.Group<=0||m.Assignment is <0 or >=20||m.DestX!=0||m.DestY!=0)||r.Members.Select(m=>(m.X,m.Y)).Distinct().Count()!=2)throw new InvalidDataException("Parallel proof requires two stationary IMPs in different surface sectors");
+                if(r.Members.Length!=owned.Length||r.Members.Length>18||r.Members.Any(m=>m.Kind is not ("imp" or "aim" or "merc" or "rpc")||m.State!="active"||m.Z!=0||m.Between||m.Group<=0||m.Assignment is <0 or >=20||m.DestX!=0||m.DestY!=0)||r.Members.GroupBy(m=>m.Slot).Any(g=>g.Select(m=>(m.X,m.Y)).Distinct().Count()!=1)||r.Members.Select(m=>(m.X,m.Y)).Distinct().Count()!=2)throw new InvalidDataException("Parallel proof requires two stationary owned teams in distinct surface sectors");
                 owner.SetParallelWorld(id,epoch,generation,priorHash,world);
                 lock(gate){roster=r;inventory=inv;ready=true;}
                 while(!finish.Task.IsCompleted&&!stop.IsCancellationRequested){lock(gate)Prune();await Task.Delay(100,stop);}
@@ -107,7 +108,7 @@ sealed partial class CoopLobby
                 Prune();if(!ValidSector(r))return new(r.RequestId,"invalid",generation);
                 if(sectors.TryGetValue(account,out var prior)&&prior.Request.RequestId==r.RequestId)return new(r.RequestId,prior.Request==r?prior.Result:"conflict",generation);
                 if(r.Epoch!=epoch||r.Generation!=generation||roster==null||r.RosterRev!=roster.Revision||!Permit())return new(r.RequestId,"stale-view",generation);
-                if(!profiles.Any(p=>p.Account==account&&p.Profile==r.Actor))return new(r.RequestId,"forbidden",generation);
+                if(!owned.Any(p=>p.Account==account&&p.Profile==r.Actor))return new(r.RequestId,"forbidden",generation);
                 if(r.Action=="enter"&&ready&&!preparing&&coordinator==null&&!closing)
                 {
                     entry[account]=r;sectors[account]=(r,"pending");if(entry.Count==profiles.Length){preparing=true;_ = Task.Run(Prepare);}
@@ -122,66 +123,78 @@ sealed partial class CoopLobby
         {
             try
             {
-                var r=roster!;var visits=ordered.Select(p=>{var m=r.Members.Single(x=>x.Profile==p.Profile);return new CoopContextBarrier.Visit(p.Slot,p.Profile,$"{m.X}:{m.Y}:{m.Z}");}).ToArray();
+                var r=roster!;var visits=ordered.Select(p=>{var actor=entry[p.Account].Actor;var m=r.Members.Single(x=>x.Profile==actor&&x.Slot==p.Slot);return new CoopContextBarrier.Visit(p.Slot,actor,$"{m.X}:{m.Y}:{m.Z}");}).ToArray();
                 if(strategic!=null){await strategic.DisposeAsync();strategic=null;}
                 barrier=new(engine,game,scratch!,seed!,Permit,stop);admitted=await barrier.PrepareAsync(visits[0],visits[1],world);
                 // The original admitted anchor is itself a durable campaign
                 // checkpoint before we permit any independent movement.
-                owner.MarkWorkerDirty(id,epoch);var cp=admitted.Anchor;var (finance,life,inv)=ParseParallelReceipts(cp);
+                owner.MarkWorkerDirty(id,epoch);var cp=admitted.Anchor;var (finance,life,inv,credit)=ParseParallelReceipts(cp);
                 if(!r.Members.SequenceEqual(life.Frame.Members)||!inventory!.Entries.SequenceEqual(inv.Entries))throw new InvalidDataException("Admission changed owned roster/inventory");
-                long next=owner.CommitWorkerCheckpoint(id,epoch,generation,world,false,cp.Bytes,finance,null,life,stagedContext:new("parallel-entry-"+Guid.NewGuid().ToString("N"),priorHash));
+                long next=owner.CommitWorkerCheckpoint(id,epoch,generation,world,false,cp.Bytes,finance,credit,life,stagedContext:new("parallel-entry-"+Guid.NewGuid().ToString("N"),priorHash));
                 lock(gate){generation=next;priorHash=Hash(cp.Bytes);}
                 var a=CoopContextProcess.Start(engine,game,scratch!,seed! with{Checkpoint=admitted.FirstEntry.Bytes},Permit,stop);CoopContextProcess? b=null;
                 try
                 {
                     b=CoopContextProcess.Start(engine,game,scratch!,seed! with{Checkpoint=admitted.SecondEntry.Bytes},Permit,stop);
                     await Task.WhenAll(a.InitializeAsync(2,world),b.InitializeAsync(2,world));
-                    var context=new CoopContextCoordinator(Path.Combine(scratch!,"staging.sqlite"),epoch,generation,world,cp.Bytes,[new(a,admitted.FirstEntry),new(b,admitted.SecondEntry)],ordered.Select(p=>new CoopContextCoordinator.AccountActor(p.Account,p.Slot,p.Profile)).ToArray(),Permit);
+                    var context=new CoopContextCoordinator(Path.Combine(scratch!,"staging.sqlite"),epoch,generation,world,cp.Bytes,[new(a,admitted.FirstEntry),new(b,admitted.SecondEntry)],owned,Permit);
                     stageId=Path.GetFileName(scratch!).Split('-').Last();
                     using(var db=owner.Open())CoopCampaignContextPublication.RegisterStage(db,new(stageId,id,epoch,generation,world,priorHash,visits[0].Slot,visits[0].Actor,visits[0].Sector,visits[1].Slot,visits[1].Actor,visits[1].Sector));
                     lock(gate){coordinator=context;foreach(var p in ordered){RefreshFrame(p);sectors[p.Account]=(entry[p.Account],"applied");}preparing=false;}
                 }
                 catch{await a.DisposeAsync();if(b!=null)await b.DisposeAsync();throw;}
             }
-            catch(Exception ex){Console.Error.WriteLine("Parallel admission refused: "+ex.GetType().Name);lock(gate){failed=true;preparing=false;foreach(var (a,s) in entry)sectors[a]=(s,"unavailable");}finish.TrySetResult();}
+            catch(Exception ex){Console.Error.WriteLine("Parallel admission refused: "+ex.GetType().Name+(ex is TimeoutException?" "+ex.Message:""));lock(gate){failed=true;preparing=false;foreach(var (a,s) in entry)sectors[a]=(s,"unavailable");}finish.TrySetResult();}
         }
         async Task RecoverOutstandingStage()
         {
-            CoopCampaignContextPublication.Stage? stage;byte[] checkpoint;int aggregate;
+            CoopCampaignContextPublication.Stage? stage;byte[] checkpoint;int aggregate;OwnedRecruit[] recruits;CreditState? creditState;RpcOwner[] rpcs;string? turns;
             using(var db=owner.Open())
             {
                 stage=CoopCampaignContextPublication.ReadStage(db,null,id);if(stage==null)return;
                 using var q=Cmd(db,null,"SELECT checkpoint,hash,dirty,epoch,generation,world FROM session_runtime WHERE campaign_id=$id",("$id",id));using var r=q.ExecuteReader();
                 if(!r.Read()||r.GetString(1)!=stage.PriorHash||r.GetInt64(2)!=1||r.GetInt64(3)!=stage.Epoch||r.GetInt64(4)!=stage.Generation||r.GetInt64(5)!=stage.World)throw new InvalidDataException("Outstanding stage does not match main anchor");
                 checkpoint=(byte[])r[0];if(Hash(checkpoint)!=stage.PriorHash)throw new InvalidDataException("Outstanding stage anchor damaged");r.Close();
-                using var tx=db.BeginTransaction();var wallet=ReadWallet(db,tx,id);CheckWalletCheckpoint(wallet,stage.Generation,stage.PriorHash);aggregate=wallet.Aggregate;tx.Commit();
+                using var tx=db.BeginTransaction();var wallet=ReadWallet(db,tx,id);CheckWalletCheckpoint(wallet,stage.Generation,stage.PriorHash);aggregate=wallet.Aggregate;recruits=ReadRecruits(db,tx,id);creditState=owner.CreditStart(db,tx,id,stage.PriorHash,profiles,recruits);rpcs=ReadRpcOwners(db,tx,id);turns=owner.ReadTurnStart(db,tx,id,stage.PriorHash);tx.Commit();
             }
-            if(!ordered.Any(p=>p.Slot==stage.FirstSlot&&p.Profile==stage.FirstActor)||!ordered.Any(p=>p.Slot==stage.SecondSlot&&p.Profile==stage.SecondActor))throw new InvalidDataException("Outstanding stage ownership changed");
+            var recoveredOwners=BuildOwners(recruits,creditState,rpcs);
+            if(!recoveredOwners.Any(p=>p.Slot==stage.FirstSlot&&p.Profile==stage.FirstActor)||!recoveredOwners.Any(p=>p.Slot==stage.SecondSlot&&p.Profile==stage.SecondActor))throw new InvalidDataException("Outstanding stage ownership changed");
             var old=Path.Combine(owner.statePath,"parallel-context-"+id+"-"+stage.Id);var folder=new DirectoryInfo(old);var ledgerFile=new FileInfo(Path.Combine(old,"staging.sqlite"));
             if(!folder.Exists||folder.LinkTarget!=null||!ledgerFile.Exists||ledgerFile.LinkTarget!=null)throw new InvalidDataException("Outstanding private stage missing");
             lock(gate){epoch=stage.Epoch;generation=stage.Generation;world=stage.World;}
             while(!Present())await Task.Delay(150,stop);
             CoopSectorContextLedger.RecoveryJournal journal;using(var db=new SqliteConnection("Data Source="+ledgerFile.FullName+";Foreign Keys=True")){db.Open();var l=new CoopSectorContextLedger(db);journal=l.RecoverJournal(stage.Epoch,stage.Generation,stage.World,stage.PriorHash);}
-            if(journal.Members.Any(m=>!ordered.Any(p=>p.Account==m.Account&&p.Profile==m.Actor)))throw new InvalidDataException("Outstanding journal owner changed");
-            var originalSeed=new CoopContextProcess.Seed(checkpoint,ordered.Select(p=>new CoopContextProcess.Owner(p.Slot,p.Profile)).ToArray(),[],aggregate);
-            var final=await CoopContextCrashRecovery.ReplayAsync(engine,game,folder.FullName,originalSeed,new(stage.FirstSlot,stage.FirstActor,stage.FirstSector),new(stage.SecondSlot,stage.SecondActor,stage.SecondSector),stage.World,journal,ordered.ToDictionary(p=>p.Profile,p=>p.Slot),Permit,stop);
-            var (finance,life,inv)=ParseParallelReceipts(final);
-            long committed=owner.CommitWorkerCheckpoint(id,stage.Epoch,stage.Generation,stage.World,false,final.Bytes,finance,null,life,stagedContext:new("parallel-recovery-"+stage.Id,stage.PriorHash,stage.Id));
+            if(journal.Members.Any(m=>!recoveredOwners.Any(p=>p.Account==m.Account&&p.Profile==m.Actor)))throw new InvalidDataException("Outstanding journal owner changed");
+            var originalSeed=BuildSeed(checkpoint,aggregate,recruits,creditState,rpcs,turns,stage.Generation);
+            var final=await CoopContextCrashRecovery.ReplayAsync(engine,game,folder.FullName,originalSeed,new(stage.FirstSlot,stage.FirstActor,stage.FirstSector),new(stage.SecondSlot,stage.SecondActor,stage.SecondSector),stage.World,journal,recoveredOwners.ToDictionary(p=>p.Profile,p=>p.Slot),Permit,stop);
+            var (finance,life,inv,credit)=ParseParallelReceipts(final);
+            long committed=owner.CommitWorkerCheckpoint(id,stage.Epoch,stage.Generation,stage.World,false,final.Bytes,finance,credit,life,stagedContext:new("parallel-recovery-"+stage.Id,stage.PriorHash,stage.Id));
             lock(gate){generation=committed;}
             try{Directory.Delete(folder.FullName,true);}catch{}
         }
-        static (CoopFinanceReceipt Finance,LifeCheckpoint Life,InventoryFrame Inventory) ParseParallelReceipts(CoopContextProcess.Checkpoint cp)
+        CoopContextCoordinator.AccountActor[] BuildOwners(OwnedRecruit[] aim,CreditState? credit,RpcOwner[] rpcs)=>ordered.Select(p=>new CoopContextCoordinator.AccountActor(p.Account,p.Slot,p.Profile)).Concat(aim.Select(p=>new CoopContextCoordinator.AccountActor(p.Account,p.Slot,p.Profile))).Concat((credit?.Owners??[]).Where(p=>p.Controlled).Select(p=>new CoopContextCoordinator.AccountActor(p.Account,p.Slot,p.Profile))).Concat(rpcs.Select(p=>new CoopContextCoordinator.AccountActor(p.Account,p.Slot,p.Profile))).ToArray();
+        CoopContextProcess.Seed BuildSeed(byte[] checkpoint,int aggregate,OwnedRecruit[] aim,CreditState? credit,RpcOwner[] rpcs,string? turns,long walletGen)
+        {
+            string? budget=null;
+            if(owner.rpcSalaryEnabled){using var db=owner.Open();using var tx=db.BeginTransaction();var wallet=ReadWallet(db,tx,id);var accounts=ReadWalletAccounts(db,tx,id,wallet);if(wallet.Generation!=walletGen||accounts.Length!=2||accounts.Any(a=>!a.Active))throw new InvalidDataException("Parallel payroll baseline mismatch");budget=FormattableString.Invariant($"{wallet.Aggregate} {wallet.Treasury} {wallet.Percent} 3 {accounts[0].Balance} {accounts[1].Balance}");tx.Commit();}
+            var opts=new CoopContextProcess.Options(owner.moveEnabled,credit==null?null:FormattableString.Invariant($"{credit.Status} {(credit.Site?1:0)}\n"),credit?.Owners.Select(p=>FormattableString.Invariant($"{p.Profile} {p.Slot} {p.Days} {p.Rate} {(p.Controlled?1:0)}")).ToArray(),owner.rpcEnabled?rpcs.Select(p=>FormattableString.Invariant($"{p.Profile} {p.Slot} {p.Salary}")).ToArray():null,owner.npcStoryEnabled,turns,CampaignSeed(id),owner.moneyEnabled,owner.aidEnabled,owner.pathStopEnabled,owner.stealthEnabled,owner.doorViewEnabled,owner.roomViewEnabled,owner.groundViewEnabled,budget,walletGen);
+            return new(checkpoint,ordered.Select(p=>new CoopContextProcess.Owner(p.Slot,p.Profile)).ToArray(),aim.Select(p=>FormattableString.Invariant($"{p.Profile} {p.Slot} {p.Days} {p.End}")).ToArray(),aggregate,opts);
+        }
+        (CoopFinanceReceipt Finance,LifeCheckpoint Life,InventoryFrame Inventory,CreditSnapshot? Credit) ParseParallelReceipts(CoopContextProcess.Checkpoint cp)
         {
             var r=ParseRoster(cp.Receipts["lifecycle"]);var inv=ParseInventory(cp.Receipts["inventory"]);CheckInventory(r,inv);
             var d=ParseDepartures(cp.Receipts["departures"]);var arrivals=cp.Receipts.TryGetValue("arrivals",out var a)?ParseArrivals(a):[];
             var finance=CoopFinanceReceipt.Parse(cp.Receipts["finance"]+"\n");if(d.Length!=0||arrivals.Length!=0||finance.Entries.Length!=0)throw new InvalidDataException("Unsupported global context receipt");
-            return(finance,new(r,d,arrivals),inv);
+            var credit=cp.Receipts.TryGetValue("credit",out var creditText)?ParseCreditSnapshot(creditText+"\n"):null;
+            var turns=cp.Receipts.TryGetValue("turns",out var turnText)?turnText+"\n":null;if(turns!=null&&ParseRounds(turns,CampaignSeed(id)).Order.Length!=0)throw new InvalidDataException("Parallel checkpoint entered combat");
+            AidEffect[]? aid=cp.Receipts.ContainsKey("aid")?[]:null;
+            return(finance,new(r,d,arrivals,turns,aid),inv,credit);
         }
         void RefreshFrame(ProfileAssignment p)
         {
             var raw=coordinator!.ReadPrivateFrame(p.Account,p.Profile)??throw new InvalidDataException("Missing private context view");
             var rr=ParseRoster(raw.Roster);owner.ValidateRoster(id,rr,profiles);
-            var parsed=ParseTacticalMulti(raw.Tactical,p,rr,raw.Save,true,false,false,false)??throw new InvalidDataException("Invalid private context view");
+            var parsed=ParseTacticalMulti(raw.Tactical,p,rr,raw.Save,true,false,owner.npcStoryEnabled,owner.aidEnabled,owner.pathStopEnabled,owner.rpcSalaryEnabled,owner.stealthEnabled,owner.doorViewEnabled,owner.roomViewEnabled,owner.groundViewEnabled)??throw new InvalidDataException("Invalid private context view");
             var rev=++revision;frames[p.Account]=parsed with{Rev=rev,Save=0,RosterRev=roster!.Revision};frameRevision[p.Account]=rev;
         }
         public CommandReply Command(string account,CommandRequest request)
@@ -190,7 +203,7 @@ sealed partial class CoopLobby
             {
                 Prune();if(!ValidCommand(request)||request.Action!="walk"||request.Epoch!=epoch||coordinator==null||closing||preparing||!Permit())return new(request.RequestId,"unavailable",generation);
                 var key=(account,request.RequestId!);if(commands.TryGetValue(key,out var existing))return new(request.RequestId,existing.Request==request?existing.Result:"conflict",generation);
-                if(!profiles.Any(p=>p.Account==account&&p.Profile==request.Actor))return new(request.RequestId,"forbidden",generation);
+                if(!owned.Any(p=>p.Account==account&&p.Profile==request.Actor))return new(request.RequestId,"forbidden",generation);
                 if(commands.Any(p=>p.Key.Item1==account&&p.Value.Result=="pending"))return new(request.RequestId,"busy",generation);
                 if(!frameRevision.TryGetValue(account,out var rev)||request.Rev!=rev)return new(request.RequestId,"stale-view",generation);
                 var f=coordinator.ReadPrivateFrame(account,request.Actor);if(f==null)return new(request.RequestId,"forbidden",generation);
@@ -205,10 +218,10 @@ sealed partial class CoopLobby
         {
             try
             {
-                var done=await barrier!.ReconcileAsync(coordinator!,admitted!,ordered.ToDictionary(p=>p.Profile,p=>p.Slot),"parallel-walks-"+Guid.NewGuid().ToString("N"));
-                var cp=done.Candidate;var (finance,life,inv)=ParseParallelReceipts(cp);
+                var done=await barrier!.ReconcileAsync(coordinator!,admitted!,owned.ToDictionary(p=>p.Profile,p=>p.Slot),"parallel-walks-"+Guid.NewGuid().ToString("N"));
+                var cp=done.Candidate;var (finance,life,inv,credit)=ParseParallelReceipts(cp);
                 if(!roster!.Members.SequenceEqual(life.Frame.Members)||!inventory!.Entries.SequenceEqual(inv.Entries))throw new InvalidDataException("Walk publication changed owned roster/inventory");
-                long next=owner.CommitWorkerCheckpoint(id,epoch,generation,world,false,cp.Bytes,finance,null,life,stagedContext:new("parallel-close-"+Guid.NewGuid().ToString("N"),priorHash,stageId));
+                long next=owner.CommitWorkerCheckpoint(id,epoch,generation,world,false,cp.Bytes,finance,credit,life,stagedContext:new("parallel-close-"+Guid.NewGuid().ToString("N"),priorHash,stageId));
                 lock(gate){generation=next;foreach(var a in sectors.Keys.ToArray())if(sectors[a].Request.Action=="leave")sectors[a]=(sectors[a].Request,"applied");}
                 // Allow heartbeat clients to receive the final confirmation;
                 // then they reconnect through the normal authoritative session.

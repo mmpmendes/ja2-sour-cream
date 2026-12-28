@@ -204,6 +204,7 @@ sealed partial class CoopLobby
             if(!parallelLiveEnabled){http.Response.StatusCode=404;return;}
             await ParallelLiveSocket(http,id,a.Id,profiles);return;
         }
+        using(var db=Open())if(CoopCampaignContextPublication.ReadStage(db,null,id)!=null){http.Response.StatusCode=409;return;}
         using var socket=await http.WebSockets.AcceptWebSocketAsync();
         SessionWorker? worker=null;string? connectionId=null;TacticalFrame? previous=null;long previousAim=0,previousMilitia=0,previousCredit=0,previousRoster=0,previousInventory=0,previousQuestHistory=0,previousNarrative=0;
         try
