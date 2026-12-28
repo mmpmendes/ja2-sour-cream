@@ -42,6 +42,48 @@ const fs=require('node:fs');
    try{await page.getByText(/Ligados: 2\/2/).waitFor({timeout:60000});}
    catch(e){console.log('Layout presence failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error})));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false});throw e;}
   }
+  if(process.env.SC13_OVERLAY_RENDER_CASE==='1'){
+   // Synthetic colour classes exercise the original render-only primitive,
+   // not a real coverage/LOS calculation. Do not execute a game action.
+   const result=[];
+   for(const [i,page] of pages.entries()){
+    const proof=await page.evaluate(async()=>{
+     const {encodeFrame,encodeColourOverlayFrame}=await import('/coop/projection.mjs');
+     const c=window.coopReplica.get(),s=c.state,selected=c.selectedProfile??c.profile,actor=s.actors.find(a=>a.owner===c.view&&a.id===selected),canvas=Module.canvas;
+     let seq=c.lastDraw.seq;
+     const context={epoch:c.epoch,generation:c.generation},fs=Module.FS,base=()=>encodeFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,selected);
+     const draw=frame=>{
+      fs.writeFile('/sc13-v2-frame',frame);
+      if(Module._sc13ReplicaV2Draw()!==1||fs.analyzePath('/sc13-v2-error').exists)throw Error('overlay renderer refused frame');
+      const [header,...rows]=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n');
+      return {counts:header.split(' ').map(Number).slice(3),actors:rows.filter(r=>r.startsWith('A ')||r.startsWith('G ')),colours:rows.filter(r=>r.startsWith('C ')).map(r=>r.split(' ').slice(1).map(Number)),picture:canvas.toDataURL('image/png')};
+     };
+     const normal=draw(base()),center=actor.grid,tiles=[];
+     for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+      if(!dx&&!dy)continue;
+      const x=center%160+dx,y=Math.floor(center/160)+dy,g=y*160+x;
+      if(x<0||x>=160||y<0||y>=160||s.actors.some(a=>a.grid===g)||Module._sc13ReplicaV2GridScreen(g)<0)continue;
+      tiles.push({grid:g,colour:tiles.length%5+1});
+     }
+     if(tiles.length<5)throw Error('no visible proof tiles');
+     const envelope={...context,view:c.view,profile:selected,rev:s.rev,sector:s.sector,mode:'cover',center,radius:4,tiles};
+     const cover=draw(encodeColourOverlayFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,selected,context,envelope));
+     const los=draw(encodeColourOverlayFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,selected,context,{...envelope,mode:'los',tiles:tiles.map(t=>({...t,colour:t.colour===4?5:t.colour}))}));
+     const clear=draw(base());
+     return {view:c.view,profile:selected,generation:c.generation,world:c.world,request:c.request,normal,cover,los,clear};
+    });
+    for(const frame of [proof.cover,proof.los,proof.clear]){assert.deepEqual(frame.counts,proof.normal.counts);assert.deepEqual(frame.actors,proof.normal.actors);}
+    assert.equal(proof.generation,manifest.generation);assert.equal(proof.world,manifest.world);assert(!proof.request);
+    assert.deepEqual(proof.normal.colours,[]);assert.deepEqual(proof.clear.colours,[]);
+    assert.deepEqual([...new Set(proof.cover.colours.map(r=>r[1]))].sort(),[1,2,3,4,5]);
+    assert.deepEqual([...new Set(proof.los.colours.map(r=>r[1]))].sort(),[1,2,3,5]);
+    assert.notEqual(proof.cover.picture,proof.normal.picture);assert.notEqual(proof.los.picture,proof.normal.picture);assert.equal(proof.clear.picture,proof.normal.picture);
+    for(const [name,frame] of Object.entries({normal:proof.normal,cover:proof.cover,los:proof.los,clear:proof.clear}))fs.writeFileSync(artifact+'/view-'+(i+1)+'-'+name+'.png',Buffer.from(frame.picture.split(',')[1],'base64'));
+    result.push({view:proof.view,profile:proof.profile,coverageTiles:proof.cover.colours.length,losTiles:proof.los.colours.length});
+   }
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,overlayRender:result}));
+   console.log('PASS original isolated cover/LOS colour rendering, clear restores pixels, no actor/clock change',JSON.stringify(result));return;
+  }
   if(process.env.SC13_SHORTCUTS_CASE==='1'){
    const [a,b]=pages,view=p=>p.evaluate(()=>window.coopReplica.get()),initial=await Promise.all(pages.map(view));
    assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&!s.round&&!s.error));

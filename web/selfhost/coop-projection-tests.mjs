@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyProjection,encodeFrame,validateState,validateObservation,encodeObservationFrame,planTeamWalk} from './coop-projection.mjs';
+import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateState,validateObservation,encodeObservationFrame,planTeamWalk} from './coop-projection.mjs';
 const actor=(id,owner)=>({id,owner,team:0,body:0,grid:15282,x:825,y:955,direction:1,animation:0,frame:1,height:6,level:0,held:1,face:200,name:'41',head:'42',pants:'43',vest:'44',skin:'45'});
 const fixture={v:1,kind:'snapshot',view:1,rev:2,sector:[9,1,0],actors:[actor(165,1)],private:{profile:165,life:55,ap:8,inventory:[{slot:7,item:2,count:1,condition:100}]},ground:[]};
 test('dynamic authenticated profile, not fixed 51',()=>{assert.equal(validateState(fixture,165,1).private.profile,165);assert.throws(()=>validateState(fixture,51,1));});
@@ -187,4 +187,15 @@ test('original sound notice stays bound to own private actor and is not sent to 
  assert.throws(()=>validateState({...multi,privates:[{...multi.privates[0],noise:'ab'.repeat(257)},multi.privates[1]]},165,1));
  const obs={v:3,kind:'snapshot',view:2,rev:3,epoch:1,generation:4,sector:[14,2,0],actors:[actor(166,2)]};
  assert.throws(()=>validateObservation({...obs,noise},2));
+});
+
+test('bounded colour overlays bind to exact own selected scene; no observation or extra data',()=>{
+ const context={epoch:4,generation:22},overlay={view:1,profile:165,epoch:4,generation:22,rev:multi.rev,sector:multi.sector,mode:'cover',center:1600,radius:4,tiles:[{grid:1600,colour:1},{grid:1601,colour:5}]};
+ const encode=(o=overlay,c=context)=>encodeColourOverlayFrame(multi,165,1,1,800,900,165,c,o);
+ assert(encode().endsWith('O 1 1600 4\nC 1600 1\nC 1601 5\n'));
+ assert(encode({...overlay,mode:'los'}).includes('O 2 1600 4'));
+ for(const o of [{...overlay,profile:52},{...overlay,view:2},{...overlay,rev:multi.rev+1},{...overlay,generation:23},{...overlay,epoch:5},{...overlay,sector:[1,1,0]},{...overlay,center:-1},{...overlay,radius:12},{...overlay,tiles:[{grid:1759,colour:1}]},{...overlay,tiles:[{grid:1601,colour:6}]},{...overlay,mode:'los',tiles:[{grid:1600,colour:4}]},{...overlay,tiles:[{grid:1601,colour:1},{grid:1601,colour:2}]},{...overlay,secret:'not admitted'}])assert.throws(()=>encode(o));
+ assert.throws(()=>encode(overlay,{epoch:5,generation:22}));
+ assert.throws(()=>encodeColourOverlayFrame({...multi,sector:[9,1,1]},165,1,1,800,900,165,context,{...overlay,sector:[9,1,1]}));
+ assert.throws(()=>encodeColourOverlayFrame(multi,165,1,1,800,900,52,context,{...overlay,profile:52}));
 });

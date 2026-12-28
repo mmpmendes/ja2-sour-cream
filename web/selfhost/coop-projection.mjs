@@ -81,6 +81,22 @@ export function encodeFrame(s,profile,view,seq,x,y,selected=profile,knownDoors=s
  return [seq,x,y,own.profile,own.life,own.ap,s.actors.length,s.ground.length].join(' ')+'\n'+
  s.actors.map(a=>AK.map(k=>a[k]).join(' ')).join('\n')+'\n'+s.ground.map(g=>[g.id,g.grid,g.level,g.item,g.count].join(' ')).join('\n')+'\n'+knownDoors.map(d=>['D',d.id,Number(d.open)].join(' ')).join('\n')+'\n'+(knownRooms===null?'':['R 0',...knownRooms.map(r=>'R '+r)].join('\n')+'\n');
 }
+// Presentation primitive, not a visibility calculation or game command.
+// The future query response must be authenticated and tied to the exact
+// scene revision. Only bounded colour classes enter the local renderer.
+export function encodeColourOverlayFrame(s,profile,view,seq,x,y,selected,context,overlay,knownDoors=s.doors??[],knownRooms=s.rooms??null){
+ const base=encodeFrame(s,profile,view,seq,x,y,selected,knownDoors,knownRooms);
+ check(s.v===2&&s.sector[2]===0&&context&&int(context.epoch,1,Number.MAX_SAFE_INTEGER)&&int(context.generation,0,Number.MAX_SAFE_INTEGER),'invalid overlay context');
+ check(keys(overlay,['view','profile','epoch','generation','rev','sector','mode','center','radius','tiles'])&&
+   overlay.view===view&&overlay.profile===selected&&overlay.epoch===context.epoch&&overlay.generation===context.generation&&
+   overlay.rev===s.rev&&same(overlay.sector,s.sector)&&['cover','los'].includes(overlay.mode)&&
+   int(overlay.center,0,25599)&&int(overlay.radius,4,11)&&Array.isArray(overlay.tiles)&&overlay.tiles.length<=(2*overlay.radius+1)**2&&
+   unique(overlay.tiles,'grid'),'invalid overlay envelope');
+ const cx=overlay.center%160,cy=Math.floor(overlay.center/160);
+ check(overlay.tiles.every(t=>keys(t,['grid','colour'])&&int(t.grid,0,25599)&&int(t.colour,1,5)&&
+   (overlay.mode!=='los'||t.colour!==4)&&Math.abs(t.grid%160-cx)<=overlay.radius&&Math.abs(Math.floor(t.grid/160)-cy)<=overlay.radius),'invalid overlay tile');
+ return base+'O '+(overlay.mode==='cover'?1:2)+' '+overlay.center+' '+overlay.radius+'\n'+overlay.tiles.map(t=>'C '+t.grid+' '+t.colour).join('\n')+'\n';
+}
 export function decodeNoise(s){check(noiseHex(s),'invalid noise');return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(s.match(/../g),x=>parseInt(x,16)));}
 export function decodeHex(s){check(hex(s),'invalid hex');if(s==='-')return '';return new TextDecoder().decode(Uint8Array.from(s.match(/../g),x=>parseInt(x,16)));}
 
