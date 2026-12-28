@@ -174,16 +174,35 @@ const fs=require('node:fs');
     const degraded=frames=>frames.some((d,i)=>d.roster.some(r=>!before[i].roster.some(x=>x.profile===r.profile&&x.slot===r.slot&&x.life<=r.life&&x.x===r.x&&x.y===r.y&&x.z===r.z)));
     async function synced(){const end=Date.now()+30000;while(Date.now()<end){const f=peers.map(last);if(f.every(x=>x?.roster?.length)&&f[0].world===f[1].world&&f[0].generation===f[1].generation)return f;await sleep(150);}throw Error('recovery roster sync timed out');}
     async function pause(){await setSpeed(0);const end=Date.now()+45000;while(Date.now()<end){const f=await synced();if(f.every(x=>x.effectiveSpeed===0&&(x.phase==='paused'||event(f))))return f;if(f.some(x=>x.phase==='failed'))throw Error('original recovery worker failed');await sleep(150);}throw Error('original recovery pause did not settle');}
-    let selected=waitSeconds>3600?3:2,holds=0;await setSpeed(selected);
+    let selected=waitSeconds>3600?3:2;
+    if(process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_ONE_PLAYER_PAUSE_QA==='1'){
+     await speed(peers[0]).selectOption(String(selected));
+     const deadline=Date.now()+15000;
+     while(Date.now()<deadline&&last(peers[0])?.selectedSpeed!==selected)await sleep(150);
+     assert.equal(last(peers[0])?.selectedSpeed,selected);
+     await sleep(2000);const alone=await synced();
+     assert(alone.every(x=>x.generation===generation&&x.world===baseWorld&&x.effectiveSpeed===0&&x.actualSpeed===0));
+     console.log('PASS one original clock choice cannot resume the shared campaign');
+    }
+    await setSpeed(selected);
     const deadline=Date.now()+180000;
     while(Date.now()<deadline){
      ss=await synced();if(ss[0].world>=target||event(ss)||degraded(ss))break;
      if(ss.some(x=>x.phase==='failed'))throw Error('original recovery worker failed');
-     if(ss.some(x=>x.phase==='native-hold')&&holds++<12){ss=await pause();if(ss[0].world>=target||event(ss)||degraded(ss))break;await setSpeed(selected);}
+     // An original strategic notice/hold requires a new shared choice.
+     // Preserve this partial checkpoint; never auto-resume a paused notice.
+     if(ss[0].world>baseWorld&&(ss.some(x=>x.phase==='native-hold')||ss.every(x=>x.phase==='paused'&&x.effectiveSpeed===0)))break;
      if(selected===3&&target-ss[0].world<=3600){selected=2;await setSpeed(selected);}
      await sleep(150);
     }
     ss=await pause();generation=ss[0].generation;finalWorld=ss[0].world;
+    const expectedNotice=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPECT_STRATEGIC_NOTICE??0);
+    if(expectedNotice){
+     assert(ss.every(x=>x.strategicNoticeCode===expectedNotice&&x.effectiveSpeed===0&&x.actualSpeed===0));
+     const labels={1:'Contrato terminado',2:'Tarefa concluída',3:'Mercenário de regresso à tarefa',4:'Descanso automático',5:'Aviso de fim de contrato'};
+     await Promise.all(peers.map(p=>p.page.waitForFunction(label=>document.querySelector('#strategic-clock-info')?.textContent.includes(label),labels[expectedNotice],{timeout:15000})));
+     console.log('PASS original strategic notice visible to both players while stopped',expectedNotice);
+    }
     assert(finalWorld>baseWorld&&generation>manifest.generation&&finalWorld<=baseWorld+86400);
     assert(ss.every((d,i)=>d.roster.length===before[i].roster.length&&d.roster.every(r=>before[i].roster.some(x=>x.profile===r.profile&&x.slot===r.slot))));
     const lifeBefore=before.flatMap(d=>d.roster.map(x=>[x.profile,x.life])),lifeAfter=ss.flatMap(d=>d.roster.map(x=>[x.profile,x.life]));

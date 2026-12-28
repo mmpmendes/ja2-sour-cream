@@ -308,7 +308,7 @@ function openSession(c){
   });
   const own=element('p','IMP: —');own.id='session-own-profile';
   const speed=element('button','Pedir avanço do relógio');speed.type='button';speed.disabled=true;
-  const clockSelect=element('select'),clockInfo=element('p','Velocidade conjunta: pausa');
+  const clockSelect=element('select'),clockInfo=element('p','Velocidade conjunta: pausa');clockInfo.id='strategic-clock-info';
   for(const [value,label] of [[0,'Pausa'],[2,'5 minutos'],[3,'30 minutos'],[4,'60 minutos']]){const o=element('option',label);o.value=String(value);clockSelect.append(o);}
   clockSelect.disabled=true;const clockLabel=labeled('Velocidade estratégica',clockSelect);clockLabel.hidden=true;clockInfo.hidden=true;
   const retry=element('button','Voltar a ligar');retry.type='button';retry.hidden=true;
@@ -1014,6 +1014,8 @@ function openSession(c){
       clockSelect.value=String(data.selectedSpeed);
       const clockNames={0:'Pausa',1:'tempo normal',2:'5 minutos',3:'30 minutos',4:'60 minutos'};
       clockInfo.textContent='Velocidade conjunta: '+clockNames[data.effectiveSpeed]+' · Motor: '+clockNames[data.actualSpeed];
+      const notices={1:'Contrato terminado',2:'Tarefa concluída',3:'Mercenário de regresso à tarefa',4:'Descanso automático',5:'Aviso de fim de contrato'};
+      if(data.actualSpeed===0&&notices[data.strategicNoticeCode])clockInfo.textContent+=' · '+notices[data.strategicNoticeCode]+' — relógio parado; escolham a velocidade para continuar.';
       if(!data.narrativeEnabled)narrativePanel.hidden=true;else if(data.narrative){narrativePanel.hidden=false;narrativeStatus.textContent=data.narrative.active?'Cena original em curso · tempo estratégico parado':'Cena original concluída';narrativeLines.replaceChildren();for(const line of data.narrative.lines)narrativeLines.append(element('li',`${line.speaker}: ${line.text}`));}
       journalPanel.hidden=!data.questHistoryEnabled;if(data.questHistory){journal.replaceChildren();for(const q of data.questHistory.entries){const day=Math.floor(q.minute/1440),m=q.minute%1440;const line=element('li',`Dia ${day} ${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')} · ${q.location} · ${q.completed?'Concluída':q.active?'Em curso':'Registada'}: ${q.text}`);line.dataset.active=String(q.active);journal.append(line);}}
       rosterPanel.hidden=!data.rosterEnabled;
