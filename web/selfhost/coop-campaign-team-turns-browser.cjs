@@ -20,6 +20,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const initial=await Promise.all(pages.map(view));assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&(allowRealtime||s.round)&&s.hostile&&(!s.state||s.lastDraw)&&!s.error)&&initial.some(s=>s.state&&s.lastDraw));
   assert.deepEqual(initial[0].round,initial[1].round);
   const own=(s,id)=>s.state?.actors.find(a=>a.owner===s.view&&a.id===id);
+  const initialLife=new Map(initial.flatMap(s=>(s.state?.privates??[]).map(p=>[s.view+':'+p.profile,p.life])));
+  const scanTarget=view=>{const x=Number(process.env['SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X_'+view]??process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X??80),y=Number(process.env['SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y_'+view]??process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y??80);assert(Number.isInteger(x)&&Number.isInteger(y)&&x>0&&x<159&&y>0&&y<159);return {x,y};};
   const personal=(s,id)=>s.state?.privates?.find(p=>p.profile===id);
   const key=r=>r?`${r.encounter}:${r.round}:${r.index}:${r.owner}:${r.interrupt}`:null;
   const dist=(x,y)=>Math.abs(x%160-y%160)+Math.abs(Math.floor(x/160)-Math.floor(y/160));
@@ -262,30 +264,33 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    }
   }
   if(!guided&&allowRealtime&&!initial[0].round){
-   const attempted=new Set();
+   const attempted=new Set(),blockedScouts=new Set();
    for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
-    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>p.life<55||p.condition?.bleeding>0)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>p.life<55||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
     const canExplore=p=>p.life>=(careful?55:15)&&p.condition?.available!==false&&!p.condition?.servicing;
-    const orderedViews=careful&&i%2?[ss[1],ss[0]]:ss;const s=orderedViews.find(v=>v.state?.privates?.some(canExplore));
+    const orderedViews=careful&&i%2?[ss[1],ss[0]]:ss;const s=orderedViews.find(v=>!blockedScouts.has(v.view)&&v.state?.privates?.some(canExplore));
     if(!s)break;const page=pages[s.view-1],eligible=s.state.privates.filter(canExplore);
+    const chosen=process.env['SOURCREAM_COOP_INTEGRATED_EXPLORE_ACTOR_'+s.view];
+    const fixed=chosen==null?null:eligible.find(p=>p.profile===Number(chosen));if(chosen!=null&&!fixed)break;
     // Keep eligible members of a player's own game party together rather
     // than repeatedly selecting only the strongest character. Use only
     // the local authorized coordinates, never the opponent's game state.
     if(keepInterruptAP){
-     const x=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X??80),y=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y??80),target=y*160+x;
+     const {x,y}=scanTarget(s.view),target=y*160+x;
      const ownDistance=p=>{const a=own(s,p.profile);return a?dist(a.grid,target):-1;};
      eligible.sort((a,b)=>ownDistance(b)-ownDistance(a)||b.life-a.life||a.profile-b.profile);
     }else if(careful)eligible.sort((a,b)=>b.life-a.life);
-    const id=eligible[0].profile;
+    const id=(fixed??eligible[0]).profile;
     if(!await chooseActor(page,id,null))break;const current=await view(page),actor=own(current,id);if(!actor)break;
-    const directions=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]],offset=i%directions.length;const towardCenter=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_ADVANCE==='1'&&(i<6||process.env.SOURCREAM_COOP_INTEGRATED_CONTINUOUS_ADVANCE==='1');const targetX=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X??80),targetY=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y??80);assert(Number.isInteger(targetX)&&Number.isInteger(targetY)&&targetX>0&&targetX<159&&targetY>0&&targetY<159);const ordered=towardCenter?[...directions].sort(([x,y],[u,v])=>Math.abs(actor.grid%160+x*6-targetX)+Math.abs(Math.floor(actor.grid/160)+y*6-targetY)-Math.abs(actor.grid%160+u*6-targetX)-Math.abs(Math.floor(actor.grid/160)+v*6-targetY)):[...directions.slice(offset),...directions.slice(0,offset)];
+    const directions=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]],offset=i%directions.length;const towardCenter=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_ADVANCE==='1'&&(i<6||process.env.SOURCREAM_COOP_INTEGRATED_CONTINUOUS_ADVANCE==='1');const {x:targetX,y:targetY}=scanTarget(s.view);const ordered=towardCenter?[...directions].sort(([x,y],[u,v])=>Math.abs(actor.grid%160+x*6-targetX)+Math.abs(Math.floor(actor.grid/160)+y*6-targetY)-Math.abs(actor.grid%160+u*6-targetX)-Math.abs(Math.floor(actor.grid/160)+v*6-targetY)):[...directions.slice(offset),...directions.slice(0,offset)];
     let moved=false;
-    for(const len of (towardCenter&&!keepInterruptAP?[8,6,4,2,1]:[4,2,1])){for(const [dx,dy] of ordered){
+    const stride=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_STRIDE??(towardCenter&&!keepInterruptAP?8:4));assert([4,6,8].includes(stride));
+    for(const len of [8,6,4,2,1].filter(n=>n<=stride)){for(const [dx,dy] of ordered){
      const x=actor.grid%160+dx*len,y=Math.floor(actor.grid/160)+dy*len,g=y*160+x;
-     if(x<1||x>=159||y<1||y>=159||attempted.has(g)||current.state.actors.some(t=>t.grid===g))continue;
+     if(x<1||x>=159||y<1||y>=159||attempted.has(g)||current.state.actors.some(t=>t.grid===g)||fixed&&towardCenter&&dist(g,targetY*160+targetX)>=dist(actor.grid,targetY*160+targetX))continue;
      attempted.add(g);const result=await walkVisible(page,current,g);if(!result)continue;
      if(result.lastCommand.result==='applied'){realtimeMoves++;walks++;moved=true;break;}
-    }if(moved)break;}if(!moved)break;
+    }if(moved)break;}if(!moved){if(fixed){blockedScouts.add(s.view);continue;}break;}
    }
   }
   const afterRealtime=await synchronized();

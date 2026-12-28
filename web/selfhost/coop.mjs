@@ -358,11 +358,12 @@ function openSession(c){
   if(pendingMove)moveResult.textContent='Deslocação por confirmar da sessão anterior.';
   const squadPanel=field('Organizar grupos / prova estratégica');squadPanel.hidden=true;
   const squadActor=element('select'),squadTarget=element('select'),squadSplit=element('button','Separar em novo grupo'),squadJoin=element('button','Juntar ao grupo próprio'),squadRetry=element('button','Repetir organização por confirmar'),squadResult=element('p');
-  const squadDoctor=element('button','Atribuir como médico'),squadPatient=element('button','Atribuir como paciente'),squadRepair=element('button','Reparar equipamento próprio');
+  const squadDoctor=element('button','Atribuir como médico'),squadPatient=element('button','Atribuir como paciente'),squadRepair=element('button','Reparar equipamento próprio'),squadTraining=element('select'),squadTrain=element('button','Treinar individualmente'),squadTeach=element('button','Ensinar aliados'),squadLearn=element('button','Aprender com instrutor');
+  const trainingNames=['Força','Destreza','Agilidade','Saúde','Pontaria','Medicina','Mecânica','Liderança','Explosivos'];trainingNames.forEach((name,i)=>squadTraining.append(new Option(name,String(i))));
   squadResult.id='squad-result';squadResult.setAttribute('role','status');
-  for(const b of [squadSplit,squadJoin,squadDoctor,squadPatient,squadRepair,squadRetry]){b.type='button';b.disabled=true;}
+  for(const b of [squadSplit,squadJoin,squadDoctor,squadPatient,squadRepair,squadTrain,squadTeach,squadLearn,squadRetry]){b.type='button';b.disabled=true;}
   squadRetry.hidden=true;
-  squadPanel.append(labeled('Mercenário a reorganizar',squadActor),labeled('Grupo próprio de destino',squadTarget),squadSplit,squadJoin,squadDoctor,squadPatient,squadRepair,squadRetry,squadResult);panel.append(squadPanel);
+  squadPanel.append(labeled('Mercenário a reorganizar',squadActor),labeled('Grupo próprio de destino',squadTarget),squadSplit,squadJoin,squadDoctor,squadPatient,squadRepair,labeled('Atributo a treinar',squadTraining),squadTrain,squadTeach,squadLearn,squadRetry,squadResult);panel.append(squadPanel);
   const squadKey='sc13-squad-assign:'+account+':'+c.id;
   let pendingSquad=null,sendSquad=false;
   try{
@@ -569,7 +570,7 @@ function openSession(c){
     }
     if([...moveSelect.options].some(o=>o.value===previous))moveSelect.value=previous;
   }
-  const squadMembers=()=>myRoster.filter(m=>m.state==='active'&&m.life>0&&(m.assignment>=0&&m.assignment<20||[21,22,25].includes(m.assignment))&&m.group>0&&m.z===0&&!m.between&&!m.destX&&!m.destY);
+  const squadMembers=()=>myRoster.filter(m=>m.state==='active'&&m.life>0&&(m.assignment>=0&&m.assignment<20||[21,22,25,26,28,29].includes(m.assignment))&&m.group>0&&m.z===0&&!m.between&&!m.destX&&!m.destY);
   function refreshSquadTargets(){
     const a=squadMembers().find(m=>String(m.profile)===squadActor.value),previous=squadTarget.value;
     squadTarget.replaceChildren();
@@ -583,7 +584,7 @@ function openSession(c){
   }
   function refreshSquads(){
     const previous=squadActor.value;squadActor.replaceChildren();
-    for(const m of squadMembers()){const o=element('option','#'+m.profile+' · '+(m.assignment===21?'Médico':m.assignment===22?'Paciente':m.assignment===25?'Reparação':'Grupo '+m.group));o.value=String(m.profile);squadActor.append(o);}
+    for(const m of squadMembers()){const o=element('option','#'+m.profile+' · '+(m.assignment===21?'Médico':m.assignment===22?'Paciente':m.assignment===25?'Reparação':[26,28,29].includes(m.assignment)?(m.assignment===26?'Treino: ':m.assignment===28?'Ensinar: ':'Aprender: ')+(trainingNames[m.trainingStat]??'Atributo próprio')+(Number.isInteger(m.trainingGain)?' · progresso '+m.trainingGain:''):'Grupo '+m.group));o.value=String(m.profile);squadActor.append(o);}
     if([...squadActor.options].some(o=>o.value===previous))squadActor.value=previous;
     refreshSquadTargets();
   }
@@ -620,10 +621,11 @@ function openSession(c){
     const active=current?.squadEnabled&&!current.observer&&current.phase==='paused'&&current.paused&&current.online===current.required&&
       !current.rosterPending&&!current.inventoryPending&&myRosterRevision===current.rosterRevision&&privateInventoryRev===current.inventoryRevision&&
       ws===liveSocket&&ws.readyState===WebSocket.OPEN&&!pendingTransfer&&!pendingHire&&!pendingContract&&!pendingCommon&&!pendingCredit&&!pendingMove&&!pendingTrade&&!pendingSquad&&!pendingSector;
-    squadSplit.disabled=!(active&&a&&a.life>=15&&([21,22,25].includes(a.assignment)||myRoster.filter(m=>m.state==='active'&&m.group===a.group).length>1));
+    squadSplit.disabled=!(active&&a&&a.life>=15&&([21,22,25,26,28,29].includes(a.assignment)||myRoster.filter(m=>m.state==='active'&&m.group===a.group).length>1));
     squadJoin.disabled=!(active&&a&&a.life>=15&&squadTarget.value);
     squadDoctor.disabled=!(active&&a&&a.assignment<20&&a.life>=15);
     squadRepair.disabled=!(active&&a&&a.assignment<20&&a.life>=15);
+    squadTrain.disabled=!(active&&a&&a.assignment<20&&a.life>=15);squadTraining.disabled=squadTeach.disabled=squadLearn.disabled=squadTrain.disabled;
     squadPatient.disabled=!(active&&a&&a.assignment<20&&a.life>0&&a.life<a.maxLife);
     squadRetry.hidden=!pendingSquad;squadRetry.disabled=!(current?.squadEnabled&&ws===liveSocket&&ws.readyState===WebSocket.OPEN);
     if(pendingSquad){speed.disabled=true;clockSelect.disabled=true;}
@@ -637,6 +639,9 @@ function openSession(c){
   squadJoin.addEventListener('click',()=>{if(!squadJoin.disabled)queueSquad('join',Number(squadTarget.value));});
   squadDoctor.addEventListener('click',()=>{if(!squadDoctor.disabled)queueSquad('doctor',-1);});
   squadRepair.addEventListener('click',()=>{if(!squadRepair.disabled)queueSquad('repair',-1);});
+  squadTrain.addEventListener('click',()=>{if(!squadTrain.disabled)queueSquad('train-self',Number(squadTraining.value));});
+  squadTeach.addEventListener('click',()=>{if(!squadTeach.disabled)queueSquad('train-teach',Number(squadTraining.value));});
+  squadLearn.addEventListener('click',()=>{if(!squadLearn.disabled)queueSquad('train-learn',Number(squadTraining.value));});
   squadPatient.addEventListener('click',()=>{if(!squadPatient.disabled)queueSquad('patient',-1);});
   squadRetry.addEventListener('click',()=>{if(pendingSquad){sendSquad=true;walletControls();}});
   squadActor.addEventListener('change',()=>{refreshSquadTargets();squadControls();});squadTarget.addEventListener('change',squadControls);

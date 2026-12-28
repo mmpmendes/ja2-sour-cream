@@ -9,10 +9,11 @@ sealed partial class CoopLobby
     sealed record SquadRequest(long Epoch,string? RequestId,long Generation,long RosterRev,int Actor,int Group,string? Action,int Target);
     sealed record SquadReply(string? RequestId,string Result,long Generation,int Assignment=-1,int Group=0);
     sealed record PendingSquad(string Account,SquadRequest Request,int Slot,RosterFrame Roster,InventoryFrame Inventory,long Seq,long Started,bool Sent);
+    static bool TrainingRequest(string? action)=>action is "train-self" or "train-teach" or "train-learn";
     static bool ValidSquad(SquadRequest r)=>ValidId(r.RequestId)&&r.RequestId==r.RequestId!.ToLowerInvariant()&&r.Epoch>0&&r.Generation>=0&&r.RosterRev>0&&
-        r.Actor is >=0 and <200&&r.Group is >0 and <256&&((r.Action is "split" or "doctor" or "patient" or "repair")&&r.Target==-1||r.Action=="join"&&r.Target is >=0 and <200&&r.Target!=r.Actor);
+        r.Actor is >=0 and <200&&r.Group is >0 and <256&&((r.Action is "split" or "doctor" or "patient" or "repair")&&r.Target==-1||TrainingRequest(r.Action)&&r.Target is >=0 and <=8||r.Action=="join"&&r.Target is >=0 and <200&&r.Target!=r.Actor);
     static bool StationarySquad(RosterMember? m)=>m is {State:"active",Life:>=15,Between:false,Z:0,Assignment:>=0 and <20,Group:>0,DestX:0,DestY:0};
-    static bool StationaryService(RosterMember? m)=>m is {State:"active",Life:>=15,Between:false,Z:0,Assignment:21 or 22 or 25,Group:>0,DestX:0,DestY:0};
+    static bool StationaryService(RosterMember? m)=>m is {State:"active",Life:>=15,Between:false,Z:0,Assignment:21 or 22 or 25 or 26 or 28 or 29,Group:>0,DestX:0,DestY:0};
     static bool ServiceCandidate(RosterMember? m,bool patient)=>m is {State:"active",Life:>0,Between:false,Z:0,Assignment:>=0 and <20,Group:>0,DestX:0,DestY:0}&&(patient||m.Life>=15);
     static bool SameSquadInventory(PendingSquad p,InventoryFrame inventory)
     {
@@ -57,12 +58,13 @@ sealed partial class CoopLobby
         if(generation!=r.Generation)throw new InvalidDataException();
         if(result=="applied"){
             if(checkpoint==null||receipt==null||life==null||inventory==null||checkpoint.Length is <=0 or >16777216||receipt.Entries.Length!=0||life.Departures.Length!=0||life.Arrivals.Length!=0||
-               (r.Action=="doctor"?assignment!=21:r.Action=="patient"?assignment!=22:r.Action=="repair"?assignment!=25:assignment is <0 or >=20)||group is <=0 or >=256||group==r.Group||!SameSquadInventory(p,inventory))throw new InvalidDataException("Squad checkpoint divergence.");
+               (r.Action=="doctor"?assignment!=21:r.Action=="patient"?assignment!=22:r.Action=="repair"?assignment!=25:r.Action=="train-self"?assignment!=26:r.Action=="train-teach"?assignment!=28:r.Action=="train-learn"?assignment!=29:assignment is <0 or >=20)||group is <=0 or >=256||group==r.Group||!SameSquadInventory(p,inventory))throw new InvalidDataException("Squad checkpoint divergence.");
             var actor=p.Roster.Members.Single(x=>x.Profile==r.Actor);
-            var expected=p.Roster.Members.Select(x=>x.Profile==r.Actor?x with{Assignment=assignment,Group=group}:x).ToArray();
+            var actual=life.Frame.Members.Single(x=>x.Profile==r.Actor);
+            var expected=p.Roster.Members.Select(x=>x.Profile==r.Actor?x with{Assignment=assignment,Group=group,TrainingStat=TrainingRequest(r.Action)?r.Target:null,TrainingGain=TrainingRequest(r.Action)?actual.TrainingGain:null}:x).ToArray();
             if(!expected.SequenceEqual(life.Frame.Members)||actor.Slot!=p.Slot||actor.Group!=r.Group||
                (r.Action=="split"?p.Roster.Members.Any(x=>x.State=="active"&&(x.Group==group||x.Assignment==assignment)):
-                  r.Action is "doctor" or "patient" or "repair"?p.Roster.Members.Any(x=>x.State=="active"&&x.Group==group):
+                  r.Action is "doctor" or "patient" or "repair" or "train-self" or "train-teach" or "train-learn"?p.Roster.Members.Any(x=>x.State=="active"&&x.Group==group):
                   !p.Roster.Members.Any(x=>x.Profile==r.Target&&x.Slot==p.Slot&&x.Group==group&&x.Assignment==assignment)))
                 throw new InvalidDataException("Squad ownership divergence.");
             var digest=Convert.ToHexStringLower(SHA256.HashData(checkpoint));
@@ -93,7 +95,7 @@ sealed partial class CoopLobby
                 var a=currentRoster!.Members.SingleOrDefault(x=>x.Profile==r.Actor);
                 var b=currentRoster.Members.SingleOrDefault(x=>x.Profile==r.Target);
                 if(a==null||a.Slot!=slot||a.Group!=r.Group||(r.Action=="join"&&(b==null||b.Slot!=slot)))return new(r.RequestId,"forbidden",generation);
-                if(r.Action is "doctor" or "patient" or "repair"){
+                if(r.Action is "doctor" or "patient" or "repair" or "train-self" or "train-teach" or "train-learn"){
                     if(!ServiceCandidate(a,r.Action=="patient"))return new(r.RequestId,"unavailable",generation);
                 }else if((!StationarySquad(a)&&!StationaryService(a))||(r.Action=="split"?!StationaryService(a)&&currentRoster.Members.Count(x=>x.State=="active"&&x.Group==a.Group)<2:!StationarySquad(b)||b!.Group==a.Group||b.X!=a.X||b.Y!=a.Y))return new(r.RequestId,"unavailable",generation);
                 var begin=owner.BeginSquad(id,account,r);if(begin!="pending")return new(r.RequestId,begin,generation);

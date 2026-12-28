@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 sealed partial class CoopLobby
@@ -6,7 +7,7 @@ sealed partial class CoopLobby
     // Private strategic roster, not a command interface or death finalizer.
     bool rosterEnabled;
     sealed record RosterMember(int Profile,int Slot,string Kind,string State,int Life,int MaxLife,int Agility,
-        int X,int Y,int Z,int Assignment,int Group,bool Between,int DestX=0,int DestY=0,int NextX=0,int NextY=0,uint Eta=0);
+        int X,int Y,int Z,int Assignment,int Group,bool Between,int DestX=0,int DestY=0,int NextX=0,int NextY=0,uint Eta=0,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? TrainingStat=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? TrainingGain=null);
     sealed record RosterFrame(long Revision,long Save,RosterMember[] Members);
     static RosterFrame ParseRoster(string text)
     {
@@ -19,13 +20,15 @@ sealed partial class CoopLobby
         List<RosterMember> members=[];
         foreach(var row in rows.Skip(1)){
             var x=row.TrimEnd('\r').Split(' ');
-            if(x.Length!=(h[0]=="roster-2"?18:13)||x[2] is not ("imp" or "aim" or "merc" or "rpc")||x[3] is not ("active" or "dead" or "missing")||
+            if((h[0]=="roster-2"?x.Length is not (18 or 20):x.Length!=13)||x[2] is not ("imp" or "aim" or "merc" or "rpc")||x[3] is not ("active" or "dead" or "missing")||
                 x[12] is not ("0" or "1"))throw new InvalidDataException("Roster member.");
             var m=new RosterMember(IntField(x[0],0,199),IntField(x[1],1,2),x[2],x[3],IntField(x[4],0,100),IntField(x[5],0,100),
                 IntField(x[6],0,100),IntField(x[7],-1,17),IntField(x[8],-1,17),IntField(x[9],-1,3),IntField(x[10],-1,127),IntField(x[11],0,255),x[12]=="1");
             if(h[0]=="roster-2"){
                 if(!uint.TryParse(x[17],NumberStyles.None,CultureInfo.InvariantCulture,out var eta))throw new InvalidDataException("Route ETA.");
                 m=m with{DestX=IntField(x[13],0,16),DestY=IntField(x[14],0,16),NextX=IntField(x[15],0,16),NextY=IntField(x[16],0,16),Eta=eta};
+                if(x.Length==20){if(m.State!="active"||m.Assignment is not (26 or 28 or 29))throw new InvalidDataException("Unexpected training stat.");m=m with{TrainingStat=IntField(x[18],0,8),TrainingGain=IntField(x[19],short.MinValue,short.MaxValue)};}
+                else if(m.State=="active"&&(m.Assignment is 26 or 28 or 29))throw new InvalidDataException("Original training stat missing.");
                 if((m.DestX==0)!=(m.DestY==0)||(m.NextX==0)!=(m.NextY==0)||(m.NextX==0)!=(m.Eta==0)||
                    (m.State!="active"&&(m.DestX!=0||m.NextX!=0)))
                     throw new InvalidDataException("Original route state.");
