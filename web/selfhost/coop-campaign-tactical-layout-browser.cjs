@@ -42,6 +42,44 @@ const fs=require('node:fs');
    try{await page.getByText(/Ligados: 2\/2/).waitFor({timeout:60000});}
    catch(e){console.log('Layout presence failure',i,await page.evaluate(()=>({status:document.querySelector('#replica-status')?.textContent,error:window.coopReplica?.get()?.error})));await page.screenshot({path:artifact+'/failure-'+i+'.png',fullPage:false});throw e;}
   }
+  if(process.env.SC13_VIRTUAL_SIGHT_CASE==='1'){
+   // Actual original math in a discarded native copy, on its own currently
+   // observed ground. Not the finished privacy-safe remote query.
+   const proof=[];
+   for(const [i,page] of pages.entries()){
+    const s=await page.evaluate(()=>window.coopReplica.get()),path=artifact+'/qa-sight-'+(i+1);
+    const deadline=Date.now()+15000;while(!fs.existsSync(path)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+    const [header,...lines]=fs.readFileSync(path,'utf8').trim().split('\n'),[kind,...fields]=header.split(' '),[slot,profile,save,world,x,y,z,center,radius,count,parity,mismatch,micros]=fields.map(Number);
+    assert.equal(kind,'qa-sight-1');assert.equal(slot,s.view);assert.equal(profile,s.profile);assert.equal(world,manifest.world);assert.deepEqual([x,y,z],s.state.sector);
+    assert.equal(center,s.state.actors.find(a=>a.owner===slot&&a.id===profile).grid);assert.equal(radius,4);
+    assert(count>0&&count<=81&&parity>0&&parity<=count&&mismatch===0&&micros>=0);
+    const tiles=lines.map(r=>{const [grid,colour]=r.split(' ').map(Number);return {grid,colour};});
+    assert.equal(tiles.length,count);
+    const result=await page.evaluate(async({tiles,center,radius,profile})=>{
+     const {encodeFrame,encodeColourOverlayFrame}=await import('/coop/projection.mjs'),c=window.coopReplica.get(),s=c.state,fs=Module.FS,canvas=Module.canvas;
+     let seq=c.lastDraw.seq;
+     const base=()=>encodeFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,profile);
+     const draw=frame=>{
+      fs.writeFile('/sc13-v2-frame',frame);
+      if(Module._sc13ReplicaV2Draw()!==1||fs.analyzePath('/sc13-v2-error').exists)throw Error('sight render rejected');
+      const [header,...rows]=fs.readFile('/sc13-v2-ack',{encoding:'utf8'}).trim().split('\n');
+      return {counts:header.split(' ').map(Number).slice(3),actors:rows.filter(r=>r.startsWith('A ')||r.startsWith('G ')),colours:rows.filter(r=>r.startsWith('C ')).map(r=>r.split(' ').slice(1).map(Number)),picture:canvas.toDataURL('image/png')};
+     };
+     const normal=draw(base()),context={epoch:c.epoch,generation:c.generation},overlay={...context,view:c.view,profile,rev:s.rev,sector:s.sector,mode:'los',center,radius,tiles};
+     const shown=draw(encodeColourOverlayFrame(s,c.profile,c.view,++seq,c.camera.x,c.camera.y,profile,context,overlay)),clear=draw(base());
+     return {normal,shown,clear,generation:c.generation,world:c.world,request:c.request};
+    },{tiles,center,radius,profile});
+    assert.equal(result.generation,manifest.generation);assert.equal(result.world,manifest.world);assert(!result.request);
+    assert.deepEqual(result.normal.counts,result.shown.counts);assert.deepEqual(result.normal.actors,result.shown.actors);
+    assert.deepEqual(result.normal.counts,result.clear.counts);assert.deepEqual(result.normal.actors,result.clear.actors);
+    assert.equal(result.shown.colours.length,tiles.length);assert.deepEqual(result.clear.colours,[]);
+    assert.notEqual(result.normal.picture,result.shown.picture);assert.equal(result.normal.picture,result.clear.picture);
+    fs.writeFileSync(artifact+'/view-'+slot+'-actual-virtual-sight.png',Buffer.from(result.shown.picture.split(',')[1],'base64'));
+    proof.push({slot,profile,count,parity,mismatch,micros});
+   }
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,virtualSight:proof}));
+   console.log('PASS original native virtual sight on observed ground, empty-cell parity and real original graphics',JSON.stringify(proof));return;
+  }
   if(process.env.SC13_OVERLAY_RENDER_CASE==='1'){
    // Synthetic colour classes exercise the original render-only primitive,
    // not a real coverage/LOS calculation. Do not execute a game action.
