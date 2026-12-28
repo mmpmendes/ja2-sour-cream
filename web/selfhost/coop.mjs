@@ -911,7 +911,7 @@ function openSession(c){
       battleEnter.hidden=!data.battleEntryEnabled||data.encounter?.stage!=='prebattle';
       const myBattleBit=eSlot?1<<(eSlot-1):0;
       battleEnter.disabled=!(data.battleEntryEnabled&&(data.encounter?.entryMask&myBattleBit)!==0&&!(data.battleReadyMask&myBattleBit)&&data.paused&&!data.permit&&!battleRequest&&data.online===data.required);
-      if(data.multiBattleEnabled&&data.encounter?.stage==='prebattle')battleEnter.textContent='Confirmar distribuição automática e entrada';
+      if(data.multiBattleEnabled&&data.encounter?.stage==='prebattle')battleEnter.textContent=data.groupPlacementEnabled?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada';
       battleAuto.hidden=!data.autoResolveEnabled||data.encounter?.stage!=='prebattle';
       battleAuto.disabled=!(data.autoResolveEnabled&&(data.encounter?.autoMask&myBattleBit)!==0&&!(data.autoReadyMask&myBattleBit)&&data.paused&&!data.permit&&!battleRequest&&data.online===data.required);
       autoInfo.hidden=!data.autoResolveEnabled;

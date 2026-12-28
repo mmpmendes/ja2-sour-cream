@@ -74,7 +74,7 @@ const fs=require('node:fs');
    // No automatic combat resolution or simulated encounter completion.
    await pages[0].waitForFunction(()=>window.qaState?.encounter?.stage==='prebattle'&&window.qaState.encounter.entryMask>0&&!window.qaState.permit,{},{timeout:130000});
    const before=await state(pages[0]),mask=before.encounter.entryMask;assert(mask>0&&mask<=3);
-   for(let i=0;i<pages.length;i++)if(mask&(1<<i)){const button=pages[i].locator('#battle-enter');await button.waitFor({timeout:30000});assert(await button.isEnabled());await button.click();}
+   for(let i=0;i<pages.length;i++)if(mask&(1<<i)){const button=pages[i].locator('#battle-enter');await button.waitFor({timeout:30000});assert(await button.isEnabled());assert.equal((await button.textContent()).trim(),process.env.SOURCREAM_COOP_M3_GROUP_PLACEMENT_PROOF==='1'?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada');await button.click();}
    await Promise.all(pages.map(p=>p.waitForFunction(w=>window.qaState?.encounter?.stage==='tactical'&&window.qaState.phase==='paused'&&window.qaState.world===w,before.world,{timeout:100000})));
    snapshot=await synchronized();
    for(let i=0;i<pages.length;i++)if(!(mask&(1<<i)))assert.equal(snapshot[i].state.sectorView,null);
