@@ -116,7 +116,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const pos=await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g);if(n<0)return null;const c=document.querySelector('#canvas'),r=c.getBoundingClientRect();const x=r.left+(n>>>16)*r.width/c.width,y=r.top+(n&65535)*r.height/c.height;return document.elementFromPoint(x,y)===c?{x,y}:null;},grid);
    if(!pos)return null;return act(page,'original walk',s,()=>page.mouse.click(pos.x,pos.y),true);
   }
-  let realtimeMoves=0,doorActions=0;
+  let realtimeMoves=0,realtimeWaits=0,doorActions=0;
   const guided=process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SCREEN==='1';
   const roomMotion=process.env.SOURCREAM_COOP_INTEGRATED_ROOM_MOTION_CASE==='1';
   const seenRooms=[new Set(),new Set()],roomTransitions=[];
@@ -160,7 +160,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       // external player cannot invent a grid or inspect hidden locks.
       const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
       const visibleGround=await page.evaluate(()=>{const s=window.coopReplica.get(),c=document.querySelector('#canvas');return (s.state.ground??[]).map(g=>{const n=Module._sc13ReplicaV2GridScreen(g.grid);return n<0?null:{...g,x:(n>>>16)/c.width,y:(n&65535)/c.height};}).filter(Boolean);});
-      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled()});
+      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
      }
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,available}));
@@ -180,6 +180,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      if(door&&await button.isEnabled()){
       result=await act(page,door.open?'original door close':'original door open',v,()=>button.click(),true);
       if(result?.lastCommand.result==='applied')doorActions++;
+     }
+    }else if(c.kind==='wait'){
+     const wait=page.locator('#replica-battle-wait');
+     if(offered.waitEnabled&&await wait.isVisible()&&await wait.isEnabled()){
+      result=await act(page,'original bounded realtime wait',v,()=>wait.click(),true);
+      if(result?.lastCommand.result==='applied')realtimeWaits++;
      }
     }else if(c.kind==='team'){
      assert(offered.teamEnabled&&Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
@@ -258,7 +264,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   if(!guided&&allowRealtime&&!initial[0].round){
    const attempted=new Set();
    for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
-    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile))break;
+    const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>p.life<55||p.condition?.bleeding>0)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
     const canExplore=p=>p.life>=(careful?55:15)&&p.condition?.available!==false&&!p.condition?.servicing;
     const orderedViews=careful&&i%2?[ss[1],ss[0]]:ss;const s=orderedViews.find(v=>v.state?.privates?.some(canExplore));
     if(!s)break;const page=pages[s.view-1],eligible=s.state.privates.filter(canExplore);
@@ -428,7 +434,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    // ONE original end-turn for the whole player's team, never once per merc.
    if(state.hostile&&key(state.round)===turnKey){const v=await act(page,'original player end-turn',state,()=>page.locator('#replica-end-turn').click());assert.equal(v.lastCommand.result,'applied');turns++;}
   }
-  const final=await synchronized(),generation=final[0].generation;assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||doorActions>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  const final=await synchronized(),generation=final[0].generation;assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
@@ -437,7 +443,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
    }
   }
-  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,doorActions,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
+  fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation,epoch:final[0].epoch,world:manifest.world,turns,steps,contacts,walks,equips,aids,reloads,realtimeMoves,realtimeWaits,doorActions,surrenderRefusals,surrenderAccepts,partialReason,actions,states:final}));
   console.log(partialReason?'PARTIAL original game progress preserved; selection needs investigation':'PASS original multi-merc player turns and genuine game progression',JSON.stringify({generation,turns,steps,contacts,walks,equips,aids,reloads,round:final[0].round,hostile:final[0].hostile}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
