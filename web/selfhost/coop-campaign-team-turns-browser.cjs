@@ -287,8 +287,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const candidates=ss.flatMap(v=>(v.state?.privates??[]).filter(p=>p.life>=55&&p.condition?.available&&!p.condition.servicing&&!p.condition.collapsed).map(p=>({v,p}))).sort((a,b)=>a.p.condition.breath-b.p.condition.breath||a.v.view-b.v.view||a.p.profile-b.p.profile);
     const chosen=candidates[0];if(!chosen||chosen.p.condition.breath>=70)break;
     const page=pages[chosen.v.view-1];if(!await chooseActor(page,chosen.p.profile,null))break;
-    const before=await view(page),button=page.locator('#replica-battle-wait');
-    if(!await button.isVisible()||!await button.isEnabled())break;
+    const button=page.locator('#replica-battle-wait');
+    try{await page.waitForFunction(()=>{const s=window.coopReplica.get(),el=document.querySelector('#replica-battle-wait');return s.round||!s.hostile||el&&!el.hidden&&!el.disabled;},{},{timeout:10000});}
+    catch(e){if(e.name!=='TimeoutError')throw e;break;}
+    const before=await view(page);
+    if(before.round||!before.hostile||!await button.isVisible()||!await button.isEnabled())break;
     const result=await act(page,'original bounded fatigue recovery wait',before,()=>button.click(),true);
     if(result?.lastCommand.result!=='applied')break;
     realtimeWaits++;
