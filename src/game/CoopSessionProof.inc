@@ -1397,7 +1397,7 @@ struct CoopSessionProof {
             }
             return true;
         }
-        const int height=(kind=="combat-crouch"||kind=="battle-crouch")?ANIM_CROUCH:ANIM_STAND;
+        const int height=(kind=="combat-prone"||kind=="battle-prone")?ANIM_PRONE:(kind=="combat-crouch"||kind=="battle-crouch")?ANIM_CROUCH:ANIM_STAND;
         if(height==beforeHeight||!IsValidStance(p,height)||(combat&&!SoldierCanAffordNewStance(p,height)))return false;
         turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,height,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
         SetSelectedMan(p);UIHandleSoldierStanceChange(p,height);
@@ -2463,7 +2463,7 @@ struct CoopSessionProof {
             if(!npcTracking||!(in>>dest>>id)||(action=="npc-letter"&&!(in>>pocket>>invRev>>token)))return true;
         }
         if(action=="end-turn"&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)||!initiativeTracking))return true;
-        if(isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(!combatActionsTracking)return true;
             if((isDoorAction(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
             if((action=="combat-contact"||action=="combat-aid"||action=="battle-aid")&&!(in>>id))return true;
@@ -2483,7 +2483,7 @@ struct CoopSessionProof {
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startNpc(seq,slot,profile,rev,action,dest,id,pocket,invRev,token))return true;
             return commandResult(seq,result);
         }
-        if(isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startCombatAction(seq,slot,profile,rev,action,dest,id,turnEncounter,turnRound,turnIndex,interrupt!=0,gameAim))return true;
             return commandResult(seq,result);
         }
@@ -2532,9 +2532,9 @@ struct CoopSessionProof {
            guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&supportedSessionSector()&&
            !(gTacticalStatus.uiFlags&INCOMBAT)&&(!battleEntryTracking||!gTacticalStatus.fEnemyInSector)&&!ARE_IN_FADE_IN()&&!gfFadeOut&&
            !gfTacticalDoHeliRun&&!gfFirstHeliRun&&CanGameBeSaved()&&
-           (action=="crouch"||action=="stand"||action=="walk"||action=="drop"||action=="pickup"||action=="deposit")) {
+           (action=="crouch"||action=="prone"||action=="stand"||action=="walk"||action=="drop"||action=="pickup"||action=="deposit")) {
             auto* p=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(profile));
-            const auto height=action=="crouch"?ANIM_CROUCH:ANIM_STAND;
+            const auto height=action=="prone"?ANIM_PRONE:action=="crouch"?ANIM_CROUCH:ANIM_STAND;
             if(p&&p->bActive&&p->bInSector&&p->bLife>=OKLIFE&&p->bLevel==0&&
                p->ubBodyType<=REGFEMALE&&p->sGridNo>=0&&p->sGridNo<WORLD_MAX&&
                p->sFinalDestination==p->sGridNo&&(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)) {
