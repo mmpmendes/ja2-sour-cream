@@ -611,6 +611,16 @@ struct CoopSessionProof {
     }
     uint64_t rosterRevision=0,lastRosterSave=UINT64_MAX;
     std::string lastRoster;
+    static int originalTrainingGain(const MERCPROFILESTRUCT& p,int stat){
+        switch(stat){
+            case STRENGTH:return p.sStrengthGain;case DEXTERITY:return p.sDexterityGain;
+            case AGILITY:return p.sAgilityGain;case HEALTH:return p.sLifeGain;
+            case MARKSMANSHIP:return p.sMarksmanshipGain;case MEDICAL:return p.sMedicalGain;
+            case MECHANICAL:return p.sMechanicGain;case LEADERSHIP:return p.sLeadershipGain;
+            case EXPLOSIVE_ASSIGN:return p.sExplosivesGain;
+            default:throw std::runtime_error("invalid original training stat");
+        }
+    }
     std::string rosterRows(bool strictDeath) const {
         std::ostringstream data;
         auto emit=[&](int profile,int slot,const char* type){
@@ -634,6 +644,7 @@ struct CoopSessionProof {
                     if(g&&g->fBetweenSectors&&g->ubNext.IsValid()){nx=g->ubNext.x;ny=g->ubNext.y;eta=g->uiArrivalTime;}
                 }
                 data<<' '<<dx<<' '<<dy<<' '<<nx<<' '<<ny<<' '<<eta;
+                if(s&&s->bActive&&!dead&&s->bLife>0&&(s->bAssignment==TRAIN_SELF||s->bAssignment==TRAIN_TEAMMATE||s->bAssignment==TRAIN_BY_OTHER))data<<' '<<int(s->bTrainStat)<<' '<<originalTrainingGain(GetProfile(pid),s->bTrainStat);
             }
             data<<'\n';
         };
@@ -2515,27 +2526,29 @@ struct CoopSessionProof {
         uint64_t seq,rev;int slot,actor,oldGroup,target;std::string action,extra;
         if(!(in>>seq>>slot>>actor>>oldGroup>>rev>>action>>target)||in>>extra||seq<=squadSeq)return true;
         squadSeq=seq;std::string result="rejected";int assignment=-1,group=0;
+        const bool training=action=="train-self"||action=="train-teach"||action=="train-learn";
         if(fresh&&allPresent&&!permitted&&!pendingSave&&guiCurrentScreen==MAP_SCREEN&&fInMapMode&&!fLeavingMapScreen&&
            !(gTacticalStatus.uiFlags&INCOMBAT)&&!gTacticalStatus.fEnemyInSector&&!ARE_IN_FADE_IN()&&!gfFadeOut&&
            !gfTacticalDoHeliRun&&!gfFirstHeliRun&&CanGameBeSaved()&&slot>=1&&slot<=2&&actor>=0&&actor<NUM_PROFILES&&
-           oldGroup>0&&oldGroup<256&&(((action=="split"||action=="doctor"||action=="patient"||action=="repair")&&target==-1)||(action=="join"&&target>=0&&target<NUM_PROFILES))){
+           oldGroup>0&&oldGroup<256&&(((action=="split"||action=="doctor"||action=="patient"||action=="repair")&&target==-1)||(training&&target>=0&&target<NUM_TRAINABLE_STATS)||(action=="join"&&target>=0&&target<NUM_PROFILES))){
             auto* p=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(actor));
-            auto* q=target>=0?FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(target)):nullptr;
+            auto* q=action=="join"&&target>=0?FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(target)):nullptr;
             if(rev!=rosterRevision)result="stale-view";
             else if(!p||ownerSlot(actor)!=slot||p->ubGroupID!=oldGroup||(action=="join"&&(!q||ownerSlot(target)!=slot)))result="forbidden";
-            else if(p->bAssignment<0||(p->bAssignment>=ON_DUTY&&p->bAssignment!=DOCTOR&&p->bAssignment!=PATIENT&&p->bAssignment!=REPAIR)||p->sSector.z!=0||p->fBetweenSectors||
+            else if(p->bAssignment<0||(p->bAssignment>=ON_DUTY&&p->bAssignment!=DOCTOR&&p->bAssignment!=PATIENT&&p->bAssignment!=REPAIR&&p->bAssignment!=TRAIN_SELF&&p->bAssignment!=TRAIN_TEAMMATE&&p->bAssignment!=TRAIN_BY_OTHER)||p->sSector.z!=0||p->fBetweenSectors||
                     NumHostilesInSector(p->sSector)>0||GetLengthOfMercPath(p)>0||
-                    (p->bAssignment<ON_DUTY&&action!="patient"&&action!="doctor"&&action!="repair"&&CoopCanOwnedFootGroupMove(*p,slot)!=ME_OK))result="unavailable";
-            else if(action=="doctor"||action=="patient"||action=="repair"){
-                const int destination=action=="doctor"?DOCTOR:action=="patient"?PATIENT:REPAIR;
+                    (p->bAssignment<ON_DUTY&&action!="patient"&&action!="doctor"&&action!="repair"&&!training&&CoopCanOwnedFootGroupMove(*p,slot)!=ME_OK))result="unavailable";
+            else if(action=="doctor"||action=="patient"||action=="repair"||training){
+                const int destination=action=="doctor"?DOCTOR:action=="patient"?PATIENT:action=="repair"?REPAIR:action=="train-teach"?TRAIN_TEAMMATE:action=="train-learn"?TRAIN_BY_OTHER:TRAIN_SELF;
                 if(p->bAssignment>=ON_DUTY||p->bLife<=0)result="unavailable";
                 else{
                     const auto sector=p->sSector;const auto before=GetCurrentBalance();const auto life=p->bLife;
                     const auto items=assignmentInventorySignature(actor,action=="doctor"||action=="repair");
-                    if(!(action=="repair"?CoopSetEquipmentRepairAssignment(*p):CoopSetMedicalAssignment(*p,destination))){result="unavailable";}
+                    const auto trainGain=training?originalTrainingGain(GetProfile(static_cast<ProfileID>(actor)),target):0;
+                    if(!(action=="repair"?CoopSetEquipmentRepairAssignment(*p):training?CoopSetTrainingAssignment(*p,destination,target):CoopSetMedicalAssignment(*p,destination))){result="unavailable";}
                     else{
                         const auto* g=GetSoldierGroup(*p);
-                        if(!g||g->ubGroupID==oldGroup||p->bAssignment!=destination||p->sSector!=sector||p->bLife!=life||g->fBetweenSectors||
+                        if(!g||g->ubGroupID==oldGroup||p->bAssignment!=destination||(training&&(p->bTrainStat!=target||originalTrainingGain(GetProfile(static_cast<ProfileID>(actor)),target)!=trainGain))||p->sSector!=sector||p->bLife!=life||g->fBetweenSectors||
                            GetLengthOfMercPath(p)>0||GetCurrentBalance()!=before||assignmentInventorySignature(actor,action=="doctor"||action=="repair")!=items||!verifyGroups()||!checkpoint()){
                             std::ofstream(dir/"error")<<"service assignment checkpoint failed\n";requestGameExit();return false;
                         }
@@ -2545,7 +2558,7 @@ struct CoopSessionProof {
             }else{
                 int destination=-1;
                 if(action=="split"){
-                    if(p->bAssignment==DOCTOR||p->bAssignment==PATIENT||p->bAssignment==REPAIR||NumberOfPeopleInSquad(p->bAssignment)>1){
+                    if(p->bAssignment==DOCTOR||p->bAssignment==PATIENT||p->bAssignment==REPAIR||p->bAssignment==TRAIN_SELF||p->bAssignment==TRAIN_TEAMMATE||p->bAssignment==TRAIN_BY_OTHER||NumberOfPeopleInSquad(p->bAssignment)>1){
                         for(int i=0;i<NUMBER_OF_SQUADS;++i)if(SquadIsEmpty(i)){destination=i;break;}
                     }
                 }else if(q&&q!=p&&q->ubGroupID!=oldGroup&&q->sSector==p->sSector&&q->bAssignment>=0&&q->bAssignment<ON_DUTY&&

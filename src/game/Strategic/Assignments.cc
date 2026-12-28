@@ -78,6 +78,7 @@
 #include "VObject.h"
 #include "VSurface.h"
 #include <algorithm>
+#include <cstdlib>
 #include <bitset>
 #include <iterator>
 #include <string_theory/format>
@@ -2241,6 +2242,12 @@ static void HandleTrainingInSector(const SGPSector& sector)
 							{
 								// valid trainer is available, this gives the student a large training bonus!
 								sTrainingPtsDueToInstructor = GetBonusTrainingPtsDueToInstructor( pTrainer, pStudent, pStudent -> bTrainStat, fAtGunRange, &usMaxPts );
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+                                    if(std::getenv("SC13_SESSION_QA_GROUP_TRAINING")&&CoopGroupOwner::enabled&&
+                                       CoopGroupOwner::owner(pTrainer->ubProfile)>0&&CoopGroupOwner::owner(pStudent->ubProfile)>0)
+                                        SLOGI("SC13 QA original instructor bonus positive={}",int(sTrainingPtsDueToInstructor>0));
+#endif
+
 
 								// add the bonus to what merc can learn on his own
 								sTotalTrainingPts += sTrainingPtsDueToInstructor;
@@ -6064,6 +6071,26 @@ static void SetSoldierAssignmentTrainByOther(SOLDIERTYPE& s, INT8 const stat)
 	PostSetAssignment(s, TRAIN_BY_OTHER);
 }
 
+
+// Each player must assign their own teacher or student. The original
+// matching same-sector/stat training routine remains authoritative.
+bool CoopSetTrainingAssignment(SOLDIERTYPE& s,int assignment,int stat)
+{
+    if(!CoopGroupOwner::enabled||!CoopGroupOwner::owner(s.ubProfile)||stat<0||stat>=NUM_TRAINABLE_STATS)return false;
+    switch(assignment){
+        case TRAIN_SELF:
+            if(!CanCharacterTrainStat(&s,stat,TRUE,FALSE))return false;
+            SetSoldierAssignmentTrainSelf(s,stat);break;
+        case TRAIN_TEAMMATE:
+            if(!CanCharacterTrainTeammates(&s)||!CanCharacterTrainStat(&s,stat,FALSE,TRUE))return false;
+            SetSoldierAssignmentTrainTeammate(s,stat);break;
+        case TRAIN_BY_OTHER:
+            if(!CanCharacterBeTrainedByOther(&s)||!CanCharacterTrainStat(&s,stat,TRUE,FALSE))return false;
+            SetSoldierAssignmentTrainByOther(s,stat);break;
+        default:return false;
+    }
+    return s.bAssignment==assignment&&s.bTrainStat==stat;
+}
 
 void SetSoldierAssignmentRepair(SOLDIERTYPE& s, BOOLEAN const robot, INT8 const vehicle_id)
 {

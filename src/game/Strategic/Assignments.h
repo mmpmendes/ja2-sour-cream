@@ -95,6 +95,7 @@ BOOLEAN CanCharacterTrainMilitia(const SOLDIERTYPE* s);
 bool SetApprovedMilitiaTrainingAssignment(SOLDIERTYPE& s);
 bool CoopSetMedicalAssignment(SOLDIERTYPE& s, int assignment);
 bool CoopSetEquipmentRepairAssignment(SOLDIERTYPE& s);
+bool CoopSetTrainingAssignment(SOLDIERTYPE& s, int assignment, int stat);
 
 // if merc could train militia here, do they have sufficient loyalty?
 BOOLEAN DoesSectorMercIsInHaveSufficientLoyaltyToTrainMilitia(const SOLDIERTYPE* s);
