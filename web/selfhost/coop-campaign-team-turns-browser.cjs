@@ -430,6 +430,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const used=visited.get(turnKey+':'+id)??new Set();visited.set(turnKey+':'+id,used);
     const exploredByActor=explored.get(state.view+':'+id)??new Set();explored.set(state.view+':'+id,exploredByActor);
     const triedContacts=new Set(),triedEquipment=new Set();
+    const optionalExploreLimit=Number(process.env.SOURCREAM_COOP_INTEGRATED_COMBAT_EXPLORE_LIMIT??6);
+    assert(Number.isInteger(optionalExploreLimit)&&optionalExploreLimit>=0&&optionalExploreLimit<=6);
+    let explorationMoves=0;
     for(let n=0;n<6;n++){
      state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
      const actor=own(state,id),p=personal(state,id),c=p?.condition;
@@ -513,6 +516,30 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      // for an actual interruption. Leave a margin instead of spending AP
      // on optional actions; still use genuine original interrupt turns.
      if(keepInterruptAP&&!turn.interrupt&&p.ap<=8)break;
+     // Optional original game player choice: a wounded unit without a
+     // medical kit can move toward its own visible medic rather than
+     // repeatedly trying a blocked path from the medic. Still normal
+     // original movement, no shared ownership or healing.
+     if(process.env.SOURCREAM_COOP_INTEGRATED_WOUNDED_MOVE_TO_MEDIC==='1'&&p.condition?.bleeding>=aidThreshold&&!p.inventory.some(i=>[201,202].includes(i.item))&&p.ap>8&&p.life>=15){
+      const medic=state.state.privates.filter(q=>q.profile!==id&&q.life>=15&&q.inventory.some(i=>[201,202].includes(i.item))).map(q=>own(state,q.profile)).filter(Boolean).sort((a,b)=>dist(actor.grid,a.grid)-dist(actor.grid,b.grid))[0];
+      if(medic){
+       if(dist(actor.grid,medic.grid)<=1)break;
+       const x=actor.grid%160,y=Math.floor(actor.grid/160),dx=Math.sign(medic.grid%160-x),dy=Math.sign(Math.floor(medic.grid/160)-y);
+       let moved=false;
+       for(const len of [2,1]){
+        for(const [u,v] of [[dx,dy],[dx,0],[0,dy]]){
+         if(!u&&!v)continue;const gx=x+u*len,gy=y+v*len,g=gy*160+gx;
+         if(gx<1||gx>=159||gy<1||gy>=159||used.has(g)||dist(g,medic.grid)>=dist(actor.grid,medic.grid)||state.state.actors.some(t=>t.grid===g))continue;
+         used.add(g);const result=await walkVisible(page,state,g);if(!result)continue;
+         if(result.lastCommand.result==='applied'){walks++;moved=true;break;}
+         if(key(result.round)!==turnKey||!result.hostile)break;
+        }
+        if(moved)break;
+       }
+       if(moved)continue;
+       break;
+      }
+     }
      const visible=state.state.actors.filter(t=>t.owner===0&&(t.team===1||t.team===2)&&!triedContacts.has(t.id)).sort((x,y)=>dist(actor.grid,x.grid)-dist(actor.grid,y.grid));
 	 const helpActor=reportedHelp&&((state.view===reportedHelp.owner&&id!==reportedHelp.profile)||(state.view!==reportedHelp.owner&&(id===6||p.inventory.some(i=>[201,202].includes(i.item)))));
      if(process.env.SOURCREAM_COOP_INTEGRATED_HOLD_IF_NO_CONTACT==='1'&&!visible.length&&!helpActor)break;
@@ -543,6 +570,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      // may still use the original aid or visible-contact controls above.
      if(careful&&p.life<55)break;
      const source=own(state,id);if(!source)break;
+     if(!visible.length&&!helpActor&&explorationMoves>=optionalExploreLimit)break;
      // An ally learns the patient's last position only through the actual
      // delivered text request. First aid itself still requires visible adjacency.
      const choice=visible[0]??(helpActor?state.state.actors.find(a=>a.owner===reportedHelp.owner&&a.id===reportedHelp.profile)??{grid:reportedHelp.grid}:null),vx=choice?Math.sign(choice.grid%160-source.grid%160):0,vy=choice?Math.sign(Math.floor(choice.grid/160)-Math.floor(source.grid/160)):0;
@@ -559,6 +587,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      // requesting the same strip at the map edge. The native game decides.
      const cardinal=[[0,-1],[-1,0],[1,0],[0,1]],offset=(turn.round+id)%cardinal.length;
      const exploreDirections=[...cardinal.slice(offset),...cardinal.slice(0,offset)];
+     if(process.env.SOURCREAM_COOP_INTEGRATED_COMBAT_GROUP_GOAL==='1'){
+      const {x:tx,y:ty}=scanTarget(state.view),x=source.grid%160,y=Math.floor(source.grid/160);
+      if(!choice&&dist(source.grid,ty*160+tx)<=2)break;
+      exploreDirections.sort(([dx,dy],[ex,ey])=>Math.abs(x+dx*3-tx)+Math.abs(y+dy*3-ty)-Math.abs(x+ex*3-tx)-Math.abs(y+ey*3-ty));
+     }
      const directions=choice?[[vx,vy],[vx,0],[0,vy],...exploreDirections]:exploreDirections;
      let didMove=false;
      for(const length of (keepInterruptAP&&!turn.interrupt&&p.ap<=12?[1]:[3,2,1])){
@@ -566,7 +599,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
        if(!dx&&!dy)continue;const x=source.grid%160+dx*length,y=Math.floor(source.grid/160)+dy*length,g=y*160+x;
        if(x<1||x>=159||y<1||y>=159||used.has(g)||(!choice&&exploredByActor.has(g))||state.state.actors.some(t=>t.grid===g)||helpActor&&choice&&!visible.length&&dist(g,choice.grid)>=dist(source.grid,choice.grid))continue;used.add(g);
        const result=await walkVisible(page,state,g);if(!result)continue;
-       if(result.lastCommand.result==='applied'){walks++;didMove=true;const movedActor=own(result,id);if(movedActor)exploredByActor.add(movedActor.grid);break;}
+       if(result.lastCommand.result==='applied'){walks++;if(!choice)explorationMoves++;didMove=true;const movedActor=own(result,id);if(movedActor)exploredByActor.add(movedActor.grid);break;}
        state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
       }
       if(didMove||key(state.round)!==turnKey||!state.hostile||careful&&p.ap<=3)break;
