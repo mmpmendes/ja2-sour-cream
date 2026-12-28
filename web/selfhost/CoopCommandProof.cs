@@ -263,7 +263,7 @@ sealed partial class CoopLobby
         {
             if(pendingCommand is not { } p)return;
             if((p.Request.Action is "battle-enter" or "battle-auto" or "end-turn" or "walk"||p.Combat!=null||p.Npc!=null||p.Exit!=null)&&!AllActivePresent){pendingCommand=p with {Started=clock.ElapsedMilliseconds};return;}
-            if(surrenderOffer!=null){pendingCommand=p with {Started=clock.ElapsedMilliseconds};return;}
+            if(surrenderOffer!=null||placementOffer!=null){pendingCommand=p with {Started=clock.ElapsedMilliseconds};return;}
             if(clock.ElapsedMilliseconds-p.Started>(p.Request.Action is "end-turn" or "battle-auto"||p.Combat!=null||p.Npc!=null||p.Exit!=null?125000:p.Request.Action=="battle-enter"?60000:p.Request.Action=="walk"?100000:8000))throw new IOException("Command timed out.");
             if(p.Sent)return;
             var slot=profiles.Single(x=>x.Account==p.Account).Slot;

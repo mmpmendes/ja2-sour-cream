@@ -10,7 +10,7 @@ const fs=require('node:fs');
  try{
   const pages=await Promise.all(['owner','Alice'].map(async username=>{
    const ctx=await browser.newContext({viewport:{width:1080,height:840}});assert.equal((await ctx.request.post(base+'/api/auth/login',{headers:{Origin:base,'X-SourCream-Sync':'1'},data:{username,password}})).status(),200);
-   await ctx.addInitScript(()=>{const add=WebSocket.prototype.addEventListener;WebSocket.prototype.addEventListener=function(type,callback,...opts){if(type!=='message'||typeof callback!=='function')return add.call(this,type,callback,...opts);return add.call(this,type,function(e){try{const d=JSON.parse(e.data);if(d.rosterPending){window.qaRoster=null;window.qaRosterRev=null;}if(Array.isArray(d.roster)){window.qaRoster=d.roster;window.qaRosterRev=d.rosterRevision;}window.qaState=d;}catch{}return callback.call(this,e);},...opts);};});
+   await ctx.addInitScript(()=>{const send=WebSocket.prototype.send;WebSocket.prototype.send=function(data){try{const m=JSON.parse(data);if(m.account&&m.op){window.qaCoopSocket=this;window.qaCoopAccount=m.account;if(m.op==="placement-choice")window.qaLastPlacement=m.placementChoice;}}catch{}return send.call(this,data);};const add=WebSocket.prototype.addEventListener;WebSocket.prototype.addEventListener=function(type,callback,...opts){if(type!=='message'||typeof callback!=='function')return add.call(this,type,callback,...opts);return add.call(this,type,function(e){try{const d=JSON.parse(e.data);if(d.rosterPending){window.qaRoster=null;window.qaRosterRev=null;}if(Array.isArray(d.roster)){window.qaRoster=d.roster;window.qaRosterRev=d.rosterRevision;}window.qaState=d;}catch{}return callback.call(this,e);},...opts);};});
    const page=await ctx.newPage();await page.goto(base+'/coop');await page.locator('article').filter({has:page.getByRole('heading',{name:'Integrated campaign QA'})}).getByRole('button',{name:'Entrar na sessão'}).click();await page.getByText('Pausa confirmada',{exact:true}).waitFor({timeout:90000});return page;
   }));
   const state=p=>p.evaluate(()=>window.qaState);
@@ -45,7 +45,7 @@ const fs=require('node:fs');
    await option.waitFor({state:'attached',timeout:30000});const value=await option.getAttribute('value');
    assert(before[g.owner-1].roster.some(x=>x.profile===Number(value)&&x.slot===g.owner&&x.group===g.group));
    await selector.selectOption(value);await page.getByLabel('Sector destino',{exact:true}).fill(destination);
-   const button=page.getByRole('button',{name:'Planear deslocação',exact:true});assert(await button.isEnabled());await button.click();
+   const button=page.getByRole('button',{name:'Planear deslocação',exact:true});await button.click({timeout:30000});
    await page.waitForFunction(()=>{const x=document.querySelector('#move-result')?.textContent;return x&&x.startsWith('Deslocação confirmada.');},{},{timeout:60000});
    await page.waitForFunction(gr=>window.qaRoster?.some(m=>m.group===gr&&m.between),g.group,{timeout:30000});
    const after=await synchronized();assert.equal(after[0].state.generation,before[0].state.generation+1);assert.equal(after[0].state.world,before[0].state.world);
@@ -74,7 +74,74 @@ const fs=require('node:fs');
    // No automatic combat resolution or simulated encounter completion.
    await pages[0].waitForFunction(()=>window.qaState?.encounter?.stage==='prebattle'&&window.qaState.encounter.entryMask>0&&!window.qaState.permit,{},{timeout:130000});
    const before=await state(pages[0]),mask=before.encounter.entryMask;assert(mask>0&&mask<=3);
-   for(let i=0;i<pages.length;i++)if(mask&(1<<i)){const button=pages[i].locator('#battle-enter');await button.waitFor({timeout:30000});assert(await button.isEnabled());assert.equal((await button.textContent()).trim(),process.env.SOURCREAM_COOP_M3_GROUP_PLACEMENT_PROOF==='1'?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada');await button.click();}
+   for(let i=0;i<pages.length;i++)if(mask&(1<<i)){const button=pages[i].locator('#battle-enter');await button.waitFor({timeout:30000});assert(await button.isEnabled());assert.equal((await button.textContent()).trim(),process.env.SOURCREAM_COOP_M3_MANUAL_PLACEMENT_PROOF==='1'?'Entrar no posicionamento manual':process.env.SOURCREAM_COOP_M3_GROUP_PLACEMENT_PROOF==='1'?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada');await button.click();}
+   if(process.env.SOURCREAM_COOP_M3_MANUAL_PLACEMENT_PROOF==='1'){
+    const participants=pages.map((p,i)=>({p,i})).filter(({i})=>mask&(1<<i));
+    await Promise.all(participants.map(({p})=>p.locator('#placement-panel').waitFor({timeout:60000})));
+    const offers=await Promise.all(participants.map(async ({p,i})=>({i,offer:(await state(p)).placement})));
+    for(const {i,offer} of offers){
+     const rows=offer.rows,ownRoster=before?await own(pages[i]):null;
+     assert(rows.length>0&&rows.every(r=>r.slot===i+1&&ownRoster.roster.some(m=>m.profile===r.profile&&m.slot===i+1&&m.group===r.group)&&r.choices.includes(r.current)));
+     for(const other of offers.filter(x=>x.i!==i))for(const r of other.offer.rows)assert.equal(await pages[i].locator('#placement-rows select[data-profile="'+r.profile+'"]').count(),0);
+    }
+    const first=participants[0],firstOffer=offers[0].offer,firstRow=firstOffer.rows[0];
+    const anchor=firstRow.choices[Math.floor(firstRow.choices.length/3)];
+    await first.p.locator('#placement-rows select[data-profile="'+firstRow.profile+'"]').selectOption(String(anchor));
+    await first.p.locator('#placement-group').click();
+    for(const r of firstOffer.rows.filter(x=>x.group===firstRow.group&&x.side===firstRow.side&&x.choices.includes(anchor)))assert.equal(await first.p.locator('#placement-rows select[data-profile="'+r.profile+'"]').inputValue(),String(anchor));
+    const selectedChoices=[];
+    selectedChoices.push({slot:first.i+1,rows:await first.p.locator('#placement-rows select').evaluateAll(els=>els.map(el=>({profile:Number(el.dataset.profile),grid:Number(el.value)})))});
+    await first.p.locator('#placement-panel').screenshot({path:artifact+'/placement-own-'+(first.i+1)+'.png'});
+    await first.p.locator('#placement-confirm').click();
+    const firstBit=1<<first.i;
+    if(participants.length>1){
+     await Promise.all(participants.map(({p})=>p.waitForFunction(({bit,g,w})=>window.qaState?.placement?.readyMask===bit&&window.qaState.generation===g&&window.qaState.world===w,{bit:firstBit,g:before.generation,w:before.world},{timeout:25000})));
+     assert((await state(first.p)).encounter?.stage!=='tactical');
+     console.log('PASS manual placement waits for all owners; no checkpoint or clock advance after one confirmation');
+     const other=participants[1],offer=offers[1].offer,rows=offer.rows;
+     if(process.env.SOURCREAM_COOP_INTEGRATED_PLACEMENT_DISCONNECT==='1'){
+      const original=await first.p.evaluate(()=>window.qaLastPlacement);assert(original);
+      await first.p.evaluate(()=>window.qaCoopSocket.close());
+      await other.p.waitForFunction(({g,w,bit})=>window.qaState?.online===1&&!window.qaState.placement?.canConfirm&&window.qaState?.placement?.readyMask===bit&&window.qaState.generation===g&&window.qaState.world===w,{g:before.generation,w:before.world,bit:firstBit},{timeout:20000});
+      assert(await other.p.locator('#placement-confirm').isDisabled());
+      await first.p.getByRole('button',{name:'Voltar a ligar',exact:true}).click();
+      await Promise.all(participants.map(({p})=>p.waitForFunction(({g,w,bit})=>window.qaState?.online===2&&window.qaState?.placement?.readyMask===bit&&window.qaState.generation===g&&window.qaState.world===w,{g:before.generation,w:before.world,bit:firstBit},{timeout:30000})));
+      assert(await first.p.locator('#placement-confirm').isDisabled());assert(await other.p.locator('#placement-confirm').isEnabled());
+      const replay=await first.p.evaluate(r=>new Promise((resolve,reject)=>{
+       const ws=window.qaCoopSocket,account=window.qaCoopAccount;
+       const timer=setTimeout(()=>{ws.removeEventListener('message',onMessage);reject(Error('missing placement replay'));},15000);
+       function onMessage(e){const data=JSON.parse(e.data);if(data.placementReply?.requestId!==r.requestId)return;clearTimeout(timer);ws.removeEventListener('message',onMessage);resolve(data.placementReply.result);}
+       ws.addEventListener('message',onMessage);ws.send(JSON.stringify({account,op:'placement-choice',placementChoice:r}));
+      }),original);
+      assert.equal(replay,'applied');assert.equal((await state(other.p)).placement.readyMask,firstBit);
+      console.log('PASS placement pauses on disconnect; confirmed owner returned with idempotent original choice');
+     }
+     // A foreign profile inserted into the authenticated owner's selection
+     // must be rejected; no original move or vote can occur.
+     const rejected=await other.p.evaluate(({operation,save,rows,foreign})=>new Promise((resolve,reject)=>{
+      const ws=window.qaCoopSocket,account=window.qaCoopAccount,requestId=crypto.randomUUID().replaceAll('-','');
+      if(!ws||!account)return reject(Error('test placement socket not ready'));
+      const timer=setTimeout(()=>{ws.removeEventListener('message',onMessage);reject(Error('missing placement rejection'));},15000);
+      function onMessage(e){const data=JSON.parse(e.data);if(data.placementReply?.requestId!==requestId)return;clearTimeout(timer);ws.removeEventListener('message',onMessage);resolve(data.placementReply.result);}
+      ws.addEventListener('message',onMessage);const entries=rows.map((r,j)=>({profile:j===0?foreign:r.profile,grid:r.current}));
+      ws.send(JSON.stringify({account,op:'placement-choice',placementChoice:{epoch:window.qaState.epoch,requestId,operation,save,entries}}));
+     }),{operation:offer.operation,save:offer.save,rows,foreign:firstRow.profile});
+     assert.equal(rejected,'invalid');assert.equal((await state(other.p)).placement.readyMask,firstBit);
+     console.log('PASS manual placement rejects authenticated foreign mercenary choice without voting');
+     // Different selectable original legal anchors demonstrate independent
+     // individual positioning; native alone resolves distinct placement.
+     for(const [j,row] of rows.entries()){
+      const at=Math.min(row.choices.length-1,Math.floor(row.choices.length*2/3)+j);
+      await other.p.locator('#placement-rows select[data-profile="'+row.profile+'"]').selectOption(String(row.choices[at]));
+     }
+     selectedChoices.push({slot:other.i+1,rows:await other.p.locator('#placement-rows select').evaluateAll(els=>els.map(el=>({profile:Number(el.dataset.profile),grid:Number(el.value)})))});
+     await other.p.locator('#placement-panel').screenshot({path:artifact+'/placement-own-'+(other.i+1)+'.png'});
+     await other.p.locator('#placement-confirm').click();
+     for(const supporter of participants.slice(2))await supporter.p.locator('#placement-confirm').click();
+    }
+    fs.writeFileSync(artifact+'/manual-placement-choices.json',JSON.stringify(selectedChoices));
+    console.log('PASS each participant independently chose original legal entry anchors');
+   }
    await Promise.all(pages.map(p=>p.waitForFunction(w=>window.qaState?.encounter?.stage==='tactical'&&window.qaState.phase==='paused'&&window.qaState.world===w,before.world,{timeout:100000})));
    snapshot=await synchronized();
    for(let i=0;i<pages.length;i++)if(!(mask&(1<<i)))assert.equal(snapshot[i].state.sectorView,null);

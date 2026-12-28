@@ -5,7 +5,7 @@ using System.Globalization;
 // This first slice does not yet resolve battles or advance the next event.
 sealed partial class CoopLobby
 {
-    bool encounterEnabled,battleEntryEnabled,multiBattleEnabled,groupPlacementEnabled;
+    bool encounterEnabled,battleEntryEnabled,multiBattleEnabled,groupPlacementEnabled,manualPlacementEnabled;
     sealed record EncounterSector(int Group,int X,int Y,int Z);
     sealed record EncounterWaiting(int Group,int Slot,int X,int Y,int Z,uint Due);
     sealed record EncounterFrame(uint World,long Save,EncounterSector? Active,EncounterWaiting[] Waiting,string Stage="none",int EntrySlot=0,int EntryMask=0,int AutoMask=0,[property:System.Text.Json.Serialization.JsonIgnore]bool DueReady=false);

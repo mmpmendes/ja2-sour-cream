@@ -205,6 +205,77 @@ function openSession(c){
     surrenderYes.disabled=surrenderNo.disabled=true;
   });
 
+  const placementPanel=field('Posicionamento original');placementPanel.id='placement-panel';placementPanel.hidden=true;
+  const placementStatus=element('p');placementStatus.id='placement-status';placementStatus.setAttribute('role','status');
+  const placementRows=element('div');placementRows.id='placement-rows';
+  const placementMap=document.createElement('canvas');placementMap.id='placement-map';placementMap.width=320;placementMap.height=320;placementMap.style.maxWidth='100%';placementMap.style.border='1px solid currentColor';placementMap.setAttribute('aria-label','Esquema dos pontos de entrada legais do mercenário selecionado');
+  const placementGroup=element('button','Agrupar pelo ponto selecionado'),placementConfirm=element('button','Confirmar posicionamento');
+  placementGroup.type=placementConfirm.type='button';placementGroup.id='placement-group';placementConfirm.id='placement-confirm';
+  placementPanel.append(placementStatus,placementRows,placementMap,placementGroup,placementConfirm);
+  let placementRequest=null,placementKey=null,placementActive=null,placementValues=new Map(),placementSelects=new Map(),placementMessage='';
+  function drawPlacement(){
+    const ctx=placementMap.getContext('2d');ctx.clearRect(0,0,320,320);ctx.fillStyle='#252b20';ctx.fillRect(0,0,320,320);
+    const offer=current?.placement,row=offer?.rows.find(r=>r.profile===placementActive);
+    if(!row)return;
+    const plot=(grid,color,size)=>{ctx.fillStyle=color;ctx.fillRect((grid%160)*2-size/2,Math.floor(grid/160)*2-size/2,size,size);};
+    for(const g of row.choices)plot(g,'#aeab87',3);
+    for(const r of offer.rows){const g=placementValues.get(r.profile);if(Number.isInteger(g))plot(g,r.profile===placementActive?'#eec477':'#91bda3',r.profile===placementActive?7:5);}
+  }
+  function setPlacement(profile,grid){
+    const row=current?.placement?.rows.find(r=>r.profile===profile);if(!row||!row.choices.includes(grid)||!current.placement.canConfirm||placementRequest)return;
+    placementValues.set(profile,grid);placementActive=profile;const select=placementSelects.get(profile);if(select)select.value=String(grid);
+    drawPlacement();
+  }
+  placementMap.addEventListener('click',e=>{
+    const row=current?.placement?.rows.find(r=>r.profile===placementActive);if(!row||!current.placement.canConfirm||placementRequest)return;
+    const box=placementMap.getBoundingClientRect(),x=(e.clientX-box.left)*160/box.width,y=(e.clientY-box.top)*160/box.height;
+    const dist=g=>(g%160-x)**2+(Math.floor(g/160)-y)**2;
+    const nearest=[...row.choices].sort((a,b)=>dist(a)-dist(b)||a-b)[0];
+    if(Number.isInteger(nearest)&&dist(nearest)<=25)setPlacement(row.profile,nearest);
+  });
+  placementGroup.addEventListener('click',()=>{
+    const offer=current?.placement,row=offer?.rows.find(r=>r.profile===placementActive),grid=placementValues.get(placementActive);
+    if(!offer?.canConfirm||placementRequest||!row||!Number.isInteger(grid))return;
+    for(const p of offer.rows)if(p.group===row.group&&p.side===row.side&&p.choices.includes(grid))setPlacement(p.profile,grid);
+    placementActive=row.profile;drawPlacement();
+  });
+  placementConfirm.addEventListener('click',()=>{
+    const offer=current?.placement;if(!offer?.canConfirm||placementRequest)return;
+    const entries=offer.rows.map(r=>({profile:r.profile,grid:placementValues.get(r.profile)}));
+    if(entries.some((e,i)=>!offer.rows[i].choices.includes(e.grid)))return;
+    placementRequest={epoch:current.epoch,operation:offer.operation,save:offer.save,requestId:crypto.randomUUID().replaceAll('-',''),entries};
+    placementConfirm.disabled=placementGroup.disabled=true;
+    for(const el of placementSelects.values())el.disabled=true;
+  });
+  function renderPlacement(data){
+    const offer=data.placement;
+    placementPanel.hidden=!offer;
+    if(!offer){placementRequest=null;placementKey=null;placementValues.clear();placementSelects.clear();placementMessage='';return;}
+    const key=data.epoch+':'+offer.operation+':'+offer.save;
+    if(placementKey!==key){
+      placementKey=key;placementRequest=null;placementMessage='';placementActive=offer.rows[0]?.profile??null;
+      placementValues=new Map(offer.rows.map(r=>[r.profile,offer.selected?.find(e=>e.profile===r.profile)?.grid??r.current]));
+      placementSelects.clear();placementRows.replaceChildren();
+      for(const row of offer.rows){
+        const label=element('label','Mercenário '+row.profile+' · grupo '+row.group+' ');
+        const select=element('select');select.dataset.profile=String(row.profile);select.setAttribute('aria-label','Posição do mercenário '+row.profile);
+        for(const grid of row.choices){const option=element('option','Coluna '+(grid%160)+' · Linha '+Math.floor(grid/160));option.value=String(grid);select.append(option);}
+        select.value=String(placementValues.get(row.profile));
+        select.addEventListener('focus',()=>{placementActive=row.profile;drawPlacement();});
+        select.addEventListener('change',()=>setPlacement(row.profile,Number(select.value)));
+        label.append(select);placementRows.append(label);placementSelects.set(row.profile,select);
+      }
+    }
+    if(placementRequest&&data.placementReply?.requestId===placementRequest.requestId){
+      placementMessage=data.placementReply.result==='applied'?'Posicionamento confirmado.':'Posicionamento: '+data.placementReply.result;
+      placementRequest=null;
+    }
+    const enabled=offer.canConfirm&&!placementRequest;
+    for(const el of placementSelects.values())el.disabled=!enabled;
+    placementConfirm.disabled=placementGroup.disabled=!enabled;
+    placementStatus.textContent=placementRequest?'A confirmar…':offer.canConfirm?(placementMessage||'Escolhe o ponto original de entrada de cada mercenário. As escolhas do grupo são ajustadas a posições distintas pelo motor original.'):'Posicionamento confirmado. A aguardar os restantes participantes.';
+    drawPlacement();
+  }
   const battleResult=element('p');battleResult.id='battle-entry-result';battleResult.setAttribute('role','status');
   const roundInfo=element('p');roundInfo.id='combat-round';roundInfo.hidden=true;
   const turnEnd=element('button','Terminar turno');turnEnd.type='button';turnEnd.id='end-turn';turnEnd.hidden=true;turnEnd.disabled=true;
@@ -244,7 +315,7 @@ function openSession(c){
   const exit=element('button','Sair da sessão');exit.type='button';
   const comms=element('button','Comunicações');comms.type='button';comms.hidden=true;comms.addEventListener('click',async()=>{(await import('/coop/communications.mjs')).openCommunications(c.id,account);});
   exit.addEventListener('click',closeSession);retry.addEventListener('click',()=>openSession(c));
-  panel.append(element('h2','Sessão cooperativa / '+c.name),element('p','Prova de sessão: presença, relógio e checkpoints. Controlos de jogo completos ainda não disponíveis.'),phase,presence,world,permit,checkpoint,recovery,encounters,battleEnter,battleAuto,autoInfo,surrenderPanel,roundInfo,turnEnd,battleResult,own,speed,clockLabel,clockInfo,comms,retry,exit);
+  panel.append(element('h2','Sessão cooperativa / '+c.name),element('p','Prova de sessão: presença, relógio e checkpoints. Controlos de jogo completos ainda não disponíveis.'),phase,presence,world,permit,checkpoint,recovery,encounters,battleEnter,battleAuto,autoInfo,placementPanel,surrenderPanel,roundInfo,turnEnd,battleResult,own,speed,clockLabel,clockInfo,comms,retry,exit);
   const parallelPanel=field('Sectores independentes'),parallelVote=element('button','Entrar em sectores independentes'),parallelCancel=element('button','Cancelar aprovação'),parallelInfo=element('p');parallelPanel.hidden=true;parallelVote.type=parallelCancel.type='button';parallelPanel.append(parallelInfo,parallelVote,parallelCancel);panel.append(parallelPanel);
   // Temporary session proof controls; final M2 finances are integrated
   // into the original laptop rather than this pre-game proof panel.
@@ -890,7 +961,7 @@ function openSession(c){
     try{
       const data=JSON.parse(e.data);
       if(['parallel','normal'].includes(data.modeSwitch)&&data.campaign===c.id){location.assign('/coop?resume='+encodeURIComponent(c.id)+(data.modeSwitch==='parallel'?'&parallel=1':''));return;}
-      current=data;comms.hidden=!data.communicationsEnabled;
+      current=data;comms.hidden=!data.communicationsEnabled;renderPlacement(data);
       parallelPanel.hidden=!data.parallelEligible;parallelVote.disabled=!!data.parallelVoted;parallelCancel.disabled=!data.parallelVoted;parallelInfo.textContent=`Aprovação dos jogadores: ${data.parallelVotes||0}/${data.required||2}. O relógio permanece em pausa.`;
       manualPanel.hidden=!data.manualSavesEnabled;if(data.manualSavesEnabled){manualControls();void refreshManual();}
       encounters.hidden=!data.encounterEnabled;
@@ -911,7 +982,7 @@ function openSession(c){
       battleEnter.hidden=!data.battleEntryEnabled||data.encounter?.stage!=='prebattle';
       const myBattleBit=eSlot?1<<(eSlot-1):0;
       battleEnter.disabled=!(data.battleEntryEnabled&&(data.encounter?.entryMask&myBattleBit)!==0&&!(data.battleReadyMask&myBattleBit)&&data.paused&&!data.permit&&!battleRequest&&data.online===data.required);
-      if(data.multiBattleEnabled&&data.encounter?.stage==='prebattle')battleEnter.textContent=data.groupPlacementEnabled?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada';
+      if(data.multiBattleEnabled&&data.encounter?.stage==='prebattle')battleEnter.textContent=data.manualPlacementEnabled?'Entrar no posicionamento manual':data.groupPlacementEnabled?'Confirmar agrupamento automático e entrada':'Confirmar distribuição automática e entrada';
       battleAuto.hidden=!data.autoResolveEnabled||data.encounter?.stage!=='prebattle';
       battleAuto.disabled=!(data.autoResolveEnabled&&(data.encounter?.autoMask&myBattleBit)!==0&&!(data.autoReadyMask&myBattleBit)&&data.paused&&!data.permit&&!battleRequest&&data.online===data.required);
       autoInfo.hidden=!data.autoResolveEnabled;
@@ -1058,7 +1129,8 @@ function openSession(c){
       }
       walletControls();void refreshWallet(data);void refreshRecruits(data);void refreshCommon(data);void refreshCredit(data);
       // Server-prompted heartbeat: no background-tab setInterval throttling.
-      if(surrenderRequest)ws.send(JSON.stringify({account,op:'npc-choice',npcChoice:surrenderRequest}));
+      if(placementRequest)ws.send(JSON.stringify({account,op:'placement-choice',placementChoice:placementRequest}));
+      else if(surrenderRequest)ws.send(JSON.stringify({account,op:'npc-choice',npcChoice:surrenderRequest}));
       else if(battleRequest&&data.battleEntryEnabled)ws.send(JSON.stringify({account,op:'command',command:battleRequest}));
       else if(pendingSector&&sendSector&&data.sectorEntryEnabled){sendSector=false;ws.send(JSON.stringify({account,op:'sector-visit',sector:pendingSector}));}
       else if(pendingSquad&&sendSquad&&data.squadEnabled){sendSquad=false;ws.send(JSON.stringify({account,op:'squad-assign',squad:pendingSquad}));}
@@ -1077,7 +1149,7 @@ function openSession(c){
     if(!clockSelect.disabled&&ws===liveSocket&&ws.readyState===WebSocket.OPEN)
       ws.send(JSON.stringify({account,op:'clock-speed',clockSpeed:Number(clockSelect.value)}));
   });
-  ws.addEventListener('close',()=>{if(ws===liveSocket){phase.textContent='Ligação interrompida. A campanha aguarda o teu regresso.';rosterList.replaceChildren();alliedList.replaceChildren();showInventory([]);speed.disabled=true;clockSelect.disabled=true;retry.hidden=false;current=null;manualControls();currentWallet=null;sendPending=false;balances.textContent='Saldo confirmado indisponível.';submit.disabled=true;walletRetry.disabled=true;sendHire=false;hireButton.disabled=true;hireRetry.disabled=true;owned.replaceChildren();sendContract=false;renew.disabled=propose.disabled=acceptOffer.disabled=cancelOffer.disabled=contractRetry.disabled=true;sendCommon=false;proposeMilitia.disabled=commonYes.disabled=commonNo.disabled=commonRetry.disabled=true;sendCredit=false;creditOpen.disabled=creditHire.disabled=creditPay.disabled=creditRetry.disabled=true;sendMove=false;moveSubmit.disabled=moveRetry.disabled=true;sendTrade=false;tradeOffer.disabled=tradeAccept.disabled=tradeCancel.disabled=tradeRetry.disabled=true;showTradeOffers([]);refreshTradeInventory();sendSquad=false;squadSplit.disabled=squadJoin.disabled=squadRetry.disabled=true;sendSector=false;sectorEnter.disabled=sectorLeave.disabled=sectorRetry.disabled=true;}});
+  ws.addEventListener('close',()=>{if(ws===liveSocket){phase.textContent='Ligação interrompida. A campanha aguarda o teu regresso.';rosterList.replaceChildren();alliedList.replaceChildren();showInventory([]);speed.disabled=true;clockSelect.disabled=true;retry.hidden=false;current=null;placementConfirm.disabled=placementGroup.disabled=true;for(const el of placementSelects.values())el.disabled=true;placementStatus.textContent='Campanha em pausa até regressarem os jogadores.';manualControls();currentWallet=null;sendPending=false;balances.textContent='Saldo confirmado indisponível.';submit.disabled=true;walletRetry.disabled=true;sendHire=false;hireButton.disabled=true;hireRetry.disabled=true;owned.replaceChildren();sendContract=false;renew.disabled=propose.disabled=acceptOffer.disabled=cancelOffer.disabled=contractRetry.disabled=true;sendCommon=false;proposeMilitia.disabled=commonYes.disabled=commonNo.disabled=commonRetry.disabled=true;sendCredit=false;creditOpen.disabled=creditHire.disabled=creditPay.disabled=creditRetry.disabled=true;sendMove=false;moveSubmit.disabled=moveRetry.disabled=true;sendTrade=false;tradeOffer.disabled=tradeAccept.disabled=tradeCancel.disabled=tradeRetry.disabled=true;showTradeOffers([]);refreshTradeInventory();sendSquad=false;squadSplit.disabled=squadJoin.disabled=squadRetry.disabled=true;sendSector=false;sectorEnter.disabled=sectorLeave.disabled=sectorRetry.disabled=true;}});
   ws.addEventListener('error',()=>{if(ws===liveSocket){phase.textContent='A ligação à sessão falhou.';}});
 }
 async function refresh(){
