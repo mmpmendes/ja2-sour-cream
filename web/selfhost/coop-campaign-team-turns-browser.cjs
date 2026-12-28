@@ -21,6 +21,20 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   assert.deepEqual(initial[0].round,initial[1].round);
   const own=(s,id)=>s.state?.actors.find(a=>a.owner===s.view&&a.id===id);
   const initialLife=new Map(initial.flatMap(s=>(s.state?.privates??[]).map(p=>[s.view+':'+p.profile,p.life])));
+  const rescue=process.env.SOURCREAM_COOP_INTEGRATED_HELP_MANEUVER==='1';
+  let reportedHelp=null;
+  if(rescue){
+   for(const ownView of initial){
+    const casualty=ownView.state?.privates?.filter(p=>p.life>0&&p.condition?.bleeding>=10).sort((a,b)=>b.condition.bleeding-a.condition.bleeding)[0];
+    if(!casualty)continue;const actor=own(ownView,casualty.profile);if(!actor)continue;
+    const sender=pages[ownView.view-1],peer=pages[2-ownView.view],msg='Preciso de assistência, mercenário '+casualty.profile+', posição '+actor.grid+', hemorragia '+casualty.condition.bleeding+'.';
+    await sender.locator('#replica-comms').click();await sender.locator('#chat-input').fill(msg);await sender.locator('#chat-send').click();
+    await sender.locator('#chat-log').getByText(msg,{exact:true}).waitFor();await sender.locator('.chat-close').click();
+    await peer.locator('#replica-comms').click();const received=peer.locator('#chat-log').getByText(msg,{exact:true});await received.waitFor({timeout:15000});
+    const match=(await received.textContent()).match(/mercenário (\d+), posição (\d+)/);assert(match);reportedHelp={owner:ownView.view,profile:Number(match[1]),grid:Number(match[2])};
+    await peer.locator('.chat-close').click();console.log('Own urgent help request delivered through original multiplayer chat');break;
+   }
+  }
   const scanTarget=view=>{const x=Number(process.env['SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X_'+view]??process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_X??80),y=Number(process.env['SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y_'+view]??process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_TARGET_Y??80);assert(Number.isInteger(x)&&Number.isInteger(y)&&x>0&&x<159&&y>0&&y<159);return {x,y};};
   const personal=(s,id)=>s.state?.privates?.find(p=>p.profile===id);
   const key=r=>r?`${r.encounter}:${r.round}:${r.index}:${r.owner}:${r.interrupt}`:null;
@@ -387,6 +401,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      // on optional actions; still use genuine original interrupt turns.
      if(keepInterruptAP&&!turn.interrupt&&p.ap<=8)break;
      const visible=state.state.actors.filter(t=>t.owner===0&&(t.team===1||t.team===2)&&!triedContacts.has(t.id)).sort((x,y)=>dist(actor.grid,x.grid)-dist(actor.grid,y.grid));
+	 const helpActor=reportedHelp&&((state.view===reportedHelp.owner&&id!==reportedHelp.profile)||(state.view!==reportedHelp.owner&&(id===6||p.inventory.some(i=>[201,202].includes(i.item)))));
+     if(process.env.SOURCREAM_COOP_INTEGRATED_HOLD_IF_NO_CONTACT==='1'&&!visible.length&&!helpActor)break;
      if(visible.length&&p.ap>=5&&await page.locator('#replica-contact-use').isEnabled()){
       const t=visible[0];await page.locator('#replica-contact').selectOption(String(t.id));
       if(state.gameAimEnabled)await page.locator('#replica-game-aim').selectOption(p.ap>=8?'1':'0');
@@ -408,11 +424,21 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       triedContacts.add(t.id);state=await view(page);
       if(key(state.round)!==turnKey||!state.hostile)break;
      }
+     if(process.env.SOURCREAM_COOP_INTEGRATED_HOLD_IF_NO_CONTACT==='1'&&!helpActor)break;
      // Do not lead with seriously wounded game characters. The player
      // may still use the original aid or visible-contact controls above.
      if(careful&&p.life<55)break;
      const source=own(state,id);if(!source)break;
-     const choice=visible[0],vx=choice?Math.sign(choice.grid%160-source.grid%160):0,vy=choice?Math.sign(Math.floor(choice.grid/160)-Math.floor(source.grid/160)):0;
+     // An ally learns the patient's last position only through the actual
+     // delivered text request. First aid itself still requires visible adjacency.
+     const choice=visible[0]??(helpActor?state.state.actors.find(a=>a.owner===reportedHelp.owner&&a.id===reportedHelp.profile)??{grid:reportedHelp.grid}:null),vx=choice?Math.sign(choice.grid%160-source.grid%160):0,vy=choice?Math.sign(Math.floor(choice.grid/160)-Math.floor(source.grid/160)):0;
+     if(helpActor&&choice&&dist(source.grid,choice.grid)<=1){
+      if(state.view!==reportedHelp.owner&&c?.aidKit&&await page.locator('#replica-aid-use').isEnabled()){
+       const patientOption=await page.locator('#replica-aid option').evaluateAll((options,id)=>options.some(o=>o.value===String(id)),reportedHelp.profile);
+       if(patientOption){await page.locator('#replica-aid').selectOption(String(reportedHelp.profile));const v=await act(page,'original allied aid after communicated request',state,()=>page.locator('#replica-aid-use').click());if(v?.lastCommand.result==='applied'){aids++;break;}}
+      }
+      break;
+     }
      exploredByActor.add(source.grid);
      // Normal game exploration of locally visible coordinates. Rotate the
      // direction when no contact is visible, rather than repeatedly
@@ -424,7 +450,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      for(const length of (keepInterruptAP&&!turn.interrupt&&p.ap<=12?[1]:[3,2,1])){
       for(const [dx,dy] of directions){
        if(!dx&&!dy)continue;const x=source.grid%160+dx*length,y=Math.floor(source.grid/160)+dy*length,g=y*160+x;
-       if(x<1||x>=159||y<1||y>=159||used.has(g)||(!choice&&exploredByActor.has(g))||state.state.actors.some(t=>t.grid===g))continue;used.add(g);
+       if(x<1||x>=159||y<1||y>=159||used.has(g)||(!choice&&exploredByActor.has(g))||state.state.actors.some(t=>t.grid===g)||helpActor&&choice&&!visible.length&&dist(g,choice.grid)>=dist(source.grid,choice.grid))continue;used.add(g);
        const result=await walkVisible(page,state,g);if(!result)continue;
        if(result.lastCommand.result==='applied'){walks++;didMove=true;const movedActor=own(result,id);if(movedActor)exploredByActor.add(movedActor.grid);break;}
        state=await view(page);if(key(state.round)!==turnKey||!state.hostile)break;
