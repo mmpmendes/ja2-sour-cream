@@ -892,12 +892,9 @@ INT16 MaxDistanceVisible( void )
 }
 
 
-INT16 DistanceVisible(const SOLDIERTYPE* pSoldier, INT8 bFacingDir, INT8 bSubjectDir, INT16 sSubjectGridNo, INT8 bLevel)
+static INT16 DistanceVisibleImpl(const SOLDIERTYPE* pSoldier, INT8 bFacingDir, INT8 bSubjectDir, INT16 sSubjectGridNo, INT8 bLevel, const SOLDIERTYPE* pSubject)
 {
 	int sDistVisible;
-
-	// IMPORTANT! WhoIsThere2 can return a null-pointer for grid calcs
-	const SOLDIERTYPE* const pSubject = WhoIsThere2(sSubjectGridNo, bLevel);
 	// muzzleflash can only considered if there is actually a soldier on the grid_no
 	BOOLEAN const hasMuzzleFlash = pSubject && pSubject->fMuzzleFlash;
 
@@ -1044,6 +1041,21 @@ INT16 DistanceVisible(const SOLDIERTYPE* pSoldier, INT8 bFacingDir, INT8 bSubjec
 
 	return(sDistVisible);
 }
+
+INT16 DistanceVisible(const SOLDIERTYPE* pSoldier, INT8 bFacingDir, INT8 bSubjectDir, INT16 sSubjectGridNo, INT8 bLevel)
+{
+    // Keep the original subject and all existing visibility semantics.
+    return DistanceVisibleImpl(pSoldier,bFacingDir,bSubjectDir,sSubjectGridNo,bLevel,WhoIsThere2(sSubjectGridNo,bLevel));
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// A hypothetical empty target: a hidden subject's muzzle flash or body type
+// must not influence the range of a cooperative virtual-tile query.
+INT16 CoopEmptyTileSightRange(const SOLDIERTYPE* soldier, INT16 grid, INT8 level)
+{
+    return DistanceVisibleImpl(soldier,DIRECTION_IRRELEVANT,DIRECTION_IRRELEVANT,grid,level,nullptr);
+}
+#endif
 
 
 static void HandleManNoLongerSeen(SOLDIERTYPE* pSoldier, SOLDIERTYPE* pOpponent, INT8* pPersOL, INT8* pbPublOL);

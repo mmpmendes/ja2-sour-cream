@@ -17,6 +17,11 @@ void ChangeSizeOfDisplayCover( INT32 iNewSize );
 
 void ChangeSizeOfLOS( INT32 iNewSize );
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+UINT8 CoopVirtualEmptyTileSightColour(const SOLDIERTYPE* soldier, INT16 grid);
+UINT8 CoopOriginalEmptyTileSightColourForProof(const SOLDIERTYPE* soldier, INT16 grid);
+#endif
+
 // Presentation only: render already-authorized cover/LOS colours in the
 // isolated browser replica, without invoking the original tactical queries.
 #if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)

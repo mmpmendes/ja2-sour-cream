@@ -707,12 +707,17 @@ void RemoveVisibleGridNoAtSelectedGridNo()
 }
 
 
+static INT8 CountVirtualSightStances(const SOLDIERTYPE* pSoldier, INT16 sTargetGridNo, BOOLEAN fRoof, UINT16 usSightLimit, BOOLEAN bAware)
+{
+    INT8 bRetVal=0;
+    for(const auto stance:{ANIM_PRONE,ANIM_CROUCH,ANIM_STAND})
+        if(SoldierToVirtualSoldierLineOfSightTest(pSoldier,sTargetGridNo,fRoof,stance,static_cast<UINT8>(usSightLimit),bAware)!=0)++bRetVal;
+    return bRetVal;
+}
+
 static INT8 CalcIfSoldierCanSeeGridNo(const SOLDIERTYPE* pSoldier, INT16 sTargetGridNo, BOOLEAN fRoof)
 {
-	INT8    bRetVal=0;
-	INT32   iLosForGridNo=0;
-	UINT16  usSightLimit=0;
-	BOOLEAN bAware=FALSE;
+    BOOLEAN bAware=FALSE;
 
 	const SOLDIERTYPE* const tgt = WhoIsThere2(sTargetGridNo, fRoof ? 1 : 0);
 	if (tgt != NULL)
@@ -728,37 +733,29 @@ static INT8 CalcIfSoldierCanSeeGridNo(const SOLDIERTYPE* pSoldier, INT16 sTarget
 	}
 
 
-	usSightLimit = DistanceVisible( pSoldier, DIRECTION_IRRELEVANT, DIRECTION_IRRELEVANT, sTargetGridNo, fRoof );
-
-	//
-	// Prone
-	//
-	iLosForGridNo = SoldierToVirtualSoldierLineOfSightTest( pSoldier, sTargetGridNo, fRoof, ANIM_PRONE, (UINT8)usSightLimit, bAware );
-	if( iLosForGridNo != 0 )
-	{
-		bRetVal++;
-	}
-
-	//
-	// Crouch
-	//
-	iLosForGridNo = SoldierToVirtualSoldierLineOfSightTest( pSoldier, sTargetGridNo, fRoof, ANIM_CROUCH, (UINT8)usSightLimit, bAware );
-	if( iLosForGridNo != 0 )
-	{
-		bRetVal++;
-	}
-
-	//
-	// Standing
-	//
-	iLosForGridNo = SoldierToVirtualSoldierLineOfSightTest( pSoldier, sTargetGridNo, fRoof, ANIM_STAND, (UINT8)usSightLimit, bAware );
-	if( iLosForGridNo != 0 )
-	{
-		bRetVal++;
-	}
-
-	return( bRetVal );
+    const UINT16 usSightLimit=DistanceVisible(pSoldier,DIRECTION_IRRELEVANT,DIRECTION_IRRELEVANT,sTargetGridNo,fRoof);
+    return CountVirtualSightStances(pSoldier,sTargetGridNo,fRoof,usSightLimit,bAware);
 }
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+static UINT8 SightColour(INT8 count)
+{
+    return count==3?5:count==2?3:count==1?2:1;
+}
+// This does not perform authorization or map sanitization. Call only in the
+// disposable query context with independently admitted geometry.
+UINT8 CoopVirtualEmptyTileSightColour(const SOLDIERTYPE* soldier, INT16 grid)
+{
+    if(!soldier||grid<0||grid>=WORLD_MAX||soldier->bLevel!=0)return 0;
+    return SightColour(CountVirtualSightStances(soldier,grid,FALSE,CoopEmptyTileSightRange(soldier,grid,0),FALSE));
+}
+// QA parity oracle for actually empty tiles, never a remote endpoint.
+UINT8 CoopOriginalEmptyTileSightColourForProof(const SOLDIERTYPE* soldier, INT16 grid)
+{
+    if(!soldier||grid<0||grid>=WORLD_MAX||soldier->bLevel!=0||WhoIsThere2(grid,0))return 0;
+    return SightColour(CalcIfSoldierCanSeeGridNo(soldier,grid,FALSE));
+}
+#endif
 
 
 static BOOLEAN IsTheRoofVisible(INT16 sGridNo)

@@ -58,6 +58,7 @@ extern bool CoopPrepareDoorViewQa(std::vector<const SOLDIERTYPE*> const&,std::ve
 #include "Soldier_Tile.h"
 #include "Soldier.h"
 #include "LOS.h"
+#include "DisplayCover.h"
 #include "Isometric_Utils.h"
 #include "OppList.h"
 #include "AIMMembers.h"
@@ -815,6 +816,41 @@ struct CoopSessionProof {
             !s.service_partner&&s.ubPathIndex<s.ubPathDataSize&&
             bool(gAnimControl[s.usAnimState].uiFlags&ANIM_MOVING);
     }
+    // Discarded native QA only. This exercises the original engine's virtual
+    // empty-tile LOS on the owned IMP's already-observed ground tiles. It is
+    // not the final remote query: actual unknown dynamic geometry has not yet
+    // been isolated, so the results must never be published by production.
+    std::set<int> qaSightProved;
+    void qaVirtualSightColours(int slot,const SOLDIERTYPE& viewer) {
+        const auto* destination=std::getenv("SC13_SESSION_QA_VIRTUAL_SIGHT_PATH");
+        if(!destination||qaSightProved.count(slot)||!roomViewTracking||
+           gWorldSector.z!=0||viewer.bLevel!=0||viewer.bLife<OKLIFE||ownerSlot(viewer.ubProfile)!=slot)return;
+        const auto observed=CoopQueryObservedVisibility(const_cast<SOLDIERTYPE*>(&viewer));
+        std::set<int> rooms(observed.rooms.begin(),observed.rooms.end());
+        const int centre=viewer.sGridNo,radius=4;
+        std::map<int,int> colours;
+        int parity=0,mismatch=0;
+        const auto start=Clock::now();
+        for(const int grid:observed.groundTiles){
+            if(grid<0||grid>=WORLD_MAX||std::abs(grid%WORLD_COLS-centre%WORLD_COLS)>radius||
+               std::abs(grid/WORLD_COLS-centre/WORLD_COLS)>radius||colours.count(grid))continue;
+            const auto room=GetRoom(grid);
+            if(room!=NO_ROOM&&!rooms.count(room))continue;
+            const auto colour=CoopVirtualEmptyTileSightColour(&viewer,grid);
+            if(colour!=1&&colour!=2&&colour!=3&&colour!=5)throw std::runtime_error("invalid original virtual sight colour");
+            colours.emplace(grid,colour);
+            const auto oracle=CoopOriginalEmptyTileSightColourForProof(&viewer,grid);
+            if(oracle){++parity;if(oracle!=colour)++mismatch;}
+        }
+        if(colours.empty())return;
+        const auto micros=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+        std::filesystem::path target=std::filesystem::path(destination)/("qa-sight-"+std::to_string(slot));
+        auto temp=target;temp+=".tmp";
+        std::ofstream out(temp);out<<"qa-sight-1 "<<slot<<' '<<int(viewer.ubProfile)<<' '<<saveSeq<<' '<<GetWorldTotalSeconds()<<' '<<int(gWorldSector.x)<<' '<<int(gWorldSector.y)<<' '<<int(gWorldSector.z)<<' '<<centre<<' '<<radius<<' '<<colours.size()<<' '<<parity<<' '<<mismatch<<' '<<micros<<'\n';
+        for(const auto& [grid,colour]:colours)out<<grid<<' '<<colour<<'\n';
+        out.close();if(!out)throw std::runtime_error("original virtual sight QA write failed");
+        std::filesystem::rename(temp,target);qaSightProved.insert(slot);
+    }
     void publishTacticalViews() {
         if(guiCurrentScreen==MAP_SCREEN&&multiTracking)CoopNoiseJournal::reset();
         for(size_t i=0;i<ownProfiles.size();++i) {
@@ -836,6 +872,7 @@ struct CoopSessionProof {
             const bool available=guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&supportedSessionSector()&&
                 !gfTacticalDoHeliRun&&!gfFirstHeliRun&&!ARE_IN_FADE_IN()&&!gfFadeOut&&!own.empty();
             if(available) {
+                if(imp&&supported(*imp))qaVirtualSightColours(int(i+1),*imp);
                 if(std::getenv("SC13_SESSION_QA_VISIBLE_CONTACTS")){
                     // Discarded QA only: compare already authorized
                     // original current contact to renderer admission.

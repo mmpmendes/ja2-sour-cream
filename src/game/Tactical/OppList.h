@@ -90,6 +90,9 @@ void GloballyDecideWhoSeesWho(void);
 UINT16 GetClosestMerc( UINT16 usSoldierIndex );
 INT16 MaxDistanceVisible( void );
 INT16 DistanceVisible(const SOLDIERTYPE* pSoldier, INT8 bFacingDir, INT8 bSubjectDir, INT16 sSubjectGridNo, INT8 bLevel);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+INT16 CoopEmptyTileSightRange(const SOLDIERTYPE* soldier, INT16 grid, INT8 level);
+#endif
 void RecalculateOppCntsDueToNoLongerNeutral( SOLDIERTYPE * pSoldier );
 
 
