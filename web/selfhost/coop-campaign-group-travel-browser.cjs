@@ -156,7 +156,12 @@ const fs=require('node:fs');
      // individual positioning; native alone resolves distinct placement.
      for(const [j,row] of rows.entries()){
       const at=Math.min(row.choices.length-1,Math.floor(row.choices.length*2/3)+j);
-      await other.p.locator('#placement-rows select[data-profile="'+row.profile+'"]').selectOption(String(row.choices[at]));
+     // Optional development-only coordinated game placement: each owner
+      // still selects from their own original UI choices. The two test
+      // players agree on the first owner's original selected anchor.
+      const distance=g=>Math.abs(g%160-anchor%160)+Math.abs(Math.floor(g/160)-Math.floor(anchor/160));
+      const chosen=process.env.SOURCREAM_COOP_INTEGRATED_GROUP_TRAVEL_COMPACT_PLACEMENT==='1'?[...row.choices].sort((a,b)=>distance(a)-distance(b)||a-b)[0]:row.choices[at];
+      await other.p.locator('#placement-rows select[data-profile="'+row.profile+'"]').selectOption(String(chosen));
      }
      selectedChoices.push({slot:other.i+1,rows:await other.p.locator('#placement-rows select').evaluateAll(els=>els.map(el=>({profile:Number(el.dataset.profile),grid:Number(el.value)})))});
      await other.p.locator('#placement-panel').screenshot({path:artifact+'/placement-own-'+(other.i+1)+'.png'});
