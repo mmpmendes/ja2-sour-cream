@@ -19,6 +19,7 @@
 #include "Structure.h"
 #include "FOV.h"
 #include "DisplayCover.h"
+#include "PathAI.h"
 #include "Render_Fun.h"
 #include "WorldMan.h"
 #include "Keys.h"
@@ -339,6 +340,47 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2DoorApproach(int profile,int gr
     const auto old=p->ubDoorHandleCode;uint8_t direction=0;
     const auto adjacent=FindAdjacentGridExAdvanced(p,*base,grid,&direction);p->ubDoorHandleCode=old;
     return adjacent>=0&&adjacent<WORLD_MAX?adjacent:-1;
+}
+// Estimate only a short route on the local, admitted presentation geometry.
+ // It cannot access the authoritative engine. JS additionally verifies each
+ // returned step against the fresh per-player sight envelope and local LOS.
+static std::vector<int> v2PreviewRoute;
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownPath(int profile,int target,int radius){
+    v2PreviewRoute.clear();
+    if(!v2Ready||!v2RoomMode||gWorldSector.z!=0||target<0||target>=WORLD_MAX||radius<4||radius>11)return 0;
+    const auto a=v2Actors.find(profile);
+    if(a==v2Actors.end()||GetSelectedMan()!=a->second||a->second->bTeam!=OUR_TEAM||a->second->bLevel!=0)return 0;
+    auto* p=a->second;
+    const auto origin=p->sGridNo;
+    if(origin<0||origin>=WORLD_MAX||std::abs(target%WORLD_COLS-origin%WORLD_COLS)>radius||std::abs(target/WORLD_COLS-origin/WORLD_COLS)>radius)return 0;
+    const auto height=gAnimControl[p->usAnimState].ubEndHeight;
+    const auto mode=height==ANIM_PRONE?CRAWLING:height==ANIM_CROUCH?SWATTING:WALKING;
+    UINT8 steps[32];
+    const int count=CoopReplicaPreviewSteps(p,target,mode,static_cast<UINT8>(radius),steps,32);
+    if(count<=0)return 0;
+    int grid=origin;
+    std::set<int> seen{origin};
+    std::vector<int> cells;
+    for(int i=0;i<count;++i){
+        if(steps[i]>=8)return 0;
+        const int next=NewGridNo(grid,DirectionInc(steps[i]));
+        if(next<0||next>=WORLD_MAX||!seen.insert(next).second||
+           std::abs(next%WORLD_COLS-grid%WORLD_COLS)>1||std::abs(next/WORLD_COLS-grid/WORLD_COLS)>1||
+           std::abs(next%WORLD_COLS-origin%WORLD_COLS)>radius||std::abs(next/WORLD_COLS-origin/WORLD_COLS)>radius)return 0;
+        const auto room=GetRoom(next);
+        if(room!=NO_ROOM&&!v2AppliedRooms.count(room))return 0;
+        if(auto* door=FindStructure(next,STRUCTURE_ANYDOOR)){
+            auto* base=FindBaseStructure(door);
+            if(!base||!v2AppliedDoors.count(base->sGridNo))return 0;
+        }
+        cells.push_back(next);grid=next;
+    }
+    if(grid!=target)return 0;
+    v2PreviewRoute=std::move(cells);
+    return static_cast<int>(v2PreviewRoute.size());
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2PathGrid(int index){
+    return index>=0&&static_cast<size_t>(index)<v2PreviewRoute.size()?v2PreviewRoute[index]:-1;
 }
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Draw(){
     if(!v2Ready)return 0;return v2Apply()?1:0;

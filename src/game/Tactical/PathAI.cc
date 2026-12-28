@@ -1814,6 +1814,31 @@ ENDOFLOOP:
 	return(0);
 }
 
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+INT32 CoopReplicaPreviewSteps(SOLDIERTYPE* soldier, INT16 destination, INT16 mode, UINT8 radius, UINT8* steps, INT32 capacity)
+{
+    if (!soldier || !steps || capacity<=0 || capacity>255 || radius<1 || radius>11 ||
+        soldier->bLevel!=0 || destination<0 || destination>=WORLD_MAX || destination==soldier->sGridNo) return 0;
+    // The local pathfinder's scratch output and budget are restored. NO_COPYROUTE
+    // calls precisely the original cursor-test path and leaves the actor's route intact.
+    UINT8 previous[256];
+    std::copy_n(guiPathingData, 256, previous);
+    const auto previousSize=giPathDataSize;
+    const auto previousCount=gubNPCPathCount;
+    const auto previousFlags=gubGlobalPathFlags;
+    SaveNPCBudgetAndDistLimit budget(0,radius);
+    gubGlobalPathFlags=0;
+    INT32 count=FindBestPath(soldier,destination,0,mode,NO_COPYROUTE,0);
+    if(count>0 && count<=capacity && count==giPathDataSize) std::copy_n(guiPathingData,count,steps);
+    else count=0;
+    std::copy_n(previous,256,guiPathingData);
+    giPathDataSize=previousSize;
+    gubNPCPathCount=previousCount;
+    gubGlobalPathFlags=previousFlags;
+    return count;
+}
+#endif
+
 void GlobalReachableTest( INT16 sStartGridNo )
 {
 	SOLDIERTYPE s{};

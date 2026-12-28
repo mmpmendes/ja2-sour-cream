@@ -21,6 +21,11 @@ INT16 EstimatePlotPath(SOLDIERTYPE* pSold, INT16 sDestGridno, INT8 bCopyRoute, I
 
 void ErasePath();
 INT32 FindBestPath(SOLDIERTYPE* s, INT16 sDestination, INT8 ubLevel, INT16 usMovementMode, INT8 bCopy, UINT8 fFlags);
+#if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
+// Presentation-only scratch path. No soldier route or authoritative state is modified.
+INT32 CoopReplicaPreviewSteps(SOLDIERTYPE* soldier, INT16 destination, INT16 mode, UINT8 radius, UINT8* steps, INT32 capacity);
+#endif
+
 
 // Tiles lit at night and visible to a player merc; enemies path around them
 void BuildAIExposedTileMap(void);
