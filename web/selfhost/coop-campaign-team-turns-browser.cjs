@@ -382,7 +382,28 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      result=a;
     }else{
      assert(Number.isFinite(c.x)&&Number.isFinite(c.y)&&c.x>=0&&c.x<1&&c.y>=0&&c.y<1);
-     const box=await page.locator('#canvas').boundingBox();
+     const canvas=page.locator('#canvas');
+     if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_PATH==='1'){
+      // An actual user-visible, read-only preview is the optional preflight
+      // for this manual development playthrough. Never substitute a hidden
+      // query for the original normal click or bypass original movement rules.
+      const button=page.locator('#replica-path');
+      if(await button.isVisible()&&await button.isEnabled()){
+       await button.click();await canvas.scrollIntoViewIfNeeded();
+       const box=await canvas.boundingBox();await canvas.focus();
+       await page.mouse.move(box.x+c.x*box.width,box.y+c.y*box.height);
+       try{await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.overlayMode==='path'&&window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:2500});}
+       catch(e){if(e.name!=='TimeoutError')throw e;}
+       const preview=await view(page),cells=preview.lastDraw?.overlayMode==='path'?preview.lastDraw.sightTiles:0;
+       assert.equal(preview.generation,v.generation);assert.equal(preview.world,v.world);
+       await canvas.screenshot({path:artifact+'/guided-'+i+'-path.png'});
+       await page.keyboard.press('Escape');
+       await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
+       fs.writeFileSync(artifact+'/guided-'+i+'-path.json',JSON.stringify({generation:v.generation,cells}));
+       if(!cells){console.log('guided original walk deferred: no bounded observed path preview',i);continue;}
+      }else{console.log('guided original walk deferred: path preview unavailable',i);continue;}
+     }
+     const box=await canvas.boundingBox();
      result=await act(page,'original walk',v,()=>page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height),true);
      if(result?.lastCommand.result==='applied'){realtimeMoves++;walks++;}
     }
