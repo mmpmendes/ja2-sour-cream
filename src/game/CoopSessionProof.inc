@@ -1025,7 +1025,7 @@ struct CoopSessionProof {
         int slot,profile,target,beforeGrid,beforeAP,beforeHeight;std::string kind;
         uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;
     };
-    struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;Clock::time_point waitUntil=Clock::time_point::min();};
+    struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;};
     std::optional<TurnAction> turnAction;
     bool originalNoiseQaIssued=false;
     bool stablePlayerTurn() const {
@@ -1109,7 +1109,9 @@ struct CoopSessionProof {
             // present and no combat schedule may be active at admission.
             if(!realtimeWaitTracking||combat||interrupt||p->service_partner)return false;
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,0,p->sGridNo,p->bActionPoints,beforeHeight,kind,0,0,0,false,false}};
-            turnAction->waitUntil=Clock::now()+std::chrono::seconds(3);
+            // The original tactical heartbeat handles breath, bleeding and
+            // ongoing services. The strategic clock remains paused.
+            CoopStartRealtimeWaitTick();
             if(std::getenv("SC13_SESSION_QA_AI_ACTIVITY"))CoopBeginRealtimeAiProbe();
             // Discarded exact QA fixture only: use a benign original sound
             // near the authorized actor and let the normal hearing routine
@@ -1421,6 +1423,7 @@ struct CoopSessionProof {
         PauseGame();StopTimeCompression();
         if(!fresh||!allPresent){
             if(!fresh&&Clock::now()-(lastPermit==Clock::time_point::min()?created:lastPermit)>std::chrono::seconds(12)){requestGameExit();return 1;}
+            if(m.action&&m.action->kind=="battle-wait")CoopSuspendRealtimeWaitTick();
             m.started=Clock::now();publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return 1;
         }
         const auto surrender=tickSurrender(m);if(surrender!=0)return surrender>0;
@@ -1432,7 +1435,10 @@ struct CoopSessionProof {
         if(resolved&&(gpCustomizableTimerCallback||gfInMsgBox||guiPendingScreen==MSG_BOX_SCREEN||guiCurrentScreen==MAP_SCREEN||guiCurrentScreen==MSG_BOX_SCREEN||PauseStateLocked()))m.outcomeTransition=true;
         if(m.outcomeTransition&&CoopAcknowledgeResolvedBattleNotice(m.surrenderAccepted))SLOGI("SC13 original resolved battle notice acknowledged (informational OK only)");
         bool actionReady=!m.action||combatActionReady(*m.action);
-        if(m.action&&m.action->kind=="battle-wait"&&!m.action->interrupted&&gTacticalStatus.fEnemyInSector&&Clock::now()<m.waitUntil)actionReady=false;
+        if(m.action&&m.action->kind=="battle-wait"){
+            if(m.action->interrupted||!gTacticalStatus.fEnemyInSector||(gTacticalStatus.uiFlags&INCOMBAT))CoopCancelRealtimeWaitTick();
+            else if(!CoopRealtimeWaitTickDone())actionReady=false;
+        }
         const bool finishedRetreat=m.action&&m.action->retreatFinal&&m.action->retreated&&guiCurrentScreen==MAP_SCREEN&&fInMapMode&&!fLeavingMapScreen;
         const bool finishedBattle=m.outcomeTransition&&resolved&&guiCurrentScreen==MAP_SCREEN&&fInMapMode&&!fLeavingMapScreen&&!PauseStateLocked()&&!gfInMsgBox&&guiPendingScreen==NO_PENDING_SCREEN;
         const bool settledTactical=guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&(!m.outcomeTransition||(!gpCustomizableTimerCallback&&!gfInMsgBox&&guiPendingScreen==NO_PENDING_SCREEN&&!PauseStateLocked()));
@@ -1448,6 +1454,7 @@ struct CoopSessionProof {
                 SLOGI("SC13 QA own original sight scan={} comparison={} seen={}",int(bool(f&1)),int(bool(f&2)),int(bool(f&4)));
             }
             if(!checkpoint()||!writeCombatOutcome(m)){std::ofstream(dir/"error")<<"turn/action checkpoint failed\n";requestGameExit();return 1;}
+            if(m.action&&m.action->kind=="battle-wait")CoopCancelRealtimeWaitTick();
             CoopAidJournal::realtime=false;turnAction.reset();pendingSave=false;
             if(seq)commandResult(seq,"applied");
             publish("paused");return 1;

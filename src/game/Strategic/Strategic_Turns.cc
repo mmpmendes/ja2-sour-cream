@@ -13,6 +13,19 @@
 
 
 static UINT32 guiLastTacticalRealTime = 0;
+static bool coopWaitPending=false,coopWaitDone=false;
+
+void CoopStartRealtimeWaitTick()
+{
+    coopWaitPending=true;
+    coopWaitDone=false;
+    SyncStrategicTurnTimes();
+}
+
+bool CoopRealtimeWaitTickDone(){return coopWaitDone;}
+void CoopSuspendRealtimeWaitTick(){if(coopWaitPending)SyncStrategicTurnTimes();}
+void CoopCancelRealtimeWaitTick(){coopWaitPending=false;coopWaitDone=false;}
+
 
 
 void StrategicTurnsNewGame(void)
@@ -41,7 +54,9 @@ void HandleStrategicTurn(void)
         // service ticks only, never the strategic clock. The bridge keeps
         // GamePaused and validates the world on the committed checkpoint.
         const bool coopAid=CoopAidJournal::enabled&&CoopAidJournal::realtime&&guiCurrentScreen==GAME_SCREEN&&!(gTacticalStatus.uiFlags&INCOMBAT);
-		if ((GamePaused()&&!coopAid) ||
+        const bool coopWait=coopWaitPending&&guiCurrentScreen==GAME_SCREEN&&!(gTacticalStatus.uiFlags&INCOMBAT)&&gTacticalStatus.fEnemyInSector;
+        const bool coopRealtime=coopAid||coopWait;
+		if ((GamePaused()&&!coopRealtime) ||
 				( ( guiCurrentScreen == MAP_SCREEN ) && !IsTimeBeingCompressed() ) )
 		{
 			// don't do any of this
@@ -49,7 +64,7 @@ void HandleStrategicTurn(void)
 		}
 
 		//Kris -- What to do?
-		if( giTimeCompressMode == NOT_USING_TIME_COMPRESSION && !coopAid )
+		if( giTimeCompressMode == NOT_USING_TIME_COMPRESSION && !coopRealtime )
 		{
 			SetGameTimeCompressionLevel( TIME_COMPRESS_X1 );
 		}
@@ -64,7 +79,7 @@ void HandleStrategicTurn(void)
 		}
 		else
 		{
-			if ( !IsTimeBeingCompressed() )
+			if ( coopRealtime || !IsTimeBeingCompressed() )
 			{
 				uiCheckTime = NUM_REAL_SEC_PER_TACTICAL_TURN;
 			}
@@ -83,6 +98,9 @@ void HandleStrategicTurn(void)
 
 			if ( ( uiTime - guiLastTacticalRealTime ) > uiCheckTime )
 			{
+                // Consume before running original callbacks; a wait cannot
+                // trigger another heartbeat even if they re-enter this path.
+                if(coopWait){coopWaitPending=false;coopWaitDone=true;}
 				HandleTacticalEndTurn( );
 
 				guiLastTacticalRealTime = uiTime;
