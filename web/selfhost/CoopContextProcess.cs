@@ -107,7 +107,7 @@ internal sealed partial class CoopContextProcess : IAsyncDisposable
     async Task Acknowledge(Checkpoint checkpoint,int scene)
     {
         Check(checkpoint.Receipts["departures"]=="departures-2 0"&&checkpoint.Receipts.GetValueOrDefault("arrivals","arrivals-1 0")=="arrivals-1 0","Local lifecycle effect requires global barrier");
-        Interlocked.Exchange(ref save,checkpoint.Serial);Pulse(true);
+        Interlocked.Exchange(ref save,checkpoint.Serial);Pulse(present());
         await WaitAsync(s=>Settled(s,scene,checkpoint.Serial,checkpoint.World),15);
     }
     internal async Task InitializeAsync(int scene,uint world)

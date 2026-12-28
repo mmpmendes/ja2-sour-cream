@@ -15,7 +15,7 @@ function button(title,fn){const b=element('button',title);b.type='button';b.addE
 function render(campaigns,proof,sessionProof,replicaProof,communications,parallelContext){
   const root=$('campaigns');root.replaceChildren();
   if(!campaigns.length)root.append(element('p','Ainda não tens campanhas nem convites.'));
-  if(parallelContext){const experimental=new URLSearchParams(location.search).get('parallel')==='1';const mode=element('p',experimental?'Sectores independentes (experimental): duas equipas IMP/AIM, superfície, movimento em paz. Ambos entram antes de começar; voltar ao mapa guarda o lote.':'Modo de sectores independentes disponível para teste em campanha descartável.');const switcher=element('a',experimental?'Voltar à sessão normal':'Entrar em sectores independentes');switcher.href=experimental?'/coop':'/coop?parallel=1';mode.append(document.createTextNode(' '),switcher);root.append(mode);}
+  if(parallelContext){const experimental=new URLSearchParams(location.search).get('parallel')==='1';const mode=element('p',experimental?'Sectores independentes (experimental): duas equipas de mercenários, superfície, movimento em paz. Ambos entram antes de começar; voltar ao mapa guarda o lote.':'Modo de sectores independentes disponível para teste em campanha descartável.');const switcher=element('a',experimental?'Voltar à sessão normal':'Entrar em sectores independentes');switcher.href=experimental?'/coop':'/coop?parallel=1';mode.append(document.createTextNode(' '),switcher);root.append(mode);}
 
   for(const c of campaigns){
     const card=element('article');card.append(element('h2',c.name),element('p',c.locked?(proof?'Grupo fixo confirmado. Preparação dos IMP.':'Grupo fixo confirmado. Aguarda integração do motor.'):`Preparação · ${c.members.length}/${c.capacity} participantes`));
@@ -245,6 +245,7 @@ function openSession(c){
   const comms=element('button','Comunicações');comms.type='button';comms.hidden=true;comms.addEventListener('click',async()=>{(await import('/coop/communications.mjs')).openCommunications(c.id,account);});
   exit.addEventListener('click',closeSession);retry.addEventListener('click',()=>openSession(c));
   panel.append(element('h2','Sessão cooperativa / '+c.name),element('p','Prova de sessão: presença, relógio e checkpoints. Controlos de jogo completos ainda não disponíveis.'),phase,presence,world,permit,checkpoint,recovery,encounters,battleEnter,battleAuto,autoInfo,surrenderPanel,roundInfo,turnEnd,battleResult,own,speed,clockLabel,clockInfo,comms,retry,exit);
+  const parallelPanel=field('Sectores independentes'),parallelVote=element('button','Entrar em sectores independentes'),parallelCancel=element('button','Cancelar aprovação'),parallelInfo=element('p');parallelPanel.hidden=true;parallelVote.type=parallelCancel.type='button';parallelPanel.append(parallelInfo,parallelVote,parallelCancel);panel.append(parallelPanel);
   // Temporary session proof controls; final M2 finances are integrated
   // into the original laptop rather than this pre-game proof panel.
   const narrativePanel=field('Cena narrativa original');narrativePanel.hidden=true;const narrativeStatus=element('p'),narrativeLines=element('ol');narrativeLines.id='narrative-lines';narrativePanel.append(narrativeStatus,narrativeLines);panel.append(narrativePanel);
@@ -543,11 +544,12 @@ function openSession(c){
   const scheme=location.protocol==='https:'?'wss:':'ws:';
   const ws=new WebSocket(scheme+'//'+location.host+'/api/coop/campaigns/'+c.id+'/session'+(new URLSearchParams(location.search).get('parallel')==='1'?'?parallel=1':''));liveSocket=ws;
   const send=(op,run)=>{if(ws===liveSocket&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({account,op,...(run===undefined?{}:{run})}));};
+  parallelVote.addEventListener('click',()=>send('parallel-mode'));parallelCancel.addEventListener('click',()=>send('parallel-cancel'));
   const walletControls=()=>{
     finances.hidden=!current?.financeEnabled;
-    submit.disabled=!(current?.financeEnabled&&!current.observer&&current.phase==='paused'&&current.paused&&current.online===current.required&&
+    submit.disabled=!(current?.financeEnabled&&!current.parallelContext&&!current.observer&&current.phase==='paused'&&current.paused&&current.online===current.required&&
       currentWallet?.generation===current.generation&&ws===liveSocket&&ws.readyState===WebSocket.OPEN&&!pendingTransfer&&!pendingHire&&!pendingContract&&!pendingCommon&&!pendingCredit&&!pendingMove&&!pendingTrade&&!pendingSquad&&!pendingSector);
-    walletRetry.hidden=!pendingTransfer;walletRetry.disabled=!(current?.financeEnabled&&ws===liveSocket&&ws.readyState===WebSocket.OPEN);
+    walletRetry.hidden=!pendingTransfer;walletRetry.disabled=!(current?.financeEnabled&&!current.parallelContext&&ws===liveSocket&&ws.readyState===WebSocket.OPEN);
     aimControls();contractControls();commonControls();creditControls();moveControls();tradeControls();squadControls();sectorControls();vehicleControls();
   };
   const sectorLabel=(x,y)=>String.fromCharCode(64+y)+x;
@@ -879,7 +881,10 @@ function openSession(c){
   ws.addEventListener('message',e=>{
     if(ws!==liveSocket)return;
     try{
-      const data=JSON.parse(e.data);current=data;comms.hidden=!data.communicationsEnabled;
+      const data=JSON.parse(e.data);
+      if(['parallel','normal'].includes(data.modeSwitch)&&data.campaign===c.id){location.assign('/coop?resume='+encodeURIComponent(c.id)+(data.modeSwitch==='parallel'?'&parallel=1':''));return;}
+      current=data;comms.hidden=!data.communicationsEnabled;
+      parallelPanel.hidden=!data.parallelEligible;parallelVote.disabled=!!data.parallelVoted;parallelCancel.disabled=!data.parallelVoted;parallelInfo.textContent=`Aprovação dos jogadores: ${data.parallelVotes||0}/${data.required||2}. O relógio permanece em pausa.`;
       manualPanel.hidden=!data.manualSavesEnabled;if(data.manualSavesEnabled){manualControls();void refreshManual();}
       encounters.hidden=!data.encounterEnabled;
       if(data.multiBattleEnabled&&data.encounter?.stage==="tactical"&&!battleRequest&&!battleResult.textContent.includes('Turno'))battleResult.textContent="Entrada no combate confirmada.";
@@ -917,7 +922,7 @@ function openSession(c){
       }
 
       const names={restoring:'Restauro aprovado · a reiniciar motor',starting:'A carregar o motor',paused:'Pausa confirmada','checkpoint-pending':'Pausa confirmada · gravação pendente de ponto seguro',running:'Motor em execução','native-hold':'Motor a aguardar evento original',failed:'Worker interrompido'};
-      phase.textContent=names[data.phase]||'Estado desconhecido';
+      phase.textContent=data.parallelReturnedToMap?'Checkpoint comum confirmado. A regressar ao mapa…':data.parallelClosing?'A reconciliar as alterações dos sectores. O relógio permanece em pausa…':data.parallelPreparing?'A carregar os sectores originais de cada equipa…':names[data.phase]||'Estado desconhecido';
       presence.textContent=`Jogadores ligados: ${data.online}/${data.required}`;
       const day=Math.floor(data.world/86400),seconds=data.world%86400;
       world.textContent=`Relógio: dia ${day} · ${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
@@ -1082,6 +1087,7 @@ async function refresh(){
     }catch{c.creation=null;}
   }
   render(r.campaigns,r.impCreation,r.sessionProof,r.replicaProof,r.communications,r.parallelContext);
+  const url=new URL(location.href),resume=url.searchParams.get('resume');if(resume){url.searchParams.delete('resume');history.replaceState(null,'',url);const c=r.campaigns.find(x=>x.id===resume&&x.locked&&x.creation?.checkpoint?.status==='checkpoint');if(c&&r.sessionProof&&!liveSocket)openSession(c);}
 }
 async function run(fn){
   if(busy||!account)return;busy=true;

@@ -11,7 +11,7 @@ internal sealed partial class CoopContextProcess
     {
         Check(mode!=Mode.Walk,"Snapshot requires a private projection worker");await WaitAsync(s=>Settled(s,1,save,world),15);
         long seq=++snapshotSeq;Atomic("qa-map-snapshot",$"{seq} {Coordinates(sector)}\n");
-        await WaitAsync(s=>{var receipt=Optional("qa-map-result",128);if(receipt!=null&&receipt.StartsWith(seq+" ",StringComparison.Ordinal)&&receipt!=$"{seq} captured {save}")throw new InvalidDataException("Original unloaded snapshot rejected");return receipt==$"{seq} captured {save}"&&Settled(s,1,save,world);},30);
+        await WaitAsync(s=>{var receipt=Optional("qa-map-result",128);if(receipt!=null&&receipt.StartsWith(seq+" ",StringComparison.Ordinal)&&receipt!=$"{seq} captured {save}")throw new InvalidDataException("Original unloaded snapshot rejected: "+receipt);return receipt==$"{seq} captured {save}"&&Settled(s,1,save,world);},30);
         return CoopNativeUnloadedProjection.Read(ipc,seq,sector,world);
     }
     internal async Task<CoopNativeUnloadedProjection.Projection> SnapshotAsync(string sector,uint world)

@@ -47,17 +47,46 @@ internal sealed class CoopContextBarrier(string engine,string game,string privat
         var a=loaded.Capsule!;var b=expected.Capsule!;
         Check(a.Sector==b.Sector&&a.World==b.World&&a.Facts==prior.Facts&&a.NonSchedule.SequenceEqual(prior.Events)&&a.Members.Select(m=>(m.Profile,m.Slot,m.Grid)).SequenceEqual(b.Members.Select(m=>(m.Profile,m.Slot,m.Grid)))&&loaded.GlobalFingerprint==expected.GlobalFingerprint,"Original reentry does not match local checkpoint");
     }
-    internal async Task<Published> ReconcileAsync(CoopContextCoordinator coordinator,Admitted admitted,IReadOnlyDictionary<int,int> ownedSlots,string batch,bool verifySerialFallback=false)
+    static void VerifyUnloadedPositions(CoopNativeUnloadedProjection.Projection remote,CoopContextProcess.Checkpoint expected)
+    {
+        var capsule=expected.Capsule!;
+        Check(remote.Sector==capsule.Sector&&remote.World==capsule.World,"Unloaded original sector/world diverged");
+        Check(remote.Facts==capsule.Facts&&remote.Events.SequenceEqual(capsule.NonSchedule),"Unloaded original facts/events diverged");
+        var actual=remote.Actors.Values.Select(m=>(Profile:m[0],Slot:m[1],Grid:m[5])).OrderBy(m=>m.Profile).ToArray();
+        var wanted=capsule.Members.Select(m=>(m.Profile,m.Slot,m.Grid)).OrderBy(m=>m.Profile).ToArray();
+        Check(actual.SequenceEqual(wanted),$"Unloaded original actor positions diverged in {remote.Sector}: actual={string.Join(';',actual)} wanted={string.Join(';',wanted)}");
+    }
+    async Task<CoopContextProcess.Checkpoint> ReturnToMap(CoopContextProcess process,Admitted admitted,CoopContextProcess.Checkpoint first,CoopContextProcess.Checkpoint second,CoopContextProcess.Checkpoint loaded)
+    {
+        // Publish the original strategic scene, never a tactical save merely
+        // labelled as a map. Both sectors must remain exact after unloading.
+        uint world=admitted.Anchor.World;var visit=admitted.Second;
+        var map=await process.VisitAsync(visit.Slot,visit.Actor,visit.Sector,false,world);
+        Check(map.GlobalFingerprint==loaded.GlobalFingerprint,"Original map transition changed global scope");
+        VerifyUnloadedPositions(await process.SnapshotAsync(admitted.First.Sector,world),first);
+        // JA2 keeps its most recently loaded tactical world resident even
+        // on the map screen. Its unloaded-snapshot guard correctly refuses
+        // that sector. Verify the exact candidate by reloading its bytes in
+        // a fresh private engine and visiting BOTH original sectors instead;
+        // no position/scope checks are skipped and the proof is not published.
+        await using var verify=Start(map.Bytes,CoopContextProcess.Mode.Projection);await verify.InitializeAsync(1,world);
+        var a=admitted.First;var b=admitted.Second;
+        Reentry(await verify.VisitAsync(a.Slot,a.Actor,a.Sector,true,world),first,admitted.FirstBefore);
+        await verify.VisitAsync(a.Slot,a.Actor,a.Sector,false,world);
+        Reentry(await verify.VisitAsync(b.Slot,b.Actor,b.Sector,true,world),second,admitted.SecondBefore);
+        return map;
+    }
+    internal async Task<Published> ReconcileAsync(CoopContextCoordinator coordinator,Admitted admitted,IReadOnlyDictionary<int,int> ownedSlots,string batch,bool verifySerialFallback=false,bool returnToMap=false)
     {
         var frozen=await coordinator.CloseAndDrainAsync();var first=admitted.First;var second=admitted.Second;uint world=admitted.Anchor.World;
         Check(frozen.Sectors.Length==2&&frozen.GlobalIntents.Length==0&&Hash(coordinator.ReadCanonical())==Hash(admitted.Anchor.Bytes),"Invalid exact canonical barrier");
         var h1=frozen.Sectors.Single(s=>s.Sector==first.Sector);var h2=frozen.Sectors.Single(s=>s.Sector==second.Sector);
         var a=coordinator.ReadStagedHead(h1);var b=coordinator.ReadStagedHead(h2);
-        if(verifySerialFallback)return await SerialReplay(coordinator,admitted,ownedSlots,batch,frozen,h1,h2,a,b,"Explicit disposable serial fallback proof");
-        try{return await Exact(coordinator,admitted,ownedSlots,batch,frozen,h1,h2,a,b);}
-        catch(CoopContextReconcileRefusal ex){return await SerialReplay(coordinator,admitted,ownedSlots,batch,frozen,h1,h2,a,b,ex.Message);}
+        if(verifySerialFallback)return await SerialReplay(coordinator,admitted,ownedSlots,batch,frozen,h1,h2,a,b,"Explicit disposable serial fallback proof",returnToMap);
+        try{return await Exact(coordinator,admitted,ownedSlots,batch,frozen,h1,h2,a,b,returnToMap);}
+        catch(CoopContextReconcileRefusal ex){return await SerialReplay(coordinator,admitted,ownedSlots,batch,frozen,h1,h2,a,b,ex.Message,returnToMap);}
     }
-    async Task<Published> Exact(CoopContextCoordinator coordinator,Admitted admitted,IReadOnlyDictionary<int,int> ownedSlots,string batch,CoopSectorContextLedger.Manifest frozen,CoopSectorContextLedger.Head h1,CoopSectorContextLedger.Head h2,CoopContextProcess.Checkpoint a,CoopContextProcess.Checkpoint b)
+    async Task<Published> Exact(CoopContextCoordinator coordinator,Admitted admitted,IReadOnlyDictionary<int,int> ownedSlots,string batch,CoopSectorContextLedger.Manifest frozen,CoopSectorContextLedger.Head h1,CoopSectorContextLedger.Head h2,CoopContextProcess.Checkpoint a,CoopContextProcess.Checkpoint b,bool returnToMap)
     {
         var first=admitted.First;var second=admitted.Second;uint world=admitted.Anchor.World;
         var after1=await Unload(a,first,second,world);var after2=await Unload(b,second,first,world);
@@ -69,8 +98,9 @@ internal sealed class CoopContextBarrier(string engine,string game,string privat
         Reentry(await candidate.VisitAsync(second.Slot,second.Actor,second.Sector,true,world),b,admitted.SecondBefore);
         await candidate.VisitAsync(second.Slot,second.Actor,second.Sector,false,world);
         var remote=await candidate.SnapshotAsync(first.Sector,world);
-        Check(remote.Actors.Values.All(m=>a.Capsule!.Members.Any(x=>x.Profile==m[0]&&x.Slot==m[1]&&x.Grid==m[5])),"Previously reconciled actor position changed");
+        VerifyUnloadedPositions(remote,a);
         var final=await candidate.VisitAsync(second.Slot,second.Actor,second.Sector,true,world);Reentry(final,b,admitted.SecondBefore);
+        if(returnToMap)final=await ReturnToMap(candidate,admitted,a,b,final);
         string prior=Hash(admitted.Anchor.Bytes),middle=Hash(step1.Bytes),end=Hash(final.Bytes);
         var proofs=new[]{new CoopSectorContextLedger.ReconciledSector(h1,prior,middle),new CoopSectorContextLedger.ReconciledSector(h2,middle,end)};
         var head=coordinator.PublishCandidate(batch,frozen,prior,proofs,final.Bytes);Check(head.Hash==end&&Hash(coordinator.ReadCanonical())==end,"Staged authority mismatch");
@@ -82,7 +112,7 @@ internal sealed class CoopContextBarrier(string engine,string game,string privat
     // local scheduling may differ; all player positions and global invariants
     // must still match. No inventory/combat/NPC transaction is accepted here.
     async Task<Published> SerialReplay(CoopContextCoordinator coordinator,Admitted admitted,IReadOnlyDictionary<int,int> ownedSlots,string batch,
-        CoopSectorContextLedger.Manifest frozen,CoopSectorContextLedger.Head h1,CoopSectorContextLedger.Head h2,CoopContextProcess.Checkpoint a,CoopContextProcess.Checkpoint b,string refusal)
+        CoopSectorContextLedger.Manifest frozen,CoopSectorContextLedger.Head h1,CoopSectorContextLedger.Head h2,CoopContextProcess.Checkpoint a,CoopContextProcess.Checkpoint b,string refusal,bool returnToMap)
     {
         Check(Hash(coordinator.ReadCanonical())==Hash(admitted.Anchor.Bytes),"Exact refusal already changed canonical authority");
         var journal=coordinator.AcceptedWalks();Check(journal.All(w=>w.GlobalRevision==frozen.GlobalRevision&&w.Epoch==frozen.Epoch&&ownedSlots.ContainsKey(w.Actor)),"Unscoped serial fallback intent");
@@ -99,8 +129,9 @@ internal sealed class CoopContextBarrier(string engine,string game,string privat
         }
         await Replay(admitted.First,a,admitted.FirstBefore);var middle=await p.VisitAsync(admitted.First.Slot,admitted.First.Actor,admitted.First.Sector,false,world);
         await Replay(admitted.Second,b,admitted.SecondBefore);await p.VisitAsync(admitted.Second.Slot,admitted.Second.Actor,admitted.Second.Sector,false,world);
-        var remote=await p.SnapshotAsync(admitted.First.Sector,world);Check(remote.Actors.Values.All(m=>a.Capsule!.Members.Any(x=>x.Profile==m[0]&&x.Slot==m[1]&&x.Grid==m[5])),"Serial fallback first-sector position diverged");
+        var remote=await p.SnapshotAsync(admitted.First.Sector,world);VerifyUnloadedPositions(remote,a);
         var final=await p.VisitAsync(admitted.Second.Slot,admitted.Second.Actor,admitted.Second.Sector,true,world);Reentry(final,b,admitted.SecondBefore);
+        if(returnToMap)final=await ReturnToMap(p,admitted,a,b,final);
         string prior=Hash(admitted.Anchor.Bytes),mid=Hash(middle.Bytes),end=Hash(final.Bytes);
         var proofs=new[]{new CoopSectorContextLedger.ReconciledSector(h1,prior,mid,"serial-walk-replay"),new CoopSectorContextLedger.ReconciledSector(h2,mid,end,"serial-walk-replay")};
         var head=coordinator.PublishCandidate(batch,frozen,prior,proofs,final.Bytes);Check(head.Hash==end&&Hash(coordinator.ReadCanonical())==end,"Serial fallback authority mismatch");return new(head,final,true,refusal);

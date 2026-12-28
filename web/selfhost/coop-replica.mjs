@@ -328,6 +328,7 @@ function connect(){
    if(socket!==ws)return;
    try{
      const d=JSON.parse(e.data);
+     if(d.modeSwitch==='normal'&&d.campaign===campaign){location.assign('/coop?resume='+encodeURIComponent(campaign));return;}
      if(dropReply&&d.command?.result==='applied'){dropReply=false;retry=false;ws.close();return;}
      generation=d.generation;commandEnabled=d.commandEnabled===true;motionEnabled=d.motionEnabled===true;lootEnabled=d.lootEnabled===true;moneyEnabled=d.moneyEnabled===true;allPresent=d.online===d.required;
      $('replica-comms').hidden=!d.communicationsEnabled;
@@ -340,7 +341,7 @@ function connect(){
      if(epoch!==d.epoch){stopTeamWalk('Deslocação restante cancelada: sessão alterada.');doorMemory.clear();roomMemory.clear();npcChoiceRequest=null;observeTicket++;observePending=false;observedFrame=null;observeCamera=null;observeSector=null;state=null;view=null;profile=d.profile;epoch=d.epoch;lastRev=0;camera=null;selectedProfile=null;}
      if(profile!==d.profile)throw Error('Perfil inesperado.');
      const phases={starting:'a carregar',paused:'em pausa','checkpoint-pending':'pausa · gravação pendente','native-hold':'evento original',running:'em execução',failed:'motor interrompido'};
-     say(`Ligados: ${d.online}/${d.required} · ${phases[d.phase]||d.phase} · época ${epoch}`+(d.recovered?' · checkpoint anterior recuperado':''));
+     say(d.parallelReturnedToMap?'Checkpoint comum confirmado. A regressar ao mapa…':d.parallelClosing?'A sincronizar sectores. O relógio permanece em pausa…':d.parallelPreparing?'A carregar sectores originais…':`Ligados: ${d.online}/${d.required} · ${phases[d.phase]||d.phase} · época ${epoch}`+(d.recovered?' · checkpoint anterior recuperado':''));
      const slots=Array.isArray(d.observationSlots)?d.observationSlots.filter(s=>s===1||s===2):[];
      if(JSON.stringify(slots)!==JSON.stringify(observationSlots)){observationSlots=slots;const el=$('replica-observe');el.replaceChildren(new Option('A minha equipa','0'),...slots.map(s=>new Option(`Observar aliado ${s}`,String(s))));el.value=String(observeSlot);}
      $('replica-observe-label').hidden=!hostile||!slots.length;

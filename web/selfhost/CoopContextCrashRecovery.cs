@@ -26,7 +26,17 @@ internal static class CoopContextCrashRecovery
         await Sector(first);await p.VisitAsync(first.Slot,first.Actor,first.Sector,false,world);
         await Sector(second);var final=await p.VisitAsync(second.Slot,second.Actor,second.Sector,false,world);
         var remote=await p.SnapshotAsync(first.Sector,world);
-        Check(remote.Actors.Values.All(m=>journal.Members.Any(x=>x.Actor==m[0]&&x.Grid==m[5]&&x.Sector==first.Sector))&&final.GlobalFingerprint==journal.Fingerprint&&remote.Facts==facts&&remote.Events.SequenceEqual(events!),"Recovered first-sector position or scope diverged");
+        IEnumerable<(int Profile,int Slot,int Grid)> Expected(CoopContextBarrier.Visit visit)=>journal.Members.Where(m=>m.Sector==visit.Sector).Select(m=>(Profile:m.Actor,Slot:owned[m.Actor],m.Grid)).OrderBy(m=>m.Profile);
+        Check(remote.Actors.Values.Select(m=>(Profile:m[0],Slot:m[1],Grid:m[5])).OrderBy(m=>m.Profile).SequenceEqual(Expected(first))&&final.GlobalFingerprint==journal.Fingerprint&&remote.Facts==facts&&remote.Events.SequenceEqual(events!),"Recovered unloaded actor positions or scope diverged");
+        // The last sector remains resident on the original map. Re-open the
+        // exact candidate in another private engine rather than snapshotting
+        // a sector that is still loaded. Verify both sectors after restart.
+        await using var verify=CoopContextProcess.Start(engine,game,scratch,seed with{Checkpoint=final.Bytes},present,cancel,CoopContextProcess.Mode.Projection);await verify.InitializeAsync(1,world);
+        foreach(var visit in new[]{first,second}){
+            var cp=await verify.VisitAsync(visit.Slot,visit.Actor,visit.Sector,true,world);var cap=cp.Capsule!;
+            Check(cp.GlobalFingerprint==journal.Fingerprint&&cap.Facts==facts&&cap.NonSchedule.SequenceEqual(events!)&&cap.Members.Select(m=>(m.Profile,m.Slot,m.Grid)).OrderBy(m=>m.Profile).SequenceEqual(Expected(visit)),"Recovered map reload diverged");
+            await verify.VisitAsync(visit.Slot,visit.Actor,visit.Sector,false,world);
+        }
         return final;
     }
 }

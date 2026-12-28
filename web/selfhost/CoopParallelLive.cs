@@ -13,6 +13,10 @@ sealed partial class CoopLobby
     sealed class ParallelLiveSupervisor(CoopLobby owner,string engine,string game,CancellationToken shutdown)
     {
         readonly object gate=new();readonly Dictionary<string,ParallelLiveWorker> workers=[];
+        public ParallelLiveWorker? FindExisting(string id)
+        {
+            lock(gate)return workers.TryGetValue(id,out var worker)&&!worker.Finished?worker:null;
+        }
         public ParallelLiveWorker? Get(string id,ProfileAssignment[] profiles)
         {
             lock(gate){foreach(var k in workers.Where(p=>p.Value.Finished).Select(p=>p.Key).ToArray())workers.Remove(k);if(workers.TryGetValue(id,out var w))return w;if(workers.Count>=2||shutdown.IsCancellationRequested)return null;w=new(owner,id,profiles,engine,game,shutdown);workers.Add(id,w);return w;}
@@ -20,17 +24,19 @@ sealed partial class CoopLobby
     }
     // Same authenticated socket, explicit experimental query and server flag.
     // Only the existing sector-visit and walk verbs are permitted here.
+    static bool ParallelEnvelope(SessionMessage m)=>m.Run==null&&m.Transfer==null&&m.Hire==null&&m.Contract==null&&m.Common==null&&m.Credit==null&&m.Move==null&&m.ClockSpeed==null&&m.Trade==null&&m.Squad==null&&m.NpcChoice==null&&
+        (m.Op switch{"join" or "heartbeat" or "resync"=>m.Command==null&&m.Sector==null,"command"=>m.Command!=null&&m.Sector==null,"sector-visit"=>m.Sector!=null&&m.Command==null,_=>false});
     async Task ParallelLiveSocket(HttpContext http,string id,string account,ProfileAssignment[] profiles)
     {
         using var socket=await http.WebSockets.AcceptWebSocketAsync();ParallelLiveWorker? worker=null;string? connection=null;TacticalFrame? previous=null;
         try
         {
-            var hello=await ReadSocket(socket,http.RequestAborted);if(hello?.Op!="join"||hello.Account!=account||Browser(http,false)?.Id!=account)return;
+            var hello=await ReadSocket(socket,http.RequestAborted);if(hello?.Op!="join"||hello.Account!=account||!ParallelEnvelope(hello)||Browser(http,false)?.Id!=account)return;
             worker=parallelLive!.Get(id,profiles);if(worker==null)return;connection=worker.Join(account);if(connection==null)return;
             await SendSocket(socket,worker.Snapshot(account,ref previous,null,null),http.RequestAborted);
             while(socket.State==WebSocketState.Open&&!worker.Finished)
             {
-                var msg=await ReadSocket(socket,http.RequestAborted);if(msg==null||msg.Account!=account||Browser(http,false)?.Id!=account||!worker.Touch(account,connection))break;
+                var msg=await ReadSocket(socket,http.RequestAborted);if(msg==null||msg.Account!=account||!ParallelEnvelope(msg)||Browser(http,false)?.Id!=account||!worker.Touch(account,connection))break;
                 SectorReply? sector=null;CommandReply? command=null;
                 if(msg.Op=="heartbeat"||msg.Op=="resync"){if(msg.Op=="resync")previous=null;}
                 else if(msg.Op=="sector-visit"&&msg.Sector is {} s)sector=worker.Sector(account,s);
@@ -42,6 +48,9 @@ sealed partial class CoopLobby
         catch(OperationCanceledException){}catch(WebSocketException){}catch(IOException){}catch(JsonException){}
         finally
         {
+            if(worker?.ReturnedToMap==true&&connection!=null&&socket.State==WebSocketState.Open){
+                try{await worker.Completion.WaitAsync(TimeSpan.FromSeconds(8),http.RequestAborted);if(Browser(http,false)?.Id==account)await SendSocket(socket,new{modeSwitch="normal",campaign=id},http.RequestAborted);}catch{}
+            }
             if(worker!=null&&connection!=null)worker.Leave(account,connection);
             if(socket.State is WebSocketState.Open or WebSocketState.CloseReceived)try{using var timeout=new CancellationTokenSource(500);await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,"session closed",timeout.Token);}catch{}
         }
@@ -55,8 +64,10 @@ sealed partial class CoopLobby
         readonly Dictionary<string,TacticalFrame> frames=[];readonly Dictionary<string,long> frameRevision=[];
         readonly Task lifetime;readonly TaskCompletionSource finish=new(TaskCreationOptions.RunContinuationsAsynchronously);
         string? scratch,stageId;CoopContextProcess.Seed? seed;CoopContextProcess? strategic;CoopContextCoordinator? coordinator;CoopContextBarrier? barrier;CoopContextBarrier.Admitted? admitted;
-        ProfileAssignment[] ordered;CoopContextCoordinator.AccountActor[] owned=[];RosterFrame? roster;InventoryFrame? inventory;long epoch,generation;uint world;string priorHash="";bool failed,finished,preparing,closing,ready;int presentFlag;long revision;
+        ProfileAssignment[] ordered;CoopContextCoordinator.AccountActor[] owned=[];RosterFrame? roster;InventoryFrame? inventory;long epoch,generation;uint world;string priorHash="";bool failed,finished,preparing,closing,ready,returnedToMap;int presentFlag;long revision;
         public bool Finished{get{lock(gate)return finished;}}
+        public bool ReturnedToMap{get{lock(gate)return returnedToMap;}}
+        public Task Completion=>lifetime;
         public ParallelLiveWorker(CoopLobby owner,string id,ProfileAssignment[] profiles,string engine,string game,CancellationToken stop)
         {this.owner=owner;this.id=id;this.profiles=profiles;ordered=profiles.OrderBy(p=>p.Slot).ToArray();this.engine=engine;this.game=game;this.stop=stop;lifetime=Task.Run(Run);}
         void Prune(){foreach(var k in online.Where(p=>clock.ElapsedMilliseconds-p.Value.Seen>3000).Select(p=>p.Key).ToArray())online.Remove(k);Volatile.Write(ref presentFlag,online.Count==profiles.Length?1:0);}
@@ -218,26 +229,26 @@ sealed partial class CoopLobby
         {
             try
             {
-                var done=await barrier!.ReconcileAsync(coordinator!,admitted!,owned.ToDictionary(p=>p.Profile,p=>p.Slot),"parallel-walks-"+Guid.NewGuid().ToString("N"));
+                var done=await barrier!.ReconcileAsync(coordinator!,admitted!,owned.ToDictionary(p=>p.Profile,p=>p.Slot),"parallel-walks-"+Guid.NewGuid().ToString("N"),returnToMap:true);
                 var cp=done.Candidate;var (finance,life,inv,credit)=ParseParallelReceipts(cp);
                 if(!roster!.Members.SequenceEqual(life.Frame.Members)||!inventory!.Entries.SequenceEqual(inv.Entries))throw new InvalidDataException("Walk publication changed owned roster/inventory");
                 long next=owner.CommitWorkerCheckpoint(id,epoch,generation,world,false,cp.Bytes,finance,credit,life,stagedContext:new("parallel-close-"+Guid.NewGuid().ToString("N"),priorHash,stageId));
-                lock(gate){generation=next;foreach(var a in sectors.Keys.ToArray())if(sectors[a].Request.Action=="leave")sectors[a]=(sectors[a].Request,"applied");}
+                lock(gate){generation=next;returnedToMap=true;frames.Clear();frameRevision.Clear();foreach(var a in sectors.Keys.ToArray())if(sectors[a].Request.Action=="leave")sectors[a]=(sectors[a].Request,"applied");}
                 // Allow heartbeat clients to receive the final confirmation;
                 // then they reconnect through the normal authoritative session.
                 try{await Task.Delay(1500,stop);}catch(OperationCanceledException) when(stop.IsCancellationRequested){}finish.TrySetResult();
             }
-            catch(Exception ex){Console.Error.WriteLine("Parallel barrier refused: "+ex.GetType().Name);lock(gate){failed=true;foreach(var a in sectors.Keys.ToArray())if(sectors[a].Request.Action=="leave")sectors[a]=(sectors[a].Request,"unavailable");}finish.TrySetResult();}
+            catch(Exception ex){Console.Error.WriteLine("Parallel barrier refused: "+ex.GetType().Name+(ex is InvalidDataException or TimeoutException?" "+ex.Message:""));lock(gate){failed=true;foreach(var a in sectors.Keys.ToArray())if(sectors[a].Request.Action=="leave")sectors[a]=(sectors[a].Request,"unavailable");}finish.TrySetResult();}
         }
         public object Snapshot(string account,ref TacticalFrame? previous,SectorReply? sector,CommandReply? command)
         {
             lock(gate)
             {
-                Prune();var p=profiles.Single(p=>p.Account==account);var frame=frames.GetValueOrDefault(account);object? projection=null;if(frame!=null){projection=ProjectionMessage(previous,frame);previous=frame;}
+                Prune();var p=profiles.Single(p=>p.Account==account);var frame=frames.GetValueOrDefault(account);object? projection=null;if(frame!=null){projection=ProjectionMessage(previous,frame);previous=frame;}else if(returnedToMap&&previous!=null){projection=new{v=2,kind="clear",view=previous.View,rev=previous.Rev};previous=null;}
                 if(sector==null&&sectors.TryGetValue(account,out var s))sector=new(s.Request.RequestId,s.Result,generation);
                 if(command==null){var latest=commands.LastOrDefault(x=>x.Key.Item1==account);if(latest.Value.Request!=null)command=new(latest.Value.Request.RequestId,latest.Value.Result,generation);}
                 var own=roster?.Members.SingleOrDefault(m=>m.Profile==p.Profile);var ownRows=roster?.Members.Where(m=>m.Slot==p.Slot).ToArray();
-                return new{epoch,generation,phase=failed?"failed":ready?"paused":"starting",world,paused=ready,permit=false,online=online.Count,required=profiles.Length,observer=false,ready=false,clockEnabled=false,selectedSpeed=0,effectiveSpeed=0,actualSpeed=0,profile=p.Profile,own=own==null?null:new OwnProjection(true,own.Life,own.MaxLife,own.Agility,own.Assignment),projection,commandEnabled=coordinator!=null&&!closing&&!failed,motionEnabled=coordinator!=null&&!closing&&!failed,commandBusy=commands.Any(x=>x.Key.Item1==account&&x.Value.Result=="pending"),command,financeEnabled=true,rosterEnabled=true,rosterPending=roster==null,roster=ownRows,rosterRevision=roster?.Revision??0,inventoryEnabled=true,inventoryPending=inventory==null,inventory=inventory?.Entries.Where(x=>x.Owner==p.Slot).ToArray(),inventoryRevision=inventory?.Revision??0,sectorEntryEnabled=ready&&!failed,scene=frame==null?1:2,sectorView=frame?.Sector,sectorVisit=sector,parallelContext=true,parallelPreparing=preparing,parallelClosing=closing};
+                return new{epoch,generation,phase=failed?"failed":ready?"paused":"starting",world,paused=ready,permit=false,online=online.Count,required=profiles.Length,observer=false,ready=false,clockEnabled=false,selectedSpeed=0,effectiveSpeed=0,actualSpeed=0,profile=p.Profile,own=own==null?null:new OwnProjection(true,own.Life,own.MaxLife,own.Agility,own.Assignment),projection,commandEnabled=coordinator!=null&&!closing&&!failed,motionEnabled=coordinator!=null&&!closing&&!failed,commandBusy=commands.Any(x=>x.Key.Item1==account&&x.Value.Result=="pending"),command,financeEnabled=true,rosterEnabled=true,rosterPending=roster==null,roster=ownRows,rosterRevision=roster?.Revision??0,inventoryEnabled=true,inventoryPending=inventory==null,inventory=inventory?.Entries.Where(x=>x.Owner==p.Slot).ToArray(),inventoryRevision=inventory?.Revision??0,sectorEntryEnabled=ready&&!failed&&!closing,scene=frame==null?1:2,sectorView=frame?.Sector,sectorVisit=sector,parallelContext=true,parallelPreparing=preparing,parallelClosing=closing,parallelReturnedToMap=returnedToMap};
             }
         }
     }

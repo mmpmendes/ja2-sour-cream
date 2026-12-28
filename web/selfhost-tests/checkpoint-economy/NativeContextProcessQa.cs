@@ -14,8 +14,9 @@ static class NativeContextProcessQa
         uint world=root.GetProperty("world").GetUInt32();var seed=new CoopContextProcess.Seed(source,[new(1,51),new(2,52)],[],39000);bool present=true;
         using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(7));
         var barrier=new CoopContextBarrier(engine,game,artifact,seed,()=>present,timeout.Token);
-        var admitted=await barrier.PrepareAsync(new(2,52,"13:3:0"),new(1,51,"13:2:0"),world);
-        var c13=admitted.FirstEntry;var b13=admitted.SecondEntry;var anchor=admitted.Anchor;
+        bool map=args[0]=="--sector-driver-map-qa";
+        var admitted=map?await barrier.PrepareAsync(new(1,51,"13:2:0"),new(2,52,"13:3:0"),world):await barrier.PrepareAsync(new(2,52,"13:3:0"),new(1,51,"13:2:0"),world);
+        var c13=map?admitted.SecondEntry:admitted.FirstEntry;var b13=map?admitted.FirstEntry:admitted.SecondEntry;var anchor=admitted.Anchor;
         Check(b13.GlobalFingerprint==c13.GlobalFingerprint&&anchor.GlobalFingerprint==c13.GlobalFingerprint);
         await using var a=CoopContextProcess.Start(engine,game,artifact,seed with{Checkpoint=b13.Bytes},()=>present,timeout.Token);
         await using var b=CoopContextProcess.Start(engine,game,artifact,seed with{Checkpoint=c13.Bytes},()=>present,timeout.Token);
@@ -38,8 +39,8 @@ static class NativeContextProcessQa
         Check(final.Sectors.All(h=>Hash(coordinator.ReadStagedCheckpoint(h))==h.Hash));
         Check((await coordinator.WalkAsync("player-1",w1 with{Id="late"})).Result=="barrier-or-absent");
         // Original reconciliation is now part of C# barrier, not Python.
-        var committed=await barrier.ReconcileAsync(coordinator,admitted,owners,"native-csharp-barrier",args[0]=="--sector-driver-fallback-qa");
-        Check(committed.Head.GlobalRevision==1&&committed.Head.Hash==Hash(committed.Candidate.Bytes)&&(!args[0].EndsWith("fallback-qa")||committed.SerialFallback));
+        var committed=await barrier.ReconcileAsync(coordinator,admitted,owners,"native-csharp-barrier",args[0]=="--sector-driver-fallback-qa",returnToMap:map);
+        Check((!map||committed.Candidate.Capsule==null)&&committed.Head.GlobalRevision==1&&committed.Head.Hash==Hash(committed.Candidate.Bytes)&&(!args[0].EndsWith("fallback-qa")||committed.SerialFallback));
         CampaignContextPublicationQa.Run(anchor.Bytes,committed.Candidate.Bytes,Path.Combine(artifact,"main-campaign-authority.sqlite"));
         var result=new{nativeDriver=true,coordinator=true,realConcurrentWalks=2,observedPending=true,absentRejected=true,world,globalAuthorityUnchangedUntilBarrier=true,stagingPersisted=true,originalReconciliation=true,realWalletPublication=true,serialFallback=committed.SerialFallback,refusal=committed.Refusal,hash=committed.Head.Hash};
         File.WriteAllText(Path.Combine(artifact,"result.json"),JsonSerializer.Serialize(result));Console.WriteLine(JsonSerializer.Serialize(result));

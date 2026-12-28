@@ -202,8 +202,10 @@ sealed partial class CoopLobby
         if(!http.WebSockets.IsWebSocketRequest){http.Response.StatusCode=400;return;}
         if(http.Request.Query["parallel"]=="1"){
             if(!parallelLiveEnabled){http.Response.StatusCode=404;return;}
+            if(sessionSupervisor?.FindExisting(id)!=null){http.Response.StatusCode=409;return;}
             await ParallelLiveSocket(http,id,a.Id,profiles);return;
         }
+        if(parallelLive?.FindExisting(id)!=null){http.Response.StatusCode=409;return;}
         using(var db=Open())if(CoopCampaignContextPublication.ReadStage(db,null,id)!=null){http.Response.StatusCode=409;return;}
         using var socket=await http.WebSockets.AcceptWebSocketAsync();
         SessionWorker? worker=null;string? connectionId=null;TacticalFrame? previous=null;long previousAim=0,previousMilitia=0,previousCredit=0,previousRoster=0,previousInventory=0,previousQuestHistory=0,previousNarrative=0;
@@ -222,6 +224,7 @@ sealed partial class CoopLobby
                 if(msg is null||msg.Account!=a.Id||Browser(http,false)?.Id!=a.Id||(msg.Op!="npc-choice"&&msg.NpcChoice!=null))break;
                 CommandReply? reply=null;TransferReply? transfer=null;HireReply? hire=null;ContractReply? contract=null;CommonReply? common=null;CreditReply? creditReply=null;MoveReply? moveReply=null;TradeReply? tradeReply=null;SquadReply? squadReply=null;SectorReply? sectorReply=null;NpcChoiceReply? npcChoiceReply=null;
                 if((npcEnabled||battleEntryEnabled)&&msg.Op=="npc-choice"&&msg.NpcChoice is {} choice&&msg.Run==null&&msg.Command==null&&msg.Transfer==null&&msg.Hire==null&&msg.Contract==null&&msg.Common==null&&msg.Credit==null&&msg.Move==null&&msg.ClockSpeed==null&&msg.Trade==null&&msg.Squad==null&&msg.Sector==null){if(!worker.Touch(a.Id,connectionId,null))break;npcChoiceReply=worker.SubmitNpcChoice(a.Id,choice);}
+                else if(parallelLiveEnabled&&(msg.Op is "parallel-mode" or "parallel-cancel")&&msg.Run is null&&msg.Command is null&&msg.Transfer is null&&msg.Hire is null&&msg.Contract is null&&msg.Common is null&&msg.Credit is null&&msg.Move is null&&msg.ClockSpeed is null&&msg.Trade is null&&msg.Squad is null&&msg.Sector is null&&msg.NpcChoice is null){if(!worker.Touch(a.Id,connectionId,null))break;worker.VoteParallel(a.Id,msg.Op=="parallel-mode");}
                 else if(msg.Op=="heartbeat"&&msg.Run is null&&msg.Command is null&&msg.Transfer is null&&msg.Hire is null&&msg.Contract is null&&msg.Common is null&&msg.Credit is null&&msg.Move is null&&msg.ClockSpeed is null&&msg.Trade is null&&msg.Squad is null&&msg.Sector is null){if(!worker.Touch(a.Id,connectionId,null))break;}
                 else if(msg.Op=="speed"&&msg.Run is bool run&&msg.Command is null&&msg.Transfer is null&&msg.Hire is null&&msg.Contract is null&&msg.Common is null&&msg.Credit is null&&msg.Move is null&&msg.ClockSpeed is null&&msg.Trade is null&&msg.Squad is null&&msg.Sector is null){if(!worker.Touch(a.Id,connectionId,run))break;}
                 else if(clockEnabled&&msg.Op=="clock-speed"&&msg.Run is null&&msg.Command is null&&msg.Transfer is null&&msg.Hire is null&&msg.Contract is null&&msg.Common is null&&msg.Credit is null&&msg.Move is null&&msg.ClockSpeed is (0 or 2 or 3 or 4)&&msg.Trade is null&&msg.Squad is null&&msg.Sector is null){
@@ -297,6 +300,11 @@ sealed partial class CoopLobby
         catch(JsonException){}
         finally
         {
+            if(worker?.ParallelHandoff==true&&connectionId!=null&&socket.State==WebSocketState.Open){
+                // The new authority cannot be invited until the old original
+                // motor has stopped and released the campaign host lease.
+                try{await worker.Completion.WaitAsync(TimeSpan.FromSeconds(8),http.RequestAborted);if(Browser(http,false)?.Id==a.Id)await SendSocket(socket,new{modeSwitch="parallel",campaign=id},http.RequestAborted);}catch{}
+            }
             if(worker is not null&&connectionId is not null)worker.Leave(a.Id,connectionId);
             // Do not wait for an unresponsive peer to reciprocate a close.
             if(socket.State==WebSocketState.Open||socket.State==WebSocketState.CloseReceived)
@@ -396,7 +404,7 @@ sealed partial class CoopLobby
         }
         public object Snapshot(string account,ref TacticalFrame? previous,ref long previousAim,ref long previousMilitia,ref long previousCredit,ref long previousRoster,ref long previousInventory,ref long previousQuestHistory,ref long previousNarrative,CommandReply? command=null,TransferReply? transfer=null,HireReply? hire=null,ContractReply? contract=null,CommonReply? common=null,CreditReply? creditReply=null,MoveReply? moveReply=null,TradeReply? tradeReply=null,SquadReply? squadReply=null,SectorReply? sectorReply=null,NpcChoiceReply? npcChoiceReply=null)
         {
-            lock(gate){Prune();object? projection=null;
+            lock(gate){Prune();RefreshParallelVotes();object? projection=null;
                 if(owner.projectionEnabled&&tacticalViews.TryGetValue(account,out var current)){
                     if(multiTracking&&(current.Privates==null||current.Save!=lastSave||currentRoster==null||current.RosterRev!=currentRoster.Revision||currentRoster.Save!=lastSave)){
                         if(previous!=null){projection=new{v=2,kind="clear",view=previous.View,rev=previous.Rev};previous=null;}
@@ -436,13 +444,13 @@ sealed partial class CoopLobby
                 QuestHistoryFrame? questHistory=null;if(currentQuestHistory is {} history&&history.Save==lastSave&&history.Revision!=previousQuestHistory){questHistory=history;previousQuestHistory=history.Revision;}
                 EnsureNarrativeLoaded();NarrativeFrame? narrative=null;if(currentNarrative is {} seen&&seen.Revision!=previousNarrative){narrative=seen;previousNarrative=seen.Revision;}
                 var own=ownViews.GetValueOrDefault(account);if(own?.Assignment==32)own=own with{Life=-1,MaxLife=-1};
-                return new{epoch,generation,phase=restoring?"restoring":failed?"failed":state.Phase,world=state.World,
+                return new{epoch,generation,parallelEligible=ParallelPoint,parallelVotes=parallelVotes.Count,parallelVoted=parallelVotes.Contains(account),phase=restoring?"restoring":failed?"failed":state.Phase,world=state.World,
                 manualSavesEnabled=owner.manualSavesEnabled,manualReady=SafeManualPoint,manualVotersPresent=ManualVotersPresent,paused=state.Paused,permit=granted,online=ActiveOnline,required=ActiveRequired,observer=!IsActive(account),
                 ready=IsActive(account)&&speeds[account]>0,clockEnabled=clockTracking,selectedSpeed=IsActive(account)?speeds[account]:0,effectiveSpeed=EffectiveSpeed,actualSpeed=state.Compression,clockHoldReason=state.HoldReason,recovered,profile=profiles.Single(p=>p.Account==account).Profile,own,projection,questHistory,questHistoryEnabled=npcStoryTracking,narrative,narrativeEnabled=npcStoryTracking&&clockTracking&&encounterTracking,commandEnabled=owner.commandEnabled,motionEnabled=motionTracking,communicationsEnabled=owner.communicationsEnabled,encounterEnabled=encounterTracking,battleEntryEnabled=battleEntryTracking,multiBattleEnabled=multiBattleTracking,battleReadyMask,autoResolveEnabled=autoResolveTracking,autoReadyMask,autoResult=lastAutoResult,initiativeEnabled=initiativeTracking,combatActionsEnabled=combatActionsTracking,realtimeWaitEnabled=realtimeWaitTracking,doorActionEnabled=doorActionTracking,roomViewEnabled=roomViewTracking,gameAimEnabled=gameAimTracking,pathStopEnabled=pathStopTracking,stealthEnabled=stealthTracking,aidEnabled=aidTracking,realtimeAidEnabled=realtimeAidTracking,npcEnabled=npcTracking,realtimeNpcEnabled=realtimeNpcTracking,npcStoryEnabled=npcStoryTracking,rpcEnabled=rpcTracking,rpcSalaryEnabled=rpcSalaryTracking,npc=PublicNpc(account),surrender=PublicSurrender(account),npcBusy=pendingCommand?.Npc!=null,commandBusy=pendingCommand!=null,npcChoice=npcChoiceReply,undergroundEnabled=undergroundTracking,exitOffers=PublicExitOffers(account),withdrawalEnabled=withdrawalTracking,observationSlots=owner.observationEnabled?profiles.Where(p=>p.Account!=account).Select(p=>p.Slot).ToArray():Array.Empty<int>(),round=PublicRound(state),encounter=currentEncounter is {} enc&&enc.World==state.World&&enc.Save==lastSave?enc:null,lootEnabled=lootTracking,moneyEnabled=moneyTracking,command,financeEnabled=financeTracking,transfer,recruitEnabled=recruitTracking,catalogue,hire,contract,commonEnabled=commonTracking,militia,common,creditEnabled=creditTracking,merc,creditReply,rosterEnabled=rosterTracking,rosterPending,roster,rosterRevision=currentRoster?.Revision??0,moveEnabled=moveTracking,move=moveReply,vehicleReservationEnabled=vehicleReservationTracking,vehicles=PublicVehicles(account),alliedLocations,inventoryEnabled=inventoryTracking,inventoryPending,inventoryRevision=currentInventory?.Revision??0,inventory,tradeEnabled=tradeTracking,trade=tradeReply,tradeOffers=tradeTracking?owner.TradeOffers(id,account):null,squadEnabled=squadTracking,squad=squadReply,sectorEntryEnabled=sectorEntryTracking,scene=state.Scene,sectorView=sectorEntryTracking&&tacticalViews.TryGetValue(account,out var sectorFrame)&&sectorFrame.Save==lastSave&&sectorFrame.RosterRev==currentRoster?.Revision?sectorFrame.Sector:null,sectorVisit=sectorReply};}
         }
         bool ShouldRun()
         {
-            lock(gate){Prune();
+            lock(gate){Prune();RefreshParallelVotes();
                 if(present.Count==0){if(emptySince==0)emptySince=clock.ElapsedMilliseconds;}
                 else emptySince=0;
                 granted=!ShouldHoldDue()&&!(battleEntryTracking&&(currentEncounter?.Stage is "prebattle" or "tactical"))&&pendingCommand is null&&pendingHire is null&&pendingContract is null&&pendingCommon is null&&pendingCredit is null&&pendingMove is null&&pendingTrade is null&&pendingSquad is null&&pendingSector is null&&AllActivePresent&&speeds.Where(x=>IsActive(x.Key)).All(x=>x.Value>0);

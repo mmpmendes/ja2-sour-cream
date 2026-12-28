@@ -16,25 +16,20 @@ const fs=require('node:fs');
   const x=await a.newPage(),y=await b.newPage();
   for(const p of [x,y])p.on('pageerror',e=>console.log('pageerror',e.message));
   async function lobby(p){await p.goto(base+'/coop?parallel=1');await p.locator('article').filter({has:p.getByRole('heading',{name:'Tactical projection QA'})}).getByRole('button',{name:'Entrar na sessão'}).click();await p.waitForFunction(n=>window.qaState?.parallelContext&&window.qaState?.paused&&window.qaState?.online===2&&window.qaState?.roster?.length===n,team?2:1,{timeout:120000});}
-  if(team){
-   // Start the known original four-merc map fixture in normal mode. Move
-   // Bravo's original group(s) from B13 to C13 using the real strategic UI.
-   const ordinary=async p=>{await p.goto(base+'/coop');await p.locator('article').filter({has:p.getByRole('heading',{name:'Tactical projection QA'})}).getByRole('button',{name:'Entrar na sessão'}).click();await p.waitForFunction(()=>window.qaState?.paused&&window.qaState?.online===2&&window.qaRoster?.length===2,{},{timeout:90000});};
-   await Promise.all([ordinary(x),ordinary(y)]);
-   const yr=await y.evaluate(()=>window.qaRoster);assert.deepEqual(yr.map(m=>m.profile).sort((a,b)=>a-b),[41,52]);
-   const groups=new Map(yr.map(m=>[m.group,m]));
-   for(const m of groups.values()){
-    const options=await y.getByLabel('Grupo próprio a pé').locator('option').evaluateAll(xs=>xs.map(o=>({value:o.value,text:o.textContent})));const choice=options.find(o=>o.text.includes('Grupo '+m.group+' ·'));
-    assert(choice);await y.getByLabel('Grupo próprio a pé').selectOption(choice.value);await y.getByLabel('Sector destino').fill('C13');await y.getByRole('button',{name:'Planear deslocação'}).click();await y.getByText(/Deslocação confirmada. Próximo sector: C13/).waitFor({timeout:30000});
-   }
-   await x.getByLabel('Velocidade estratégica').selectOption('4');await y.getByLabel('Velocidade estratégica').selectOption('2');
-   await y.waitForFunction(()=>window.qaRoster?.every(m=>m.x===13&&m.y===3&&!m.between),{},{timeout:180000});
-   await x.getByLabel('Velocidade estratégica').selectOption('0');await y.getByLabel('Velocidade estratégica').selectOption('0');
-   await Promise.all([x,y].map(p=>p.getByText('Pausa confirmada',{exact:true}).waitFor({timeout:30000})));await new Promise(r=>setTimeout(r,500));
-   baseGeneration=(await x.evaluate(()=>window.qaState)).generation;console.log('normal original group arrivals complete',baseGeneration);
-   await Promise.all([x.evaluate(()=>window.qaSocket?.close()),y.evaluate(()=>window.qaSocket?.close())]);await new Promise(r=>setTimeout(r,18000));
-  }
-  await Promise.all([lobby(x),lobby(y)]);console.log("both authenticated strategic sessions ready",mode);
+  if(process.env.SOURCREAM_COOP_PARALLEL_VOTE_HANDOFF==='1'){
+   assert(mode==='normal'||team);
+   const ordinary=async p=>{await p.goto(base+'/coop');await p.locator('article').filter({has:p.getByRole('heading',{name:'Tactical projection QA'})}).getByRole('button',{name:'Entrar na sessão'}).click();await p.waitForFunction(n=>window.qaState?.parallelEligible&&window.qaState?.scene===1&&window.qaState?.paused&&window.qaState?.online===2&&window.qaRoster?.length===n,team?2:1,{timeout:90000});};
+   await Promise.all([ordinary(x),ordinary(y)]);baseGeneration=(await x.evaluate(()=>window.qaState)).generation;
+   const frozen=await x.evaluate(()=>({world:window.qaState.world,epoch:window.qaState.epoch}));
+   const vote=p=>p.getByRole('button',{name:'Entrar em sectores independentes',exact:true});
+   await vote(x).click();await y.waitForFunction(()=>window.qaState?.parallelVotes===1);
+   assert.equal((await y.evaluate(()=>window.qaState)).epoch,frozen.epoch);
+   await x.getByRole('button',{name:'Cancelar aprovação',exact:true}).click();await y.waitForFunction(()=>window.qaState?.parallelVotes===0);
+   await Promise.all([vote(x).click(),vote(y).click()]);
+   await Promise.all([x,y].map(p=>p.waitForFunction(({g,e,w,n})=>window.qaState?.parallelContext&&window.qaState.paused&&window.qaState.online===2&&window.qaState.generation===g&&window.qaState.epoch===e&&window.qaState.world===w&&window.qaState.roster?.length===n,{g:baseGeneration,e:frozen.epoch+1,w:frozen.world,n:team?2:1},{timeout:120000})));
+   console.log('PASS unanimous original map handoff, unilateral vote cancelled without advancing world');
+  }else await Promise.all([lobby(x),lobby(y)]);
+  console.log("both authenticated strategic sessions ready",mode);
   assert.equal((await x.evaluate(()=>window.qaState)).generation,baseGeneration);assert.equal((await y.evaluate(()=>window.qaState)).generation,baseGeneration);
   const st=p=>p.evaluate(()=>window.qaState);
   const expectedA=team?[[40,13,2],[51,13,2]]:[[51,13,2]],expectedB=team?[[41,13,3],[52,13,3]]:[[52,13,3]];
@@ -86,7 +81,21 @@ const fs=require('node:fs');
   await x.getByRole('button',{name:'Voltar ao mapa estratégico',exact:true}).click();
   await x.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:240000});
   await x.waitForFunction(g=>window.qaState?.generation===g,baseGeneration+2,{timeout:30000});
-  fs.writeFileSync(artifact+'/browser-result.json',JSON.stringify({world:(await st(x)).world,generation:baseGeneration+2,baseGeneration,initial,actors,independentSectors:true,normalReplicaControls:true,mainPublication:true}));
+  let finalGeneration=baseGeneration+2,finalEpoch=(await st(x)).epoch,normalHandoff=false;
+  if(process.env.SOURCREAM_COOP_PARALLEL_NORMAL_HANDOFF==='1'){
+   const frozenWorld=(await st(x)).world;
+   await Promise.all([x,y].map(p=>p.waitForFunction(({g,e,w})=>!window.qaState?.parallelContext&&window.qaState?.paused&&window.qaState.online===2&&window.qaState.scene===1&&window.qaState.generation===g&&window.qaState.epoch===e&&window.qaState.world===w,{g:finalGeneration,e:finalEpoch+1,w:frozenWorld},{timeout:120000})));
+   finalEpoch++;console.log('normal authority reopened exact original map checkpoint');
+   for(const [p,actor,index] of [[x,actors[0],0],[y,actors[1],1]]){
+    await p.getByLabel('Mercenário no sector').selectOption(String(actor));await p.getByRole('button',{name:'Entrar no sector',exact:true}).click();await p.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:60000});
+    finalGeneration++;
+    await p.waitForFunction(({a,g,d,y})=>window.qaState?.generation===g&&window.qaState.scene===2&&window.qaState.sectorView?.[1]===y&&window.qaProjection?.sector?.[1]===y&&window.qaProjection.actors?.some(v=>v.id===a&&v.grid===d),{a:actor,g:finalGeneration,d:initial[index]+1,y:index+2},{timeout:30000});
+    await p.getByRole('button',{name:'Voltar ao mapa estratégico',exact:true}).click();await p.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:60000});finalGeneration++;
+    await Promise.all([x,y].map(q=>q.waitForFunction(g=>window.qaState?.scene===1&&window.qaState.generation===g,finalGeneration,{timeout:30000})));
+   }
+   assert.equal((await st(x)).world,frozenWorld);normalHandoff=true;console.log('PASS ordinary authority restored both original moved grids through normal sector entry');
+  }
+  fs.writeFileSync(artifact+'/browser-result.json',JSON.stringify({world:(await st(x)).world,generation:finalGeneration,epoch:finalEpoch,parallelGeneration:baseGeneration+2,baseGeneration,initial,actors,independentSectors:true,normalReplicaControls:true,mainPublication:true,normalHandoff}));
   console.log('PASS two authenticated browser contexts, original sector views, simultaneous native walks and main checkpoint publication');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
