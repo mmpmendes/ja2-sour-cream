@@ -1815,9 +1815,10 @@ ENDOFLOOP:
 }
 
 #if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
-INT32 CoopReplicaPreviewSteps(SOLDIERTYPE* soldier, INT16 destination, INT16 mode, UINT8 radius, UINT8* steps, INT32 capacity)
+INT32 CoopReplicaPreviewSteps(SOLDIERTYPE* soldier, INT16 destination, INT16 mode, UINT8 radius, UINT8* steps, INT32 capacity, BOOLEAN stealth, INT16* apCost)
 {
-    if (!soldier || !steps || capacity<=0 || capacity>255 || radius<1 || radius>11 ||
+    if(apCost) *apCost=-1;
+    if (!soldier || !steps || !apCost || capacity<=0 || capacity>255 || radius<1 || radius>11 ||
         soldier->bLevel!=0 || destination<0 || destination>=WORLD_MAX || destination==soldier->sGridNo) return 0;
     // The local pathfinder's scratch output and budget are restored. NO_COPYROUTE
     // calls precisely the original cursor-test path and leaves the actor's route intact.
@@ -1828,9 +1829,22 @@ INT32 CoopReplicaPreviewSteps(SOLDIERTYPE* soldier, INT16 destination, INT16 mod
     const auto previousFlags=gubGlobalPathFlags;
     SaveNPCBudgetAndDistLimit budget(0,radius);
     gubGlobalPathFlags=0;
+    const auto previousStealth=soldier->bStealthMode;
+    const auto previousRecalculate=gfRecalculatingExistingPathCost;
+    const auto previousAP=gusAPtsToMove;
+    soldier->bStealthMode=stealth;
     INT32 count=FindBestPath(soldier,destination,0,mode,NO_COPYROUTE,0);
-    if(count>0 && count<=capacity && count==giPathDataSize) std::copy_n(guiPathingData,count,steps);
-    else count=0;
+    if(count>0 && count<=capacity && count==giPathDataSize){
+        std::copy_n(guiPathingData,count,steps);
+        // Cost the exact same scratch route via the original UI's AP routine.
+        // It must not choose a different route, plot tiles or copy into the actor.
+        gfRecalculatingExistingPathCost=TRUE;
+        const INT16 cost=PlotPath(soldier,destination,NO_COPYROUTE,NO_PLOT,mode,0);
+        if(cost>0) *apCost=cost;
+    }else count=0;
+    soldier->bStealthMode=previousStealth;
+    gfRecalculatingExistingPathCost=previousRecalculate;
+    gusAPtsToMove=previousAP;
     std::copy_n(previous,256,guiPathingData);
     giPathDataSize=previousSize;
     gubNPCPathCount=previousCount;

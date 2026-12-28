@@ -352,8 +352,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2DoorApproach(int profile,int gr
  // It cannot access the authoritative engine. JS additionally verifies each
  // returned step against the fresh per-player sight envelope and local LOS.
 static std::vector<int> v2PreviewRoute;
-extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownPath(int profile,int target,int radius){
-    v2PreviewRoute.clear();
+static int v2PreviewAP=-1;
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownPath(int profile,int target,int radius,int stealth){
+    v2PreviewRoute.clear();v2PreviewAP=-1;
+    if(stealth!=0&&stealth!=1)return 0;
     if(!v2Ready||!v2RoomMode||gWorldSector.z!=0||target<0||target>=WORLD_MAX||radius<4||radius>11)return 0;
     const auto a=v2Actors.find(profile);
     if(a==v2Actors.end()||GetSelectedMan()!=a->second||a->second->bTeam!=OUR_TEAM||a->second->bLevel!=0)return 0;
@@ -363,7 +365,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownPath(int profile,int targe
     const auto height=gAnimControl[p->usAnimState].ubEndHeight;
     const auto mode=height==ANIM_PRONE?CRAWLING:height==ANIM_CROUCH?SWATTING:WALKING;
     UINT8 steps[32];
-    const int count=CoopReplicaPreviewSteps(p,target,mode,static_cast<UINT8>(radius),steps,32);
+    INT16 cost=-1;
+    const int count=CoopReplicaPreviewSteps(p,target,mode,static_cast<UINT8>(radius),steps,32,stealth!=0,&cost);
     if(count<=0)return 0;
     int grid=origin;
     std::set<int> seen{origin};
@@ -383,11 +386,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownPath(int profile,int targe
         cells.push_back(next);grid=next;
     }
     if(grid!=target)return 0;
-    v2PreviewRoute=std::move(cells);
+    v2PreviewRoute=std::move(cells);v2PreviewAP=cost;
     return static_cast<int>(v2PreviewRoute.size());
 }
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2PathGrid(int index){
     return index>=0&&static_cast<size_t>(index)<v2PreviewRoute.size()?v2PreviewRoute[index]:-1;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2PathAP(){
+    return v2PreviewRoute.empty()?-1:v2PreviewAP;
 }
 // Only the existing local original interface and its admitted actors.
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2RadarDraw(){
