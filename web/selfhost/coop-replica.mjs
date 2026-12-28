@@ -200,10 +200,12 @@ function syncShortcutFields(){
  for(const [id,a] of Object.entries(shortcutActions)){
   const binding=shortcutBindings[id],key=labelForKey(binding);
   $('shortcut-'+id).value=binding;
-  $(a.button).title=a.label+' ('+key+')';
-  $(a.button).setAttribute('aria-keyshortcuts',binding.startsWith('shift+')?'Shift+'+binding.slice(6).toUpperCase():binding.toUpperCase());
+  if(a.button){
+   $(a.button).title=a.label+' ('+key+')';
+   $(a.button).setAttribute('aria-keyshortcuts',binding.startsWith('shift+')?'Shift+'+binding.slice(6).toUpperCase():binding.toUpperCase());
+  }
  }
- if(state)commandPanel();
+ if(state){squadCards(state.privates??[]);commandPanel();}
 }
 for(const [id,a] of Object.entries(shortcutActions)){
  const label=document.createElement('label'),select=document.createElement('select');
@@ -368,11 +370,14 @@ function squadCards(list=[]){
  const box=$('replica-squad-cards');
  if(observeSlot||!state||state.v!==2||!list.length){box.hidden=true;box.replaceChildren();box.dataset.signature='';return;}
  const entries=list.map(p=>({p,a:state.actors.find(a=>a.owner===view&&a.id===p.profile)})).filter(x=>x.a);
- const signature=JSON.stringify(entries.map(({p,a})=>[p.profile,a.name,p.life,p.ap,p.condition?.bleeding??0,p.condition?.collapsed??false,p.condition?.pausedMove??false,selectedProfile,teamMode,teamSelection.has(p.profile)]));
+ const signature=JSON.stringify(entries.map(({p,a},i)=>[p.profile,a.name,p.life,p.ap,p.condition?.bleeding??0,p.condition?.collapsed??false,p.condition?.pausedMove??false,selectedProfile,teamMode,teamSelection.has(p.profile),shortcutBindings['slot'+(i+1)]]));
  box.hidden=false;if(box.dataset.signature===signature)return;box.dataset.signature=signature;
  box.replaceChildren(...entries.map(({p,a})=>{
   const card=document.createElement('button');card.type='button';card.className='replica-merc-card';card.dataset.profile=String(p.profile);
   card.setAttribute('aria-pressed',String(teamMode?teamSelection.has(p.profile):p.profile===selectedProfile));
+  const slot=entries.findIndex(x=>x.p.profile===p.profile)+1,binding=shortcutBindings['slot'+slot];
+  if(binding){card.title='Selecionar ('+labelForKey(binding)+')';card.setAttribute('aria-keyshortcuts',binding.startsWith('shift+')?'Shift+'+binding.slice(6).toUpperCase():binding.toUpperCase());}
+
   const name=document.createElement('strong');name.textContent=decodeHex(a.name);
   const stats=document.createElement('span');stats.textContent='Vida '+p.life+' · AP '+p.ap;
   card.append(name,stats);
@@ -562,6 +567,21 @@ $('replica-sight').addEventListener('click',()=>{if(sightActive&&sightMode==='lo
 $('replica-cover').addEventListener('click',()=>{if(sightActive&&sightMode==='cover')stopSight();else beginSight(null,'cover');});
 $('canvas').addEventListener('pointermove',e=>{sightPointer={x:e.clientX,y:e.clientY};if(sightActive&&sightCentre()!==sightPaintedCentre)render();});
 $('canvas').addEventListener('pointerleave',()=>{sightPointer=null;if(sightActive)render();});
+// These original view controls only select among the authenticated player's
+// own projected roster. They do not execute a campaign command and work
+// while an ally has the turn. Observer views cannot select allied actors.
+function localSelectionShortcut(action){
+ if(!state||state.v!==2||observeSlot||request||teamWalk||teamMode||npcView?.active||surrenderView||!action.local)return false;
+ const roster=state.privates.map(p=>state.actors.find(a=>a.owner===view&&a.id===p.profile)).filter(Boolean);
+ const selected=roster.find(a=>a.id===selectedProfile);
+ if(!selected)return false;
+ const next=action.local==='centre'?selected:action.local==='next'?roster[(roster.indexOf(selected)+1)%roster.length]:roster[action.index];
+ if(!next)return true; // An unused original slot is a local no-op.
+ const select=$('replica-actor');
+ if(next.id!==selectedProfile){select.value=String(next.id);select.dispatchEvent(new Event('change',{bubbles:true}));}
+ else{camera=focusActor(next);render();}
+ return true;
+}
 window.addEventListener('keydown',e=>{
  const editing=shortcutEditing(e);
  if(!editing&&(e.key==='Delete'&&(!coverViewEnabled||shortcutBindings.cover==='delete')||e.key==='End'&&(!sightViewEnabled||shortcutBindings.sight==='end')))overlayKeys.add(e.key);
@@ -577,8 +597,11 @@ window.addEventListener('keydown',e=>{
  if(sightKey&&(editing||e.ctrlKey||e.altKey||e.metaKey||e.key==='Shift'&&!shortcutBindings[sightMode==='cover'?'cover':'sight'].startsWith('shift+')))stopSight();
  const overlayHeld=sightActive||overlayKeys.has('Delete')||overlayKeys.has('End')&&!e.shiftKey;
  const id=actionForEvent(shortcutBindings,e,{overlayHeld,editing});
- if(!id||id==='sight'||id==='cover'||!canAct()||teamWalk||npcView?.active||surrenderView)return;
- const button=$(shortcutActions[id].button);
+ if(!id||id==='sight'||id==='cover')return;
+ const action=shortcutActions[id];
+ if(action.local){if(localSelectionShortcut(action)){e.preventDefault();e.stopPropagation();}return;}
+ if(!canAct()||teamWalk||npcView?.active||surrenderView)return;
+ const button=$(action.button);
  if(button.disabled||button.hidden||button.closest('[hidden]')||id==='team'&&!teamAvailable())return;
  e.preventDefault();e.stopPropagation();button.click();
 },true);
