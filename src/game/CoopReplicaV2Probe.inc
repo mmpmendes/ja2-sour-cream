@@ -16,6 +16,7 @@
 #include "Soldier_Profile_Type.h"
 #include "Overhead.h"
 #include "WorldDef.h"
+#include "Structure.h"
 #include "FOV.h"
 #include "DisplayCover.h"
 #include "Render_Fun.h"
@@ -323,6 +324,21 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2KnownTileCover(int profile,int 
         if(id>=1000&&p->bTeam==ENEMY_TEAM&&p->bActive&&p->bInSector&&p->bLife>=OKLIFE)
             contacts.push_back(p);
     return CoopOriginalKnownCoverColourForProof(actor->second,grid,static_cast<INT8>(stance),contacts);
+}
+// Presentation-side hint for a door already present in the admitted
+// snapshot. It uses the original game approach selection on local geometry;
+// the normal authoritative walk/door validation remains unchanged.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2DoorApproach(int profile,int grid){
+    if(!v2Ready||grid<0||grid>=WORLD_MAX||!v2AppliedDoors.count(grid))return -1;
+    const auto actor=v2Actors.find(profile);
+    if(actor==v2Actors.end()||GetSelectedMan()!=actor->second||actor->second->bTeam!=OUR_TEAM)return -1;
+    auto* p=actor->second;
+    if(std::abs(grid%WORLD_COLS-p->sGridNo%WORLD_COLS)>2||std::abs(grid/WORLD_COLS-p->sGridNo/WORLD_COLS)>2)return -1;
+    auto* structure=FindStructure(grid,STRUCTURE_ANYDOOR);if(!structure)return -1;
+    auto* base=FindBaseStructure(structure);if(!base||base->sGridNo!=grid)return -1;
+    const auto old=p->ubDoorHandleCode;uint8_t direction=0;
+    const auto adjacent=FindAdjacentGridExAdvanced(p,*base,grid,&direction);p->ubDoorHandleCode=old;
+    return adjacent>=0&&adjacent<WORLD_MAX?adjacent:-1;
 }
 extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2Draw(){
     if(!v2Ready)return 0;return v2Apply()?1:0;
