@@ -3864,6 +3864,15 @@ static BOOLEAN MakeSoldierTurn(SOLDIERTYPE* const pSoldier, const GridNo pos)
 }
 
 
+// Cooperative control delegates to the same original single-actor UI
+// callback. It does not expose or consult any target soldier.
+bool CoopOriginalLookAt(SOLDIERTYPE* soldier,GridNo position)
+{
+    if(!soldier||position<0||position>=WORLD_MAX||position==soldier->sGridNo)return false;
+    if(!MakeSoldierTurn(soldier,position))return false;
+    SetUIBusy(soldier);return true;
+}
+
 static ScreenID UIHandleLCLook(UI_EVENT* pUIEvent)
 {
 	const GridNo pos = guiCurrentCursorGridNo;

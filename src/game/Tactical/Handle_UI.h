@@ -253,6 +253,7 @@ void ToggleLookCursorMode();
 void TogglePanMode();
 
 void UIHandleSoldierStanceChange(SOLDIERTYPE* s, INT8 bNewStance);
+bool CoopOriginalLookAt(SOLDIERTYPE* s,GridNo position);
 BOOLEAN SoldierCanAffordNewStance(SOLDIERTYPE* pSoldier, UINT8 ubDesiredStance);
 MouseMoveState GetCursorMovementFlags();
 

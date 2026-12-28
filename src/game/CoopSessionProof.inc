@@ -1167,6 +1167,7 @@ struct CoopSessionProof {
         return base&&base->sGridNo==grid?int(bool(base->fFlags&STRUCTURE_OPEN)):-1;
     }
     static bool isStealthAction(const std::string& kind) {return kind=="combat-stealth-on"||kind=="combat-stealth-off"||kind=="battle-stealth-on"||kind=="battle-stealth-off";}
+    static bool isLookAction(const std::string& kind) {return kind=="combat-look"||kind=="battle-look";}
     struct CombatAction {
         int slot,profile,target,beforeGrid,beforeAP,beforeHeight;std::string kind;
         uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;
@@ -1221,6 +1222,14 @@ struct CoopSessionProof {
         if(!(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY))return rejectAid("original animation still active");
         const bool walk=kind=="combat-walk"||kind=="battle-walk";
         const int beforeHeight=originalDisplayHeight(*p);
+        if(isLookAction(kind)){
+            if(target<0||target>=WORLD_MAX||target==p->sGridNo||p->service_partner||
+               GetDirectionFromGridNo(target,p)==p->bDirection||!EnoughPoints(p,GetAPsToLook(p),0,FALSE))return false;
+            turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            SetSelectedMan(p);
+            if(!CoopOriginalLookAt(p,target)){turnAction.reset();return false;}
+            return true;
+        }
         if(isDoorAction(kind)){
             if(!doorActionTracking||p->service_partner||gfInOpenDoorMenu||target<0||target>=WORLD_MAX)return false;
             const int x=target%WORLD_COLS,y=target/WORLD_COLS;
@@ -1438,6 +1447,8 @@ struct CoopSessionProof {
         if(a.kind=="battle-aid")a.realtimeAidWorked=std::any_of(CoopAidJournal::rows.begin(),CoopAidJournal::rows.end(),[&](const auto& r){return r.giver==a.profile&&r.target==a.target;});
         if(a.interrupted)return true; // original interrupt owns continuation
         if(a.kind=="battle-wait")return gTacticalStatus.ubAttackBusyCount==0;
+        if(isLookAction(a.kind))return !p->bTurningFromUI&&p->bDirection==GetDirectionFromGridNo(a.target,p)&&
+            bool(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)&&gTacticalStatus.ubAttackBusyCount==0;
         if(isDoorAction(a.kind)){
             // Door animations have ANIM_STATIONARY even before the original
             // interaction callback (#495). Do not checkpoint while that
@@ -1483,7 +1494,7 @@ struct CoopSessionProof {
         if(!lost&&((!p->bInSector&&!a.retreated)||ownerSlot(a.profile)!=a.slot))return false;
         const int afterGrid=lost||a.retreated?-1:p->sGridNo,afterAP=lost||a.retreated?-1:p->bActionPoints,afterHeight=lost||a.retreated?-1:originalDisplayHeight(*p);
         const bool walk=a.kind=="combat-walk"||a.kind=="battle-walk";
-        const std::string outcome=a.retreated?(a.retreatFinal?"withdrawn-final":"withdrawn"):lost?"lost":a.interrupted?"interrupted":(a.kind=="battle-wait"?true:isDoorAction(a.kind)?originalDoorState(a.target)==int(doorDesired(a.kind))&&afterGrid==a.beforeGrid:(isStealthAction(a.kind))?a.itemAccepted&&int(bool(p->bStealthMode))==a.target&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:(a.kind=="combat-reload"||a.kind=="battle-reload")?a.itemAccepted:a.kind=="combat-stop-path"?a.itemAccepted&&!p->fNoAPToFinishMove&&p->ubPathDataSize==0&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:a.kind=="combat-aid-cancel"?a.itemAccepted&&!p->service_partner:a.kind=="battle-aid"?a.itemAccepted&&a.realtimeAidWorked:a.kind=="combat-aid"?a.itemAccepted&&p->service_partner&&p->service_partner->ubProfile==a.target:(a.kind=="combat-equip"||a.kind=="battle-equip")?a.itemAccepted&&afterAP==a.beforeAP:a.kind=="combat-contact"?a.itemAccepted&&afterAP<a.beforeAP:walk?afterGrid==a.target:afterHeight==a.target)?"complete":(a.kind=="combat-contact"&&a.originalContactWarning&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP)?"confirmation-required":"stopped";
+        const std::string outcome=a.retreated?(a.retreatFinal?"withdrawn-final":"withdrawn"):lost?"lost":a.interrupted?"interrupted":(a.kind=="battle-wait"?true:isLookAction(a.kind)?p->bDirection==GetDirectionFromGridNo(a.target,p)&&afterGrid==a.beforeGrid&&afterHeight==a.beforeHeight:isDoorAction(a.kind)?originalDoorState(a.target)==int(doorDesired(a.kind))&&afterGrid==a.beforeGrid:(isStealthAction(a.kind))?a.itemAccepted&&int(bool(p->bStealthMode))==a.target&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:(a.kind=="combat-reload"||a.kind=="battle-reload")?a.itemAccepted:a.kind=="combat-stop-path"?a.itemAccepted&&!p->fNoAPToFinishMove&&p->ubPathDataSize==0&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:a.kind=="combat-aid-cancel"?a.itemAccepted&&!p->service_partner:a.kind=="battle-aid"?a.itemAccepted&&a.realtimeAidWorked:a.kind=="combat-aid"?a.itemAccepted&&p->service_partner&&p->service_partner->ubProfile==a.target:(a.kind=="combat-equip"||a.kind=="battle-equip")?a.itemAccepted&&afterAP==a.beforeAP:a.kind=="combat-contact"?a.itemAccepted&&afterAP<a.beforeAP:walk?afterGrid==a.target:afterHeight==a.target)?"complete":(a.kind=="combat-contact"&&a.originalContactWarning&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP)?"confirmation-required":"stopped";
         const auto target=dir/("checkpoint-"+std::to_string(saveSeq)+".action");auto temp=target;temp+=".tmp";
         std::ofstream out(temp);out<<"combat-action-1 "<<m.seq<<' '<<a.profile<<' '<<a.kind<<' '<<a.target<<' '<<a.beforeGrid<<' '<<a.beforeAP<<' '<<a.beforeHeight<<' '<<afterGrid<<' '<<afterAP<<' '<<afterHeight<<' '<<outcome<<' '<<m.world<<'\n';out.close();
         if(!out)return false;
@@ -2463,9 +2474,9 @@ struct CoopSessionProof {
             if(!npcTracking||!(in>>dest>>id)||(action=="npc-letter"&&!(in>>pocket>>invRev>>token)))return true;
         }
         if(action=="end-turn"&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)||!initiativeTracking))return true;
-        if(isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(isLookAction(action)||isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(!combatActionsTracking)return true;
-            if((isDoorAction(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
+            if((isLookAction(action)||isDoorAction(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
             if((action=="combat-contact"||action=="combat-aid"||action=="battle-aid")&&!(in>>id))return true;
             if(action.rfind("combat-",0)==0&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)))return true;
             if(action=="combat-contact"&&gameAimTracking&&(!(in>>gameAim)||gameAim< -1||gameAim>REFINE_AIM_5/2))return true;
@@ -2483,7 +2494,7 @@ struct CoopSessionProof {
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startNpc(seq,slot,profile,rev,action,dest,id,pocket,invRev,token))return true;
             return commandResult(seq,result);
         }
-        if(isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(isLookAction(action)||isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startCombatAction(seq,slot,profile,rev,action,dest,id,turnEncounter,turnRound,turnIndex,interrupt!=0,gameAim))return true;
             return commandResult(seq,result);
         }
