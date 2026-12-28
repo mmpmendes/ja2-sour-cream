@@ -172,6 +172,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const player=ss[turn.owner-1],page=pages[turn.owner-1],turnKey=key(turn),available=[];
     for(const p of (player.state?.privates??[]).filter(p=>p.life>=15&&p.condition?.available!==false&&!p.condition?.servicing)){
      if(!await chooseActor(page,p.profile,turnKey))continue;
+     // The original turn receipt can precede the settled snapshot by a
+     // fraction of a second. Only wait for normal available UI controls.
+     await page.waitForFunction(()=>!document.querySelector('#replica-end-turn').disabled,{},{timeout:5000}).catch(e=>{if(e.name!=='TimeoutError')throw e;});
      const v=await view(page),canvas=page.locator('#canvas'),name='guided-'+i+'-'+player.view+'-'+p.profile+'.png';
      await canvas.screenshot({path:artifact+'/'+name});
      const box=await canvas.boundingBox();
@@ -187,6 +190,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
        finally{await page.keyboard.up(key);await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0,{},{timeout:10000});}
        const unchanged=await view(page);assert.equal(unchanged.generation,v.generation);assert.equal(unchanged.world,v.world);
       }
+     }
+     if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&v.state.actors.some(a=>a.owner===0&&(a.team===1||a.team===2))){
+      const seq=(await view(page)).lastDraw?.seq??0;
+      await canvas.focus();await page.keyboard.press('e');
+      await page.waitForFunction(n=>window.coopReplica.get().lastDraw?.seq>n,seq,{timeout:5000});
+      await canvas.screenshot({path:artifact+'/'+name.replace('.png','-contact.png')});
+      const beforeReturn=(await view(page)).lastDraw?.seq??0;await page.keyboard.press('/');
+      await page.waitForFunction(n=>window.coopReplica.get().lastDraw?.seq>n,beforeReturn,{timeout:5000});
+      const unchanged=await view(page);assert.equal(unchanged.generation,v.generation);assert.equal(unchanged.world,v.world);
      }
      available.push({view:player.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,ap:personal(v,p.profile).ap,stance:own(v,p.profile).height,endTurnEnabled:await page.locator('#replica-end-turn').isEnabled(),contacts:await page.locator('#replica-contact-label').isVisible()?await page.locator('#replica-contact option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[]});
     }

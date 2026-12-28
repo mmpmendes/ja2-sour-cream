@@ -126,6 +126,44 @@ const fs=require('node:fs');
    fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:manifest.generation,world:manifest.world,originalCover:proof}));
    console.log('PASS isolated original coverage computation and rendering; no colours with no contacts',JSON.stringify(proof));return;
   }
+  if(process.env.SC13_LOOK_UI_CASE==='1'){
+   const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));
+   assert(initial.every(s=>s.generation===manifest.generation&&s.world===manifest.world&&s.hostile&&!s.error));
+   const combat=!!initial[0].round,slot=combat?initial[0].round.owner:2;assert(slot===1||slot===2);
+   const get=p=>p.evaluate(()=>window.coopReplica.get()),page=pages[slot-1],peer=pages[2-slot],before=initial[slot-1];
+   const actor=before.state.privates.filter(p=>p.life>=55&&p.condition?.available&&(!combat||p.ap>=5)).map(p=>before.state.actors.find(a=>a.owner===slot&&a.id===p.profile)).find(a=>a&&(a.height===6||a.height===3));assert(actor);
+   if(combat){
+    const other=await get(peer);assert(await peer.locator('#replica-look').isDisabled());
+    await peer.evaluate(k=>window.coopReplica.queueCommand('combat-look',k),{grid:other.state.actors.find(a=>a.owner===other.view).grid,turnEncounter:other.round.encounter,turnRound:other.round.round,turnIndex:other.round.index,turnGeneration:other.generation,turnInterrupt:other.round.interrupt});
+    await peer.waitForFunction(()=>window.coopReplica.get().lastCommand?.result==='forbidden');assert.equal((await get(peer)).generation,manifest.generation);
+   }
+   await page.locator('#replica-actor').selectOption(String(actor.id));await page.waitForFunction(id=>window.coopReplica.get().lastDraw?.selected===id,actor.id);
+   const canvas=page.locator('#canvas'),button=page.locator('#replica-look');
+   await canvas.focus();await page.keyboard.press('l');assert.equal(await button.getAttribute('aria-pressed'),'true');
+   await page.keyboard.press('Escape');assert.equal(await button.getAttribute('aria-pressed'),'false');assert.equal((await get(page)).generation,manifest.generation);
+   let result,chosen;
+   for(const g of [actor.grid+2,actor.grid-2,actor.grid+320,actor.grid-320]){
+    const pos=await page.evaluate(grid=>{const n=Module._sc13ReplicaV2GridScreen(grid),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},g);
+    if(!pos)continue;
+    await page.waitForFunction(()=>!document.querySelector('#replica-look').disabled);
+    const prior=(await get(page)).lastCommand?.requestId??null;
+    await canvas.focus();await page.keyboard.press('l');assert.equal(await button.getAttribute('aria-pressed'),'true');
+    await page.mouse.click(pos.x,pos.y);
+    await page.waitForFunction(id=>{const r=window.coopReplica.get().lastCommand;return r?.requestId&&r.requestId!==id&&r.result!=='pending';},prior,{timeout:130000});
+    result=await get(page);console.log('Original look attempt',result.lastCommand.result,result.lastCommand.outcome);
+    if(result.lastCommand.result==='applied'){chosen=g;break;}
+    assert(['rejected','busy','stale-view'].includes(result.lastCommand.result));assert.equal(result.generation,manifest.generation);
+   }
+   assert(chosen&&result.lastCommand.outcome==='complete','no original look completed');
+   await Promise.all(pages.map(p=>p.waitForFunction(g=>{const v=window.coopReplica.get();return v.generation===g&&v.lastDraw?.rev===v.state?.rev;},manifest.generation+1,{timeout:45000})));
+   const after=await get(page),other=await get(peer),a=after.state.actors.find(a=>a.owner===slot&&a.id===actor.id),oldAp=before.state.privates.find(p=>p.profile===actor.id).ap,afterAp=after.state.privates.find(p=>p.profile===actor.id).ap;
+   assert.notEqual(a.direction,actor.direction);assert.equal(a.grid,actor.grid);assert.equal(a.height,actor.height);assert.equal(after.world,manifest.world);assert.equal(other.world,manifest.world);assert(!after.lookMode);
+   if(combat)assert(afterAp<oldAp);else assert.equal(afterAp,oldAp);
+   assert.deepEqual(other.state.privates,initial[2-slot].state.privates);
+   const proof={combat,slot,profile:actor.id,grid:actor.grid,target:chosen,beforeDirection:actor.direction,afterDirection:a.direction,height:actor.height,beforeAp:oldAp,afterAp,world:after.world,generation:after.generation};
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:after.generation,world:after.world,lookUI:proof}));
+   console.log('PASS original look L changes own direction only, original AP and no foreign turn',JSON.stringify(proof));return;
+  }
   if(process.env.SC13_POSTURE_STEP_CASE==='1'){
    // Ordinary original peaceful stance transitions, separate discarded copy.
    const initial=await Promise.all(pages.map(p=>p.evaluate(()=>window.coopReplica.get())));

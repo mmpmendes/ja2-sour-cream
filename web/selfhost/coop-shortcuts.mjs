@@ -14,7 +14,8 @@ export const actions=Object.freeze({
  prone:{label:'Deitar',original:'p',button:'replica-prone'},
  raise:{label:'Subir uma postura',original:'pageup',stance:'raise'},
  lower:{label:'Descer uma postura',original:'pagedown',stance:'lower'},
- contacts:{label:'Percorrer contactos visíveis próprios',original:'e',local:'contacts'}
+ contacts:{label:'Percorrer contactos visíveis próprios',original:'e',local:'contacts'},
+ look:{label:'Olhar na direção escolhida (combate)',original:'l',button:'replica-look'}
 
 });
 for(const action of Object.values(actions))Object.freeze(action);
@@ -35,9 +36,9 @@ export function normalizeBindings(value){
  if(!value||typeof value!=='object'||Array.isArray(value))return defaults();
  const ids=Object.keys(actions);
  // Earlier 5/6/7-action profiles migrate without discarding remaps.
- const twentyTwo=ids.filter(id=>id!=='contacts'),twenty=twentyTwo.filter(id=>!actions[id].stance),nineteen=twenty.filter(id=>id!=='prone'),seven=nineteen.filter(id=>!actions[id].local),six=seven.filter(id=>id!=='cover'),five=six.filter(id=>id!=='sight');
+ const twentyThree=ids.filter(id=>id!=='look'),twentyTwo=twentyThree.filter(id=>id!=='contacts'),twenty=twentyTwo.filter(id=>!actions[id].stance),nineteen=twenty.filter(id=>id!=='prone'),seven=nineteen.filter(id=>!actions[id].local),six=seven.filter(id=>id!=='cover'),five=six.filter(id=>id!=='sight');
  const exact=keys=>Object.keys(value).length===keys.length&&keys.every(id=>Object.hasOwn(value,id));
- const normalized=[five,six,seven,nineteen,twenty,twentyTwo].some(exact)?{...defaults(),...value}:value;
+ const normalized=[five,six,seven,nineteen,twenty,twentyTwo,twentyThree].some(exact)?{...defaults(),...value}:value;
  if(Object.keys(normalized).length!==ids.length||ids.some(id=>!Object.hasOwn(normalized,id)||!choices.includes(normalized[id]))||new Set(ids.map(id=>normalized[id])).size!==ids.length)return defaults();
  return Object.fromEntries(ids.map(id=>[id,normalized[id]]));
 }

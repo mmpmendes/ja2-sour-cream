@@ -310,6 +310,18 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     assert Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).name=="qa-medical-native-launcher"
    subprocess.run(["node",runner,base,password,str(game/"data"),str(artifacts),json.dumps(resume)]+([str(root/"state")] if medical_fixture or repair_fixture or payroll_fixture or vehicle_fixture else []),check=True);stop()
    final=json.loads((artifacts/"integrated-resume-final.json").read_text())
+   if os.getenv("SC13_LOOK_UI_CASE")=="1":
+    assert layout_case and resume and final["generation"]==resume["generation"]+1 and final["world"]==resume["world"]
+    proof=final["lookUI"];assert proof["beforeDirection"]!=proof["afterDirection"]
+    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+     epoch,gen,digest,dirty,original=db.execute("SELECT epoch,generation,hash,dirty,checkpoint FROM session_runtime WHERE campaign_id=?",(resume["cid"],)).fetchone()
+     assert epoch==resume["epoch"]+1 and gen==final["generation"] and dirty==0 and hashlib.sha256(original).hexdigest()==digest
+     rows=db.execute("SELECT profile,kind,target,before_grid,after_grid,before_ap,after_ap,before_height,after_height,outcome,world FROM coop_combat_action WHERE campaign_id=? AND generation=?",(resume["cid"],gen)).fetchall()
+     assert rows==[(proof["profile"],"combat-look" if proof["combat"] else "battle-look",proof["target"],proof["grid"],proof["grid"],proof["beforeAp"],proof["afterAp"],proof["height"],proof["height"],"complete",resume["world"])]
+    for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
+    assert not (artifacts/"integrated-state").exists()
+    print("PASS original look durable receipt and discard-copy source integrity")
+    sys.exit(0)
    if os.getenv("SC13_POSTURE_STEP_CASE")=="1":
     assert layout_case and resume and final["generation"]==resume["generation"]+4 and final["world"]==resume["world"]
     with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
