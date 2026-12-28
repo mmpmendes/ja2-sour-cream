@@ -54,6 +54,9 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
   password=(source/"qa-pass").read_text()
  medical_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_MEDICAL_TREATMENT_QA")=="1"
  if medical_fixture:assert resume and Path(resume_path).parent.name.startswith("m3-integrated-medics-arrivals-resume.")
+ repair_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_REPAIR_QA")=="1"
+ if repair_fixture:assert resume and Path(resume_path).parent.name=="m3-integrated-medics-arrivals-resume.W8Aqjs" and resume["generation"]==538 and resume["hash"]=="196e412e54c8c3e2bdcfb10d0442fbf3505e27d1217b03b1d52d7f58a0a3e2c7" and not medical_fixture and os.getenv("SOURCREAM_COOP_INTEGRATED_POSTBATTLE_CASE")=="1"
+
  vehicle_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_VEHICLE_QA")=="1"
  if vehicle_fixture:assert resume and Path(resume_path).parent.name.startswith("m3-integrated-medics-arrivals-resume.") and not medical_fixture
  payroll_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_PAYROLL_QA")=="1"
@@ -73,6 +76,8 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
  if team_control_fixture:assert team_control_fixture in ("cancel","disconnect") and resume and Path(resume_path).parent.name.startswith("m3-integrated-team-movement.") and resume["generation"]==207 and os.getenv("SOURCREAM_COOP_INTEGRATED_TEAM_TURNS_CASE")=="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_GUIDED_SCREEN")=="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_GUIDED_STEPS")=="1" and not (medical_fixture or payroll_fixture or vehicle_fixture or interrupt_fixture or door_fixture or room_fixture or room_motion_fixture or visible_contact_fixture)
  ai_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_AI_ACTIVITY_QA")=="1"
  if ai_fixture:assert resume and ((Path(resume_path).parent.name.startswith("m3-integrated-static-door-projection.") and resume["generation"]==166) or (Path(resume_path).parent.name=="m3-integrated-guided-south.F2Bpnq" and resume["generation"]==253 and resume["hash"]=="f0723fc3ee6f4c306dcc44d0b96f9e889074437f6f4ba79d2a545ef26ddf33b3")) and os.getenv("SOURCREAM_COOP_INTEGRATED_REALTIME_WAIT_CASE")=="1" and not (medical_fixture or payroll_fixture or vehicle_fixture or interrupt_fixture or door_fixture)
+ sight_fixture=os.getenv("SOURCREAM_COOP_INTEGRATED_SIGHT_ACTIVITY_QA")=="1"
+ if sight_fixture:assert resume and Path(resume_path).parent.name=="m3-integrated-guided-auto-west.RS5jUy" and resume["generation"]==309 and resume["hash"]=="d150d7207e38e1d24da999c94ccb847feadb044a759d7fc0d1502eeb72b34ab9" and os.getenv("SOURCREAM_COOP_INTEGRATED_TEAM_TURNS_CASE")=="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_REALTIME_ONLY")=="1" and not (medical_fixture or payroll_fixture or vehicle_fixture or interrupt_fixture or door_fixture or room_fixture or room_motion_fixture or visible_contact_fixture or team_control_fixture or ai_fixture)
  optimized_imps=os.getenv("SOURCREAM_COOP_INTEGRATED_OPTIMIZED_IMPS")=="1"
  if optimized_imps:assert not resume and os.getenv("SOURCREAM_COOP_INTEGRATED_CASE")=="1"
  prearrival_only=os.getenv("SOURCREAM_COOP_INTEGRATED_PREARRIVAL_ONLY")=="1"
@@ -100,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
           SOURCREAM_GAME_PATH=str(game/"data"),SOURCREAM_STATE_PATH=str(root/"state"),SOURCREAM_PUBLIC_ORIGIN="",SOURCREAM_LEGACY_BASIC="0",
           SOURCREAM_COOP_LOBBY="1",SOURCREAM_COOP_SESSION_PROOF="1",SOURCREAM_COOP_PROJECTION_PROOF="1",
           SOURCREAM_COOP_ENGINE_GAME_ROOT=str(game))
- if medical_fixture:
+ if medical_fixture or repair_fixture:
   engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()
   assert engine.is_file() and engine.name=="ja2"
   launcher=root/"qa-medical-native-launcher"
@@ -141,6 +146,12 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
   assert engine.is_file() and engine.name=="ja2"
   launcher=root/"qa-ai-activity-launcher"
   launcher.write_text("#!/bin/sh\nexport SC13_SESSION_QA_AI_ACTIVITY=1\ncd "+shlex.quote(str(engine.parent))+"\nexec "+shlex.quote(str(engine))+" \"$@\"\n")
+  launcher.chmod(0o700);env["SOURCREAM_COOP_NATIVE_PROOF"]=str(launcher)
+ if sight_fixture:
+  engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()
+  assert engine.is_file() and engine.name=="ja2"
+  launcher=root/"qa-sight-activity-launcher"
+  launcher.write_text("#!/bin/sh\nexport SC13_SESSION_QA_SIGHT_ACTIVITY=1\ncd "+shlex.quote(str(engine.parent))+"\nexec "+shlex.quote(str(engine))+' "$@"\n')
   launcher.chmod(0o700);env["SOURCREAM_COOP_NATIVE_PROOF"]=str(launcher)
  if optimized_imps:
   engine=Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).resolve()
@@ -258,15 +269,15 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
    rescue=os.getenv("SOURCREAM_COOP_INTEGRATED_RESCUE_RECRUIT_CASE")=="1" or os.getenv("SOURCREAM_COOP_INTEGRATED_RESCUE_ARRIVAL_CASE")=="1"
    explore=os.getenv("SOURCREAM_COOP_INTEGRATED_RESCUE_EXPLORE_CASE")=="1"
    search=os.getenv("SOURCREAM_COOP_INTEGRATED_RESCUE_SEARCH_CASE")=="1"
-   runner=str(Path(__file__).parent/("coop-campaign-realtime-wait-browser.cjs" if realtime_wait_case else "coop-campaign-realtime-npc-browser.cjs" if realtime_npc_case else "coop-vehicle-reservation-browser.cjs" if vehicle_fixture else "coop-campaign-payroll-browser.cjs" if payroll_fixture else "coop-campaign-reinforce-browser.cjs" if reinforce_case else "coop-campaign-optimized-hire-browser.cjs" if optimized_hire_case else "coop-campaign-optimized-arrival-browser.cjs" if optimized_arrival_case else "coop-manual-saves-browser.cjs" if manual_case else "coop-manual-archive-browser.cjs" if archive_case else "coop-manual-integrity-browser.cjs" if integrity_case else "coop-manual-combat-browser.cjs" if manual_combat_case else "coop-campaign-prehire-browser.cjs" if prehire_case else "coop-campaign-opening-team-browser.cjs" if opening_team_case else "coop-campaign-team-turns-browser.cjs" if team_turns_case else "coop-campaign-realtime-aid-browser.cjs" if realtime_aid_case else "coop-campaign-game-aim-browser.cjs" if game_aim_case else "coop-campaign-game-warning-browser.cjs" if warning_case else "coop-campaign-end-turn-selection-browser.cjs" if end_turn_selection_case else "coop-campaign-withdrawal-browser.cjs" if campaign_withdrawal_case else "coop-campaign-path-stop-browser.cjs" if path_stop_case else "coop-campaign-withdrawn-browser.cjs" if withdrawn_case else "coop-campaign-letter-recovery-browser.cjs" if letter_recovery_case else "coop-campaign-letter-story-browser.cjs" if letter_story_case else "coop-campaign-letter-route-browser.cjs" if letter_route_case else "coop-campaign-hideout-browser.cjs" if campaign_hideout_case else "coop-campaign-miguel-browser.cjs" if miguel_case else "coop-campaign-tactical-layout-browser.cjs" if layout_case else "coop-campaign-search-browser.cjs" if search else "coop-campaign-explore-browser.cjs" if explore else "coop-campaign-postbattle-browser.cjs" if postbattle or rescue else "coop-campaign-resume-browser.cjs"))
+   runner=str(Path(__file__).parent/("coop-campaign-repair-browser.cjs" if repair_fixture else "coop-campaign-realtime-wait-browser.cjs" if realtime_wait_case else "coop-campaign-realtime-npc-browser.cjs" if realtime_npc_case else "coop-vehicle-reservation-browser.cjs" if vehicle_fixture else "coop-campaign-payroll-browser.cjs" if payroll_fixture else "coop-campaign-reinforce-browser.cjs" if reinforce_case else "coop-campaign-optimized-hire-browser.cjs" if optimized_hire_case else "coop-campaign-optimized-arrival-browser.cjs" if optimized_arrival_case else "coop-manual-saves-browser.cjs" if manual_case else "coop-manual-archive-browser.cjs" if archive_case else "coop-manual-integrity-browser.cjs" if integrity_case else "coop-manual-combat-browser.cjs" if manual_combat_case else "coop-campaign-prehire-browser.cjs" if prehire_case else "coop-campaign-opening-team-browser.cjs" if opening_team_case else "coop-campaign-team-turns-browser.cjs" if team_turns_case else "coop-campaign-realtime-aid-browser.cjs" if realtime_aid_case else "coop-campaign-game-aim-browser.cjs" if game_aim_case else "coop-campaign-game-warning-browser.cjs" if warning_case else "coop-campaign-end-turn-selection-browser.cjs" if end_turn_selection_case else "coop-campaign-withdrawal-browser.cjs" if campaign_withdrawal_case else "coop-campaign-path-stop-browser.cjs" if path_stop_case else "coop-campaign-withdrawn-browser.cjs" if withdrawn_case else "coop-campaign-letter-recovery-browser.cjs" if letter_recovery_case else "coop-campaign-letter-story-browser.cjs" if letter_story_case else "coop-campaign-letter-route-browser.cjs" if letter_route_case else "coop-campaign-hideout-browser.cjs" if campaign_hideout_case else "coop-campaign-miguel-browser.cjs" if miguel_case else "coop-campaign-tactical-layout-browser.cjs" if layout_case else "coop-campaign-search-browser.cjs" if search else "coop-campaign-explore-browser.cjs" if explore else "coop-campaign-postbattle-browser.cjs" if postbattle or rescue else "coop-campaign-resume-browser.cjs"))
    if medical_fixture:
     assert postbattle and Path(resume_path).parent.name.startswith("m3-integrated-medics-arrivals-resume.")
     assert Path(env["SOURCREAM_COOP_NATIVE_PROOF"]).name=="qa-medical-native-launcher"
-   subprocess.run(["node",runner,base,password,str(game/"data"),str(artifacts),json.dumps(resume)]+([str(root/"state")] if medical_fixture or payroll_fixture or vehicle_fixture else []),check=True);stop()
+   subprocess.run(["node",runner,base,password,str(game/"data"),str(artifacts),json.dumps(resume)]+([str(root/"state")] if medical_fixture or repair_fixture or payroll_fixture or vehicle_fixture else []),check=True);stop()
    final=json.loads((artifacts/"integrated-resume-final.json").read_text())
    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
     epoch,gen,digest,dirty,original=db.execute("SELECT epoch,generation,hash,dirty,checkpoint FROM session_runtime WHERE campaign_id=?",(resume["cid"],)).fetchone()
-    assert (epoch==final["epoch"] and epoch>resume["epoch"]+1 if vehicle_fixture or manual_case or archive_case or manual_combat_case or prehire_case or optimized_hire_case and resume["generation"]>0 else epoch==resume["epoch"]+1) and gen==final["generation"] and (gen==resume["generation"] and digest==resume["hash"] if team_control_fixture=="disconnect" and gen==resume["generation"] or (reinforce_case and not final["hires"]) or (postbattle and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDIC_RECRUIT_CASE")!="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDICAL_ASSIGN_CASE")!="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDIC_ARRIVAL_CASE")!="1" and not medical_fixture) or ui_case or layout_case or integrity_case or ((letter_recovery_case or letter_story_case or campaign_hideout_case or miguel_case) and gen==resume["generation"]) or (campaign_withdrawal_case and final.get("retreatDeferred") and gen==resume["generation"]) or (opening_team_case and final.get("initialRound") and not final.get("stealthChanges")) or (explore and final.get("sectorResult")!="applied") else gen>resume["generation"]) and dirty==0 and hashlib.sha256(original).hexdigest()==digest
+    assert (epoch==final["epoch"] and epoch>resume["epoch"]+1 if vehicle_fixture or manual_case or archive_case or manual_combat_case or prehire_case or optimized_hire_case and resume["generation"]>0 else epoch==resume["epoch"]+1) and gen==final["generation"] and (gen==resume["generation"] and digest==resume["hash"] if team_control_fixture=="disconnect" and gen==resume["generation"] or (reinforce_case and not final["hires"]) or (postbattle and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDIC_RECRUIT_CASE")!="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDICAL_ASSIGN_CASE")!="1" and os.getenv("SOURCREAM_COOP_INTEGRATED_MEDIC_ARRIVAL_CASE")!="1" and not medical_fixture and not repair_fixture) or ui_case or layout_case or integrity_case or ((letter_recovery_case or letter_story_case or campaign_hideout_case or miguel_case) and gen==resume["generation"]) or (campaign_withdrawal_case and final.get("retreatDeferred") and gen==resume["generation"]) or (opening_team_case and final.get("initialRound") and not final.get("stealthChanges")) or (explore and final.get("sectorResult")!="applied") else gen>resume["generation"]) and dirty==0 and hashlib.sha256(original).hexdigest()==digest
     if reinforce_case:
      assert len(final["hires"])<=1
      if final["hires"]:
@@ -474,7 +485,7 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
      else:assert not salary and p["debt"]==-rate
      assert not db.execute("PRAGMA foreign_key_check").fetchall()
      print("PASS original paid RPC salary ledger, native debt/decision and exact owner debit")
-    if not medical_fixture and not payroll_fixture and not vehicle_fixture:(artifacts/"integrated-original-resume.sav").write_bytes(original)
+    if not medical_fixture and not repair_fixture and not payroll_fixture and not vehicle_fixture:(artifacts/"integrated-original-resume.sav").write_bytes(original)
    if integrity_case:
     assert digest==resume["hash"] and gen==resume["generation"]
     assert hashlib.sha256((Path(resume_path)/"coop-lobby.sqlite3").read_bytes()).hexdigest()==resume["databases"]["coop-lobby.sqlite3"]
@@ -495,6 +506,15 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
    if payroll_fixture:
     assert hashlib.sha256((Path(resume_path)/"coop-lobby.sqlite3").read_bytes()).hexdigest()==resume["databases"]["coop-lobby.sqlite3"]
     print("PASS disposable original paid RPC payroll QA; source campaign unmodified and no QA save exported")
+    sys.exit(0)
+   if repair_fixture:
+    receipt=final["repair"];assert receipt["finalOwn"]==100 and receipt["initialOwn"]==95 and receipt["initialOther"]==receipt["finalOther"]==40 and receipt["afterWorld"]>receipt["beforeWorld"]
+    with sqlite3.connect(root/"state/coop-lobby.sqlite3") as db:
+     assert db.execute("SELECT COUNT(*) FROM coop_squad_intent WHERE campaign_id=? AND generation=? AND assignment=25 AND result='applied'",(resume["cid"],receipt["assigned"])).fetchone()==(1,)
+     assert db.execute("SELECT COUNT(*) FROM coop_squad_intent WHERE campaign_id=? AND generation=? AND assignment BETWEEN 0 AND 19 AND result='applied'",(resume["cid"],receipt["returned"])).fetchone()==(1,)
+    for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
+    assert not (artifacts/"integrated-state").exists()
+    print("PASS discarded original repair QA, source unchanged, own property only, no export")
     sys.exit(0)
    if medical_fixture:
     assert final["medicalTreatment"]["afterLife"]>final["medicalTreatment"]["beforeLife"]
@@ -536,6 +556,16 @@ with tempfile.TemporaryDirectory(prefix="sc13-projection-qa-") as tmp:
     for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
     assert not (artifacts/"integrated-state").exists()
     print("PASS discarded original realtime AI activity probe, source untouched, no positions/counts/actions and no export",json.dumps(flags))
+    sys.exit(0)
+   if sight_fixture:
+    import re
+    rows=re.findall(r"SC13 QA own original sight scan=([01]) comparison=([01]) seen=([01])",(artifacts/"server.log").read_text())
+    assert len(rows)==final["walks"] and rows
+    flags=dict(zip(("scan","comparison","seen"),[any(r[i]=="1" for r in rows) for i in range(3)]))
+    (artifacts/"sight-activity-result.json").write_text(json.dumps(flags))
+    for name,digest in resume["databases"].items():assert hashlib.sha256((Path(resume_path)/name).read_bytes()).hexdigest()==digest
+    assert not (artifacts/"integrated-state").exists()
+    print("PASS discarded original own sight call probe, no hidden positions/identities/counts and no export",json.dumps(flags))
     sys.exit(0)
    integrated_export(root/"state",artifacts,resume["cid"])
    print("PASS resumed same original integrated campaign and preserved actual checkpoint")
