@@ -243,7 +243,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const stableGuided=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_STABLE_WOUNDED==='1';
    const visibleAuto=process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_EXPLORE==='1';
    if(visibleAuto)assert(stableGuided&&process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_PATH==='1');
-   const visited=new Map(),attempted=new Map(),dist=(a,b)=>Math.max(Math.abs(a%160-b%160),Math.abs(Math.floor(a/160)-Math.floor(b/160)));
+   const visited=new Map(),attempted=new Map(),failedPath=new Map(),lookAttempts=new Map(),dist=(a,b)=>Math.max(Math.abs(a%160-b%160),Math.abs(Math.floor(a/160)-Math.floor(b/160)));
    const seenFor=(m,key)=>{if(!m.has(key))m.set(key,new Set());return m.get(key);};
    if(visibleAuto&&process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MEMORY){
     const memory=JSON.parse(fs.readFileSync(process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MEMORY,'utf8'));
@@ -263,14 +263,14 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       const v=await view(page);const canvas=page.locator('#canvas');
       const name='guided-'+i+'-'+s.view+'-'+p.profile+'.png';
       await canvas.screenshot({path:artifact+'/'+name});
-      const box=await canvas.boundingBox();let observedTiles=[];
+      const box=await canvas.boundingBox();let observedTiles=[],lookCentre=null;
       if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&await page.locator('#replica-sight').isVisible()){
        // A command receipt and the next fully settled snapshot can arrive
        // separately. Wait briefly for the read-only UI before choosing;
        // never force an unavailable original action.
        await page.waitForFunction(()=>!document.querySelector('#replica-sight').disabled,{},{timeout:5000}).catch(e=>{if(e.name!=='TimeoutError')throw e;});
        const pos=await page.locator('#replica-sight').isEnabled()?await page.evaluate(g=>{const n=Module._sc13ReplicaV2GridScreen(g),c=Module.canvas,r=c.getBoundingClientRect();return n<0?null:{x:r.left+(n>>>16)*r.width/c.width,y:r.top+(n&65535)*r.height/c.height};},own(v,p.profile).grid):null;
-       if(pos){await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
+       if(pos){lookCentre={x:(pos.x-box.x)/box.width,y:(pos.y-box.y)/box.height};await canvas.focus();await page.mouse.move(pos.x,pos.y);await page.keyboard.down('End');
         try{
          await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles>0,{},{timeout:5000});
          const wanted=Number(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT_RADIUS||4);
@@ -299,7 +299,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       // external player cannot invent a grid or inspect hidden locks.
       const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
       const visibleGround=await page.evaluate(()=>{const s=window.coopReplica.get(),c=document.querySelector('#canvas');return (s.state.ground??[]).map(g=>{const n=Module._sc13ReplicaV2GridScreen(g.grid);return n<0?null:{...g,x:(n>>>16)/c.width,y:(n&65535)/c.height};}).filter(Boolean);});
-      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,...(visibleAuto?{observedTiles,sector:v.state.sector.join(',')}:{}),lookEnabled:await page.locator('#replica-look').isVisible()&&await page.locator('#replica-look').isEnabled(),doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
+      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,...(visibleAuto?{observedTiles,lookCentre,sector:v.state.sector.join(',')}:{}),lookEnabled:await page.locator('#replica-look').isVisible()&&await page.locator('#replica-look').isEnabled(),doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
      }
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,available}));
@@ -323,9 +323,29 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      choices.sort((a,b)=>Number(b.a.view===nextView)-Number(a.a.view===nextView)||
       Number(b.a.profile===imp.get(b.a.view))-Number(a.a.profile===imp.get(a.a.view))||
       b.score-a.score||a.a.view-b.a.view||a.a.profile-b.a.profile||a.cell.grid-b.cell.grid);
-     if(!choices.length)break;
-     const pick=choices[0];seenFor(attempted,pick.key).add(pick.cell.grid);
-     fs.writeFileSync(choicePath,JSON.stringify({view:pick.a.view,profile:pick.a.profile,x:pick.cell.x,y:pick.cell.y,visibleGrid:pick.cell.grid}));
+     // If the original local preview repeatedly refuses a path, use the
+     // game's ordinary look action instead of blindly trying other movement.
+     // Relative screen quadrants are just cursor directions, not map data.
+     const candidates=available.filter(a=>a.view===nextView&&a.lookEnabled&&a.lookCentre)
+      .sort((a,b)=>Number(b.profile===imp.get(b.view))-Number(a.profile===imp.get(a.view))||a.profile-b.profile);
+     const preferred=candidates[0],playerChoices=choices.filter(x=>x.a.view===nextView);
+     const preferLook=preferred&&((failedPath.get(nextView)??0)>=2||!playerChoices.some(x=>x.a.profile===preferred.profile));
+     let looking=null;
+     if(preferLook){
+      const key=preferred.view+':'+preferred.profile;
+      const used=lookAttempts.get(key)??0,offsets=[[.18,0],[0,.18],[-.18,0],[0,-.18]];
+      for(let j=0;j<offsets.length;j++){
+       const [dx,dy]=offsets[(used+j)%offsets.length],x=preferred.lookCentre.x+dx,y=preferred.lookCentre.y+dy;
+       if(x>=.02&&x<.98&&y>=.02&&y<.72){looking={kind:'look',view:preferred.view,profile:preferred.profile,x,y};lookAttempts.set(key,used+j+1);break;}
+      }
+      failedPath.set(nextView,0);
+     }
+     if(looking)fs.writeFileSync(choicePath,JSON.stringify(looking));
+     else{
+      if(!choices.length)break;
+      const pick=choices[0];seenFor(attempted,pick.key).add(pick.cell.grid);
+      fs.writeFileSync(choicePath,JSON.stringify({view:pick.a.view,profile:pick.a.profile,x:pick.cell.x,y:pick.cell.y,visibleGrid:pick.cell.grid}));
+     }
     }
     while(!fs.existsSync(choicePath)&&Date.now()<until)await sleep(250);
     if(!fs.existsSync(choicePath))break;
@@ -442,15 +462,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
        await page.keyboard.press('Escape');
        await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0);
        fs.writeFileSync(artifact+'/guided-'+i+'-path.json',JSON.stringify({generation:v.generation,cells}));
-       if(!cells){console.log('guided original walk deferred: no bounded observed path preview',i);continue;}
-      }else{console.log('guided original walk deferred: path preview unavailable',i);continue;}
+       if(!cells){if(visibleAuto)failedPath.set(c.view,(failedPath.get(c.view)??0)+1);console.log('guided original walk deferred: no bounded observed path preview',i);continue;}
+      }else{if(visibleAuto)failedPath.set(c.view,(failedPath.get(c.view)??0)+1);console.log('guided original walk deferred: path preview unavailable',i);continue;}
      }
      const box=await canvas.boundingBox();
      result=await act(page,'original walk',v,()=>page.mouse.click(box.x+c.x*box.width,box.y+c.y*box.height),true);
      if(result?.lastCommand.result==='applied'){realtimeMoves++;walks++;}
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-result.json',JSON.stringify({generation:result?.generation??v.generation,result:result?.lastCommand??null}));
-    if(visibleAuto&&result?.lastCommand.result==='applied')seenFor(visited,offered.view+':'+offered.sector).add(own(result,c.profile).grid);
+    if(visibleAuto&&result?.lastCommand.result==='applied'){seenFor(visited,offered.view+':'+offered.sector).add(own(result,c.profile).grid);if(c.kind!=='look')failedPath.set(c.view,0);}
    }
    if(visibleAuto){
     const ss=await synchronized();
