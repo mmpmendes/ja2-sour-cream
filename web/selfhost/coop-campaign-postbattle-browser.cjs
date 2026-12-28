@@ -4,6 +4,7 @@ const fs=require('node:fs');
 (async()=>{
  const [base,password,_data,artifact,rawManifest,qaRoot]=process.argv.slice(2),manifest=JSON.parse(rawManifest);
  const rescue=process.env.SOURCREAM_COOP_INTEGRATED_RESCUE_RECRUIT_CASE==='1',arrival=process.env.SOURCREAM_COOP_INTEGRATED_RESCUE_ARRIVAL_CASE==='1';const medic=process.env.SOURCREAM_COOP_INTEGRATED_MEDIC_RECRUIT_CASE==='1';const medicalAssignment=process.env.SOURCREAM_COOP_INTEGRATED_MEDICAL_ASSIGN_CASE==='1';const medicArrival=process.env.SOURCREAM_COOP_INTEGRATED_MEDIC_ARRIVAL_CASE==='1';const medicalTreatmentQA=process.env.SOURCREAM_COOP_INTEGRATED_MEDICAL_TREATMENT_QA==='1';
+ const recoveryPlan=process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_PLAN;
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
   const peers=await Promise.all(['owner','Alice'].map(async(username,index)=>{
@@ -13,7 +14,7 @@ const fs=require('node:fs');
    // The original client receives roster changes as deltas. Retain the
    // last authenticated own roster only for the matching revision; observe
    // every newer public phase even when the roster is not retransmitted.
-   page.on('websocket',ws=>ws.on('framereceived',f=>{try{const d=JSON.parse(f.payload.toString());if(d.epoch!==manifest.epoch+1)return;if(d.rosterPending){ownRoster=null;ownRevision=-1;return;}if(d.inventoryPending)ownInventory=null;if(Array.isArray(d.inventory))ownInventory=d.inventory;if(Array.isArray(d.roster)){ownRoster=d.roster;ownRevision=d.rosterRevision;if(Array.isArray(d.alliedLocations))alliedLocations=d.alliedLocations;}if(ownRoster&&ownRevision===d.rosterRevision&&(rescue||arrival||medic||medicalAssignment||medicArrival||medicalTreatmentQA?d.generation>=manifest.generation:d.generation===manifest.generation))frames.push({...d,roster:ownRoster,alliedLocations,ownInventory});}catch{}}));
+   page.on('websocket',ws=>ws.on('framereceived',f=>{try{const d=JSON.parse(f.payload.toString());if(d.epoch!==manifest.epoch+1)return;if(d.rosterPending){ownRoster=null;ownRevision=-1;return;}if(d.inventoryPending)ownInventory=null;if(Array.isArray(d.inventory))ownInventory=d.inventory;if(Array.isArray(d.roster)){ownRoster=d.roster;ownRevision=d.rosterRevision;if(Array.isArray(d.alliedLocations))alliedLocations=d.alliedLocations;}if(ownRoster&&ownRevision===d.rosterRevision&&(rescue||arrival||medic||medicalAssignment||medicArrival||medicalTreatmentQA||recoveryPlan?d.generation>=manifest.generation:d.generation===manifest.generation))frames.push({...d,roster:ownRoster,alliedLocations,ownInventory});}catch{}}));
    await page.goto(base+'/coop');const card=page.locator('article').filter({has:page.getByRole('heading',{name:'Integrated campaign QA'})});
    await card.getByRole('button',{name:'Entrar na sessão'}).click();return {page,frames,slot:index+1};
   }));
@@ -110,7 +111,87 @@ const fs=require('node:fs');
    }
 
   }
-  let finalWorld=manifest.world,arrivalStates=[];
+  let finalWorld=manifest.world,arrivalStates=[],medicalTreatment=null;
+  // Genuine campaign recovery (no synthetic wound or fixture). Configure
+  // only original assignments using the public authenticated own roster.
+
+  if(recoveryPlan){
+   assert(!medicalTreatmentQA&&!medicalAssignment&&!rescue&&!arrival);
+   const plan=JSON.parse(recoveryPlan);
+   assert(Array.isArray(plan)&&plan.length>0&&plan.length<=12&&new Set(plan.map(r=>r[1])).size===plan.length);
+   for(const [slot,profile,assignment] of plan)assert([1,2].includes(slot)&&Number.isInteger(profile)&&[21,22].includes(assignment));
+   const last=p=>p.frames.at(-1),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+   async function recoverySettled(expectedScene){
+    const until=Date.now()+40000;
+    while(Date.now()<until){const ss=peers.map(last);if(ss.every(d=>d?.phase==='paused'&&d.effectiveSpeed===0&&d.roster?.length&&d.scene===expectedScene&&d.generation===generation&&d.world===manifest.world&&!d.round&&!d.encounter?.active))return ss;await sleep(150);}
+    throw Error('original recovery checkpoint did not settle');
+   }
+   if(result[0].scene===2){
+    const p=peers[0].page,actor=Number(process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_MAP_ACTOR);
+    assert(result[0].roster.some(r=>r.profile===actor&&r.life>=15&&r.state==='active'&&!r.between));
+    await p.getByLabel('Mercenário no sector').selectOption(String(actor));
+    await p.getByRole('button',{name:'Voltar ao mapa estratégico',exact:true}).click();
+    await p.getByText('Transição de sector confirmada.',{exact:true}).waitFor({timeout:45000});generation++;
+   }
+   let ss=await recoverySettled(1);
+   for(const [slot,profile,assignment] of plan){
+    const p=peers[slot-1].page,own=ss[slot-1].roster.find(r=>r.profile===profile),other=ss[2-slot].roster;
+    assert(own&&own.state==='active'&&!own.between&&own.life>0&&own.slot===slot);
+    if(own.assignment===assignment)continue;
+    const selector=p.getByLabel('Mercenário a reorganizar',{exact:true});
+    await selector.selectOption(String(profile));
+    // Original interface requires returning to a squad before a doctor
+    // and patient can exchange assignments. Use its normal split command.
+    if(own.assignment>=20){
+     const split=p.getByRole('button',{name:'Separar em novo grupo',exact:true});
+     assert(await split.isEnabled());await split.click();
+     await p.waitForFunction(()=>document.querySelector('#squad-result')?.textContent.startsWith('Grupo confirmado:'),{},{timeout:20000});
+     generation++;ss=await recoverySettled(1);
+     const returned=ss[slot-1].roster.find(r=>r.profile===profile);
+     assert(returned&&returned.assignment>=0&&returned.assignment<20&&returned.slot===slot&&returned.life===own.life);assert.deepEqual(ss[2-slot].roster,other);
+     medicalAssignments.push({slot,profile,assignment:returned.assignment,generation});
+     await selector.selectOption(String(profile));
+    }
+    const button=p.getByRole('button',{name:assignment===21?'Atribuir como médico':'Atribuir como paciente',exact:true});
+    assert(await button.isEnabled());await button.click();
+    await p.waitForFunction(()=>document.querySelector('#squad-result')?.textContent.startsWith('Grupo confirmado:'),{},{timeout:20000});
+    generation++;ss=await recoverySettled(1);
+    assert(ss[slot-1].roster.some(r=>r.profile===profile&&r.assignment===assignment&&r.slot===slot&&r.life===own.life));
+    assert.deepEqual(ss[2-slot].roster,other);
+    medicalAssignments.push({slot,profile,assignment,generation});
+    console.log('Original campaign recovery assignment',slot,profile,assignment,generation);
+   }
+   console.log('PASS original campaign recovery assignments without time advance');
+   const waitSeconds=Number(process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_WAIT_SECONDS??0);
+   if(waitSeconds){
+    assert(Number.isInteger(waitSeconds)&&waitSeconds>=300&&waitSeconds<=21600);
+    const before=ss,baseWorld=ss[0].world,target=baseWorld+waitSeconds;
+    const kits=frames=>frames.map((d,i)=>d.ownInventory?.filter(x=>plan.some(r=>r[0]===i+1&&r[1]===x.profile&&r[2]===21)&&x.item===202&&x.count>0).reduce((sum,x)=>sum+x.condition*x.count,0)??null);
+    const beforeKits=kits(before);
+    const speed=p=>p.page.getByLabel('Velocidade estratégica',{exact:true});
+    const setSpeed=async v=>{for(const p of peers){const control=speed(p);if(await control.isEnabled())await control.selectOption(String(v));else if(v!==0)throw Error('original recovery clock unavailable');}};
+    const event=frames=>frames.some(d=>d.round||d.encounter?.active||['prebattle','tactical'].includes(d.encounter?.stage));
+    const degraded=frames=>frames.some((d,i)=>d.roster.some(r=>!before[i].roster.some(x=>x.profile===r.profile&&x.slot===r.slot&&x.life<=r.life&&x.x===r.x&&x.y===r.y&&x.z===r.z)));
+    async function synced(){const end=Date.now()+30000;while(Date.now()<end){const f=peers.map(last);if(f.every(x=>x?.roster?.length)&&f[0].world===f[1].world&&f[0].generation===f[1].generation)return f;await sleep(150);}throw Error('recovery roster sync timed out');}
+    async function pause(){await setSpeed(0);const end=Date.now()+45000;while(Date.now()<end){const f=await synced();if(f.every(x=>x.effectiveSpeed===0&&(x.phase==='paused'||event(f))))return f;if(f.some(x=>x.phase==='failed'))throw Error('original recovery worker failed');await sleep(150);}throw Error('original recovery pause did not settle');}
+    let selected=waitSeconds>3600?3:2,holds=0;await setSpeed(selected);
+    const deadline=Date.now()+180000;
+    while(Date.now()<deadline){
+     ss=await synced();if(ss[0].world>=target||event(ss)||degraded(ss))break;
+     if(ss.some(x=>x.phase==='failed'))throw Error('original recovery worker failed');
+     if(ss.some(x=>x.phase==='native-hold')&&holds++<12){ss=await pause();if(ss[0].world>=target||event(ss)||degraded(ss))break;await setSpeed(selected);}
+     if(selected===3&&target-ss[0].world<=3600){selected=2;await setSpeed(selected);}
+     await sleep(150);
+    }
+    ss=await pause();generation=ss[0].generation;finalWorld=ss[0].world;
+    assert(finalWorld>baseWorld&&generation>manifest.generation&&finalWorld<=baseWorld+86400);
+    assert(ss.every((d,i)=>d.roster.length===before[i].roster.length&&d.roster.every(r=>before[i].roster.some(x=>x.profile===r.profile&&x.slot===r.slot))));
+    const lifeBefore=before.flatMap(d=>d.roster.map(x=>[x.profile,x.life])),lifeAfter=ss.flatMap(d=>d.roster.map(x=>[x.profile,x.life]));
+    medicalTreatment={beforeWorld:baseWorld,afterWorld:finalWorld,beforeLife:lifeBefore,afterLife:lifeAfter,beforeKits,afterKits:kits(ss),interrupted:event(ss),degraded:degraded(ss),partial:finalWorld<target};
+    console.log('PASS original recovery clock checkpoint',JSON.stringify(medicalTreatment));
+   }
+   arrivalStates=ss.map((d,i)=>({slot:peers[i].slot,world:d.world,generation:d.generation,scene:d.scene,encounter:d.encounter,roster:d.roster}));
+  }
   if(arrival){
    assert(result.every(p=>p.scene===1&&p.roster.length===2&&p.roster.some(m=>m.assignment===32)&&p.roster.some(m=>m.kind==='aim'&&m.assignment===24)&&!p.observer));
    const speed=p=>p.page.getByLabel('Velocidade estratégica',{exact:true});
@@ -170,7 +251,6 @@ const fs=require('node:fs');
    arrivalStates=final.map((d,i)=>({slot:peers[i].slot,world:d.world,generation:d.generation,scene:d.scene,encounter:d.encounter,roster:d.roster}));
    console.log('Original medical recruit arrivals or intervening encounter',JSON.stringify(arrivalStates.map(s=>({slot:s.slot,world:s.world,encounter:s.encounter,roster:s.roster.map(m=>[m.profile,m.assignment,m.life,m.x,m.y,m.between])}))));
   }
-  let medicalTreatment=null;
   if(medicalTreatmentQA){
    // Explicit disposable baseline only; no fabricated state in the main
    // campaign. All treatment after the initial wound is original gameplay.
