@@ -18,9 +18,23 @@ const fs=require('node:fs');
   const before=await Promise.all(pages.map(view));assert(before.every(s=>s.state.privates.some(p=>p.condition.available&&!p.condition.servicing)));
   const actor=before[0].state.privates.find(p=>p.condition.available&&!p.condition.servicing);await a.locator('#replica-actor').selectOption(String(actor.profile));
   await a.waitForFunction(()=>!document.querySelector('#replica-battle-wait').disabled,{},{timeout:20000});const start=Date.now();await a.locator('#replica-battle-wait').click();
+  let resumedAt=null;
+  if(process.env.SOURCREAM_COOP_INTEGRATED_WAIT_DISCONNECT_QA==='1'){
+   await a.waitForFunction(()=>{const s=window.coopReplica.get();return s.request?.action==='battle-wait'&&s.commandBusy;},{},{timeout:15000});
+   await b.evaluate(()=>window.coopReplica.disconnect());
+   await a.getByText(/Ligados: 1\/2/).waitFor({timeout:20000});
+   await new Promise(resolve=>setTimeout(resolve,6500));
+   const held=await view(a);assert.equal(held.generation,manifest.generation);assert.equal(held.world,manifest.world);assert(held.request?.action==='battle-wait');
+   resumedAt=Date.now();
+   await b.locator('#replica-reconnect').click();
+   await Promise.all(pages.map(p=>p.getByText(/Ligados: 2\/2/).waitFor({timeout:30000})));
+  }
   await a.waitForFunction(()=>{const r=window.coopReplica.get().lastCommand;return r&&r.result!=='pending';},{},{timeout:125000});
   const after=await view(a);assert.equal(after.lastCommand.result,'applied');assert.equal(after.generation,manifest.generation+1);assert.equal(after.world,manifest.world);
-  if(after.hostile&&!after.round)assert(Date.now()-start>=2500,'Wait returned before bounded native interval');
+  if(after.hostile&&!after.round&&after.lastCommand.outcome==="complete"){
+   assert(Date.now()-start>=4500,'Wait returned before the original tactical heartbeat');
+   if(resumedAt!==null){assert(Date.now()-resumedAt>=4500,'Disconnected time was counted toward the tactical heartbeat');console.log('PASS original wait held during disconnection and restarted the heartbeat on reconnection');}
+  }
   await b.waitForFunction(g=>window.coopReplica.get().generation===g,after.generation,{timeout:30000});
   if(after.round){assert(await a.locator('#replica-battle-wait').isHidden());assert(await b.locator('#replica-battle-wait').isHidden());}
   const prior=await a.evaluate(()=>{const c=JSON.parse(window.qaWaitWire).command;const receipts=window.qaWaitReplies.filter(x=>x.requestId===c.requestId&&x.result==='applied');if(!receipts.length)throw Error('Missing wait receipt');window.qaWaitSocket.send(window.qaWaitWire);return {id:c.requestId,count:receipts.length,receipt:receipts.at(-1)};});
@@ -36,7 +50,7 @@ const fs=require('node:fs');
    const priorId=(await view(page)).lastCommand?.requestId??null;const t=Date.now();await page.locator('#replica-battle-wait').click();
    await page.waitForFunction(k=>{const c=window.coopReplica.get().lastCommand;return c?.requestId&&c.requestId!==k;},priorId,{timeout:125000});
    const next=await view(page);assert.equal(next.lastCommand.result,'applied');assert.equal(next.generation,gen+1);assert.equal(next.world,manifest.world);
-   if(next.hostile&&!next.round)assert(Date.now()-t>=2500);gen=next.generation;
+   if(next.hostile&&!next.round&&next.lastCommand.outcome==="complete")assert(Date.now()-t>=4500);gen=next.generation;
    waits.push({id:next.lastCommand.requestId,profile:unit.profile,elapsed:Date.now()-t,outcome:next.lastCommand.outcome,generation:gen});
    await Promise.all(pages.map(p=>p.waitForFunction(g=>window.coopReplica.get().generation===g,gen,{timeout:30000})));
    console.log('Original realtime wait',gen,next.lastCommand.outcome,JSON.stringify(next.round));

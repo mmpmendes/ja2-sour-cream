@@ -277,13 +277,39 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     fs.writeFileSync(artifact+'/guided-'+i+'-result.json',JSON.stringify({generation:result?.generation??v.generation,result:result?.lastCommand??null}));
    }
   }
-  if(!guided&&allowRealtime&&!initial[0].round){
+  const recoveryOnly=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_RECOVERY==='1';
+  if(!guided&&allowRealtime&&!initial[0].round&&recoveryOnly){
+   const count=Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??4);
+   assert(careful&&Number.isInteger(count)&&count>=1&&count<=12);
+   for(let i=0;i<count;i++){
+    const ss=await synchronized();
+    if(ss[0].round||ss.some(v=>!v.hostile||v.state?.privates.some(p=>p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.condition?.bleeding>0||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
+    const candidates=ss.flatMap(v=>(v.state?.privates??[]).filter(p=>p.life>=55&&p.condition?.available&&!p.condition.servicing&&!p.condition.collapsed).map(p=>({v,p}))).sort((a,b)=>a.p.condition.breath-b.p.condition.breath||a.v.view-b.v.view||a.p.profile-b.p.profile);
+    const chosen=candidates[0];if(!chosen||chosen.p.condition.breath>=70)break;
+    const page=pages[chosen.v.view-1];if(!await chooseActor(page,chosen.p.profile,null))break;
+    const before=await view(page),button=page.locator('#replica-battle-wait');
+    if(!await button.isVisible()||!await button.isEnabled())break;
+    const result=await act(page,'original bounded fatigue recovery wait',before,()=>button.click(),true);
+    if(result?.lastCommand.result!=='applied')break;
+    realtimeWaits++;
+    const after=await synchronized();
+    console.log('Original authorized breath after wait',JSON.stringify(after.flatMap(v=>(v.state?.privates??[]).map(p=>[v.view,p.profile,p.condition?.breath]))));
+    if(result.lastCommand.outcome!=='complete')break;
+   }
+  }
+  if(!guided&&allowRealtime&&!initial[0].round&&!recoveryOnly){
+   const goalRadius=process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS==null?null:Number(process.env.SOURCREAM_COOP_INTEGRATED_GROUP_GOAL_RADIUS);
+   if(goalRadius!==null)assert(Number.isInteger(goalRadius)&&goalRadius>=1&&goalRadius<=8&&keepInterruptAP&&careful);
    const attempted=new Set(),blockedScouts=new Set();
    for(let i=0;i<Math.min(24,Math.max(1,Number(process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_STEPS??12)));i++){
     const ss=await synchronized();if(ss[0].round||!ss.some(x=>x.hostile)||careful&&ss.some(v=>v.state?.privates.some(p=>p.life<55||p.condition?.bleeding>0||p.life<(initialLife.get(v.view+':'+p.profile)??p.life)||p.noise)||v.state?.actors.some(t=>t.owner===0&&(t.team===1||t.team===2))))break;
-    const canExplore=p=>p.life>=(careful?55:15)&&p.condition?.available!==false&&!p.condition?.servicing;
-    const orderedViews=careful&&i%2?[ss[1],ss[0]]:ss;const s=orderedViews.find(v=>!blockedScouts.has(v.view)&&v.state?.privates?.some(canExplore));
-    if(!s)break;const page=pages[s.view-1],eligible=s.state.privates.filter(canExplore);
+    const canExplore=(v,p)=>{
+     if(p.life<(careful?55:15)||p.condition?.available===false||p.condition?.servicing)return false;
+     const a=own(v,p.profile),t=scanTarget(v.view);
+     return goalRadius===null||!!a&&dist(a.grid,t.y*160+t.x)>goalRadius;
+    };
+    const orderedViews=careful&&i%2?[ss[1],ss[0]]:ss;const s=orderedViews.find(v=>!blockedScouts.has(v.view)&&v.state?.privates?.some(p=>canExplore(v,p)));
+    if(!s)break;const page=pages[s.view-1],eligible=s.state.privates.filter(p=>canExplore(s,p));
     const chosen=process.env['SOURCREAM_COOP_INTEGRATED_EXPLORE_ACTOR_'+s.view];
     const fixed=chosen==null?null:eligible.find(p=>p.profile===Number(chosen));if(chosen!=null&&!fixed)break;
     // Keep eligible members of a player's own game party together rather
@@ -301,10 +327,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const stride=Number(process.env.SOURCREAM_COOP_INTEGRATED_EXPLORE_STRIDE??(towardCenter&&!keepInterruptAP?8:4));assert([4,6,8].includes(stride));
     for(const len of [8,6,4,2,1].filter(n=>n<=stride)){for(const [dx,dy] of ordered){
      const x=actor.grid%160+dx*len,y=Math.floor(actor.grid/160)+dy*len,g=y*160+x;
-     if(x<1||x>=159||y<1||y>=159||attempted.has(g)||current.state.actors.some(t=>t.grid===g)||fixed&&towardCenter&&dist(g,targetY*160+targetX)>=dist(actor.grid,targetY*160+targetX))continue;
+     if(x<1||x>=159||y<1||y>=159||attempted.has(g)||current.state.actors.some(t=>t.grid===g)||(fixed||goalRadius!==null)&&towardCenter&&dist(g,targetY*160+targetX)>=dist(actor.grid,targetY*160+targetX))continue;
      attempted.add(g);const result=await walkVisible(page,current,g);if(!result)continue;
      if(result.lastCommand.result==='applied'){realtimeMoves++;walks++;moved=true;break;}
-    }if(moved)break;}if(!moved){if(fixed){blockedScouts.add(s.view);continue;}break;}
+    }if(moved)break;}if(!moved){if(fixed||goalRadius!==null){blockedScouts.add(s.view);continue;}break;}
    }
   }
   const afterRealtime=await synchronized();
@@ -465,7 +491,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    // ONE original end-turn for the whole player's team, never once per merc.
    if(state.hostile&&key(state.round)===turnKey){const v=await act(page,'original player end-turn',state,()=>page.locator('#replica-end-turn').click());assert.equal(v.lastCommand.result,'applied');turns++;}
   }
-  const final=await synchronized(),generation=final[0].generation;assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
+  const final=await synchronized(),generation=final[0].generation;
+  if(process.env.SOURCREAM_COOP_INTEGRATED_REQUIRE_BREATH_RECOVERY==='1'){
+   assert(recoveryOnly&&realtimeWaits>0&&!final[0].round&&final.every(v=>v.world===manifest.world));
+   const previous=new Map(initial.flatMap(v=>(v.state?.privates??[]).map(p=>[v.view+':'+p.profile,p])));
+   const finalOwn=final.flatMap(v=>(v.state?.privates??[]).map(p=>({p,old:previous.get(v.view+':'+p.profile)})));
+   assert(finalOwn.length===previous.size&&finalOwn.every(({p,old})=>old&&p.life===old.life&&p.condition?.bleeding===old.condition?.bleeding&&JSON.stringify(p.inventory)===JSON.stringify(old.inventory)));
+   assert(finalOwn.some(({p,old})=>p.condition.breath>old.condition.breath),'original tactical breath never recovered');
+   console.log('PASS original recovered breath without strategic time, life, inventory or ownership changes');
+  }
+  assert(generation>manifest.generation&&(turns>0||partialReason||realtimeMoves>0||realtimeWaits>0||doorActions>0)||process.env.SOURCREAM_COOP_INTEGRATED_TEAM_CONTROL_QA==='disconnect'&&generation===manifest.generation);
   if(roomMotion){await checkRoomMotion(final);assert(roomTransitions.some(r=>r.generation>manifest.generation&&r.exclusive),'no new exclusive room revealed during normal movement');console.log('PASS new original room revealed during motion without reconnect, other renderer stays hidden');}
   // Preserve only each authenticated client's rendered game view for
   // development gameplay review; never expose or inspect a hidden map.
