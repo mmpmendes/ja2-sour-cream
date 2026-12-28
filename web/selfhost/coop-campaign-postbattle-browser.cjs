@@ -5,6 +5,7 @@ const fs=require('node:fs');
  const [base,password,_data,artifact,rawManifest,qaRoot]=process.argv.slice(2),manifest=JSON.parse(rawManifest);
  const rescue=process.env.SOURCREAM_COOP_INTEGRATED_RESCUE_RECRUIT_CASE==='1',arrival=process.env.SOURCREAM_COOP_INTEGRATED_RESCUE_ARRIVAL_CASE==='1';const medic=process.env.SOURCREAM_COOP_INTEGRATED_MEDIC_RECRUIT_CASE==='1';const medicalAssignment=process.env.SOURCREAM_COOP_INTEGRATED_MEDICAL_ASSIGN_CASE==='1';const medicArrival=process.env.SOURCREAM_COOP_INTEGRATED_MEDIC_ARRIVAL_CASE==='1';const medicalTreatmentQA=process.env.SOURCREAM_COOP_INTEGRATED_MEDICAL_TREATMENT_QA==='1';
  const recoveryPlan=process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_PLAN;
+ const recoveryReturnPlan=process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_RETURN_PLAN;
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  try{
   const peers=await Promise.all(['owner','Alice'].map(async(username,index)=>{
@@ -14,7 +15,7 @@ const fs=require('node:fs');
    // The original client receives roster changes as deltas. Retain the
    // last authenticated own roster only for the matching revision; observe
    // every newer public phase even when the roster is not retransmitted.
-   page.on('websocket',ws=>ws.on('framereceived',f=>{try{const d=JSON.parse(f.payload.toString());if(d.epoch!==manifest.epoch+1)return;if(d.rosterPending){ownRoster=null;ownRevision=-1;return;}if(d.inventoryPending)ownInventory=null;if(Array.isArray(d.inventory))ownInventory=d.inventory;if(Array.isArray(d.roster)){ownRoster=d.roster;ownRevision=d.rosterRevision;if(Array.isArray(d.alliedLocations))alliedLocations=d.alliedLocations;}if(ownRoster&&ownRevision===d.rosterRevision&&(rescue||arrival||medic||medicalAssignment||medicArrival||medicalTreatmentQA||recoveryPlan?d.generation>=manifest.generation:d.generation===manifest.generation))frames.push({...d,roster:ownRoster,alliedLocations,ownInventory});}catch{}}));
+   page.on('websocket',ws=>ws.on('framereceived',f=>{try{const d=JSON.parse(f.payload.toString());if(d.epoch!==manifest.epoch+1)return;if(d.rosterPending){ownRoster=null;ownRevision=-1;return;}if(d.inventoryPending)ownInventory=null;if(Array.isArray(d.inventory))ownInventory=d.inventory;if(Array.isArray(d.roster)){ownRoster=d.roster;ownRevision=d.rosterRevision;if(Array.isArray(d.alliedLocations))alliedLocations=d.alliedLocations;}if(ownRoster&&ownRevision===d.rosterRevision&&(rescue||arrival||medic||medicalAssignment||medicArrival||medicalTreatmentQA||recoveryPlan||recoveryReturnPlan?d.generation>=manifest.generation:d.generation===manifest.generation))frames.push({...d,roster:ownRoster,alliedLocations,ownInventory});}catch{}}));
    await page.goto(base+'/coop');const card=page.locator('article').filter({has:page.getByRole('heading',{name:'Integrated campaign QA'})});
    await card.getByRole('button',{name:'Entrar na sessão'}).click();return {page,frames,slot:index+1};
   }));
@@ -115,11 +116,13 @@ const fs=require('node:fs');
   // Genuine campaign recovery (no synthetic wound or fixture). Configure
   // only original assignments using the public authenticated own roster.
 
-  if(recoveryPlan){
+  if(recoveryPlan||recoveryReturnPlan){
    assert(!medicalTreatmentQA&&!medicalAssignment&&!rescue&&!arrival);
-   const plan=JSON.parse(recoveryPlan);
-   assert(Array.isArray(plan)&&plan.length>0&&plan.length<=12&&new Set(plan.map(r=>r[1])).size===plan.length);
+   const plan=JSON.parse(recoveryPlan??'[]'),returns=JSON.parse(recoveryReturnPlan??'[]');
+   assert(Array.isArray(plan)&&Array.isArray(returns)&&plan.length+returns.length>0&&plan.length+returns.length<=12&&new Set(plan.map(r=>r[1])).size===plan.length&&new Set(returns.map(r=>r[1])).size===returns.length);
    for(const [slot,profile,assignment] of plan)assert([1,2].includes(slot)&&Number.isInteger(profile)&&[21,22].includes(assignment));
+   for(const [slot,profile,target] of returns)assert([1,2].includes(slot)&&Number.isInteger(profile)&&Number.isInteger(target)&&profile!==target);
+   assert(!returns.length||!process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_WAIT_SECONDS);
    const last=p=>p.frames.at(-1),sleep=ms=>new Promise(r=>setTimeout(r,ms));
    async function recoverySettled(expectedScene){
     const until=Date.now()+40000;
@@ -160,6 +163,25 @@ const fs=require('node:fs');
     assert.deepEqual(ss[2-slot].roster,other);
     medicalAssignments.push({slot,profile,assignment,generation});
     console.log('Original campaign recovery assignment',slot,profile,assignment,generation);
+   }
+   // End original service assignments by joining the owner's original
+   // available squad, not by manufacturing a group or transferring control.
+   for(const [slot,profile,target] of returns){
+    const p=peers[slot-1].page,own=ss[slot-1].roster.find(r=>r.profile===profile),dest=ss[slot-1].roster.find(r=>r.profile===target),other=ss[2-slot].roster;
+    assert(own&&dest&&own.slot===slot&&dest.slot===slot&&own.life>=15&&dest.life>=15&&!own.between&&!dest.between&&dest.assignment>=0&&dest.assignment<20&&own.x===dest.x&&own.y===dest.y&&own.z===dest.z);
+    if(own.group===dest.group&&own.assignment===dest.assignment)continue;
+    await p.getByLabel('Mercenário a reorganizar',{exact:true}).selectOption(String(profile));
+    const targetControl=p.getByLabel('Grupo próprio de destino',{exact:true});
+    const options=await targetControl.locator('option:not([disabled])').evaluateAll(xs=>xs.map(x=>Number(x.value)));
+    const actualTarget=options.find(id=>ss[slot-1].roster.some(r=>r.profile===id&&r.group===dest.group&&r.slot===slot&&r.assignment===dest.assignment));
+    assert(actualTarget!=null,'own original destination group not offered');
+    await targetControl.selectOption(String(actualTarget));
+    const join=p.getByRole('button',{name:'Juntar ao grupo próprio',exact:true});assert(await join.isEnabled());await join.click();
+    await p.waitForFunction(()=>document.querySelector('#squad-result')?.textContent.startsWith('Grupo confirmado:'),{},{timeout:20000});
+    generation++;ss=await recoverySettled(1);
+    const returned=ss[slot-1].roster.find(r=>r.profile===profile);assert(returned&&returned.life===own.life&&returned.slot===slot&&returned.assignment===dest.assignment&&returned.group===dest.group);assert.deepEqual(ss[2-slot].roster,other);
+    medicalAssignments.push({slot,profile,assignment:returned.assignment,generation,target:actualTarget,group:dest.group});
+    console.log('Original campaign returned to own squad',slot,profile,dest.group,generation);
    }
    console.log('PASS original campaign recovery assignments without time advance');
    const waitSeconds=Number(process.env.SOURCREAM_COOP_INTEGRATED_RECOVERY_WAIT_SECONDS??0);
