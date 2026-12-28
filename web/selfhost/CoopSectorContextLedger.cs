@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 // NOT connected to the campaign runtime yet. Each local checkpoint is opaque,
 // anchored to one global revision: never use it to replace/merge the campaign.
 // Only a trusted original-worker adapter may construct a validated move receipt.
-public sealed class CoopSectorContextLedger(SqliteConnection db)
+public sealed partial class CoopSectorContextLedger(SqliteConnection db)
 {
     public sealed record Walk(string Account,string Id,long Epoch,long GlobalRevision,string Sector,long Lease,long Revision,int Actor,int From,int To);
     public sealed record Reply(string Result,long Revision);
@@ -59,7 +59,7 @@ public sealed class CoopSectorContextLedger(SqliteConnection db)
           PRIMARY KEY(account,request_id));
         CREATE TABLE IF NOT EXISTS sc13_context_profile(
           profile INTEGER PRIMARY KEY,sector TEXT NOT NULL REFERENCES sc13_context_head(sector),revision INTEGER NOT NULL,
-          hash TEXT NOT NULL,snapshot BLOB NOT NULL);
+          hash TEXT NOT NULL,snapshot BLOB NOT NULL,active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)));
         CREATE TABLE IF NOT EXISTS sc13_context_profile_effect(
           account TEXT NOT NULL,request_id TEXT NOT NULL,profile INTEGER NOT NULL REFERENCES sc13_context_profile(profile),
           prior_hash TEXT NOT NULL,next_hash TEXT NOT NULL,PRIMARY KEY(account,request_id,profile),
@@ -70,6 +70,9 @@ public sealed class CoopSectorContextLedger(SqliteConnection db)
         CREATE TABLE IF NOT EXISTS sc13_context_reconciliation(
           batch_id TEXT PRIMARY KEY,epoch INTEGER NOT NULL,prior_revision INTEGER NOT NULL,next_revision INTEGER NOT NULL,
           prior_hash TEXT NOT NULL,next_hash TEXT NOT NULL,manifest_hash TEXT NOT NULL,proof_hash TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sc13_context_reanchor(
+          batch_id TEXT PRIMARY KEY,epoch INTEGER NOT NULL,prior_revision INTEGER NOT NULL,next_revision INTEGER NOT NULL,
+          prior_hash TEXT NOT NULL,next_hash TEXT NOT NULL,manifest_hash TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS sc13_context_one_pending
           ON sc13_context_command(sector) WHERE result='pending';
         """);
@@ -109,7 +112,7 @@ public sealed class CoopSectorContextLedger(SqliteConnection db)
            (long)Scalar(tx,"SELECT count(*) FROM sc13_context_head WHERE sector=$s",("$s",sector))! !=1||
            profiles.Any(p=>(long)Scalar(tx,"SELECT count(*) FROM sc13_context_profile WHERE profile=$p",("$p",p.Profile))! !=0))
             throw new InvalidDataException("Profile lease conflict or absent barrier");
-        foreach(var p in profiles)Exec(tx,"INSERT INTO sc13_context_profile VALUES($p,$s,0,$h,$b)",("$p",p.Profile),("$s",sector),("$h",Hash(p.Snapshot)),("$b",p.Snapshot));
+        foreach(var p in profiles)Exec(tx,"INSERT INTO sc13_context_profile(profile,sector,revision,hash,snapshot,active) VALUES($p,$s,0,$h,$b,1)",("$p",p.Profile),("$s",sector),("$h",Hash(p.Snapshot)),("$b",p.Snapshot));
         tx.Commit();
     }
     // Initialize only while stopped, from the original authoritative
@@ -183,7 +186,7 @@ public sealed class CoopSectorContextLedger(SqliteConnection db)
         using(var q=Cmd(tx,"SELECT actor,account,sector,grid FROM sc13_context_actor ORDER BY actor"))
         using(var r=q.ExecuteReader())while(r.Read())members.Add(new(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetInt32(3)));
         var profiles=new List<ProfileHead>();
-        using(var q=Cmd(tx,"SELECT profile,sector,hash,revision,snapshot FROM sc13_context_profile ORDER BY profile"))
+        using(var q=Cmd(tx,"SELECT profile,sector,hash,revision,snapshot FROM sc13_context_profile WHERE active=1 ORDER BY profile"))
         using(var r=q.ExecuteReader())while(r.Read())
         {
             var p=new ProfileHead(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetInt64(3));
@@ -262,7 +265,7 @@ public sealed class CoopSectorContextLedger(SqliteConnection db)
         foreach(var d in deltas)
         {
             var nextHash=Hash(d.After);
-            if(Exec(tx,"UPDATE sc13_context_profile SET revision=revision+1,hash=$n,snapshot=$b WHERE profile=$p AND sector=$s AND hash=$old",("$n",nextHash),("$b",d.After),("$p",d.Profile),("$s",r.Sector),("$old",d.BeforeHash))!=1)
+            if(Exec(tx,"UPDATE sc13_context_profile SET revision=revision+1,hash=$n,snapshot=$b WHERE profile=$p AND sector=$s AND hash=$old AND active=1",("$n",nextHash),("$b",d.After),("$p",d.Profile),("$s",r.Sector),("$old",d.BeforeHash))!=1)
                 throw new InvalidDataException("Foreign or stale profile effect");
             Exec(tx,"INSERT INTO sc13_context_profile_effect VALUES($a,$i,$p,$old,$n)",("$a",r.Account),("$i",r.Id),("$p",d.Profile),("$old",d.BeforeHash),("$n",nextHash));
         }
@@ -362,7 +365,7 @@ public sealed class CoopSectorContextLedger(SqliteConnection db)
             members.Add(m);
         }
         var profiles=new List<ProfileHead>();
-        using(var q=Cmd(tx,"SELECT profile,sector,hash,revision,snapshot FROM sc13_context_profile ORDER BY profile"))
+        using(var q=Cmd(tx,"SELECT profile,sector,hash,revision,snapshot FROM sc13_context_profile WHERE active=1 ORDER BY profile"))
         using(var r=q.ExecuteReader())while(r.Read())
         {
             var h=new ProfileHead(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetInt64(3));

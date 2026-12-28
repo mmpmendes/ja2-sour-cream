@@ -63,7 +63,14 @@ static partial class SectorContextNativeQa
             Check(m[1]==(50+p.Slot).ToString()&&m[2]==p.Slot.ToString()&&int.Parse(m[3])==p.Grid);
             Check(BoundedAnchor(reentry,rs)==fp&&BoundedAnchor(FromSave(p.Slot,p.End),SaveSerial(p.End))==fp);
             var changed=@base.Profiles.Where(q=>q.Value!=staged.Profiles[q.Key]).Select(q=>q.Key).ToHashSet();
-            var localChanges=LocalEffects(initial,next);Check(changed.SetEquals(localChanges.Select(q=>q.Profile)));
+            var localChanges=LocalEffects(initial,next);
+            if(!changed.SetEquals(localChanges.Select(q=>q.Profile)))
+            {
+                // Emit only IDs, categories and byte offsets, never raw profile data.
+                var details=localChanges.Select(d=>new{d.Profile,Category=initial.Profiles[d.Profile].Category,
+                    Offsets=Enumerable.Range(0,d.After.Length).Where(i=>initial.Local[d.Profile][i]!=d.After[i]).ToArray()});
+                throw new InvalidDataException($"Slot {p.Slot} loaded/unloaded profile effect mismatch: unloaded {string.Join(',',changed)}; loaded {JsonSerializer.Serialize(details)}");
+            }
             parts.Add((p,w,initial,next,before.Grid,File.ReadAllBytes(p.Entry),File.ReadAllBytes(p.Local)));
         }
         var remote=ReadProjection(e.Remote,2);Check(remote.Grid==e.Sectors[0].Grid);
@@ -103,6 +110,8 @@ static partial class SectorContextNativeQa
             db.Open();var l=new CoopSectorContextLedger(db);var persisted=l.ReadAuthority();Check(persisted.Checkpoint.SequenceEqual(final)&&persisted.Head.GlobalRevision==1);
             Check(l.PublishReconciled("shared",frozen,Hash(original),proofs,final)==persisted.Head);
             Reject(()=>l.PublishReconciled("different",frozen,Hash(original),proofs,final));
+            File.WriteAllBytes(Path.Combine(root,"shared-committed.sav"),persisted.Checkpoint);
+            CampaignContextPublicationQa.Run(original,persisted.Checkpoint,Path.Combine(root,"main-campaign-authority.sqlite"));
             Succeed(new{result="published",hash=persisted.Head.Hash,sectors=2,rollback=true,reopened=true,staleFenced=true,idempotent=true});
         }
     }

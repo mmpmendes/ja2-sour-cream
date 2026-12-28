@@ -100,6 +100,7 @@ static partial class SectorContextNativeQa
     }
     public static void Run(string[] args)
     {
+        if(args.Length==2&&args[0]=="--sector-context-reanchor-qa"){RunReanchor(args[1]);return;}
         if(args.Length==2&&args[0]=="--sector-context-shared-qa"){RunShared(args[1]);return;}
         if(args.Length!=2||args[0]!="--sector-context-native-qa")throw new ArgumentException("Only explicit discarded context QA supported");
         var root=Path.GetFullPath(args[1]);

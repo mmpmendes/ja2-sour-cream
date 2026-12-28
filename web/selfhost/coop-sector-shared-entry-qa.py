@@ -213,8 +213,46 @@ def reconcile_both(root,workers,anchor,entry_saves,after_saves,expected_grids,ex
             assert proc.returncode==0,proc.stderr
             outcome['atomicLedger']=json.loads(proc.stdout)
             assert outcome['atomicLedger']['hash']==outcome['finalCheckpointSha256']
+            if os.getenv('SC13_CONTEXT_SHARED_REANCHOR_QA')=='1':outcome['reanchorLedger']=reanchor(root,workers,expected_grids)
         return outcome
     finally:w.stop()
+
+def reanchor(root,workers,grids):
+    committed=root/'shared-committed.sav';assert committed.is_file()
+    r=Worker(root,1,committed,'-reanchor-authority');fresh=[]
+    active=workers+[r]
+    try:
+        wait(active,lambda:settled(r,2,0) and r.read('roster'),60)
+        assert grid_for(r,1)==grids[1]
+        transition(r,active,1,1,'leave',1,1)
+        transition(r,active,2,2,'enter',2,2);assert grid_for(r,2)==grids[2]
+        entries={2:r.ipc/'checkpoint-2.sav'}
+        transition(r,active,3,2,'leave',1,3)
+        transition(r,active,4,1,'enter',2,4);assert grid_for(r,1)==grids[1]
+        entries[1]=r.ipc/'checkpoint-4.sav'
+        transition(r,active,5,1,'leave',1,5)
+        canonical=r.ipc/'checkpoint-5.sav'
+        fresh=[Worker(root,i,entries[i],'-reanchor-local') for i in (1,2)];active+=fresh
+        wait(active,lambda:all(settled(w,2,0) and w.view(w.slot) for w in fresh),60)
+        progress={};receipts={};record=[]
+        for w in fresh:
+            g=w.grid();assert g==grids[w.slot] and g//160==(g+1)//160
+            rev=w.view(w.slot)[0].split()[0]
+            atomic(w.ipc/'command',f'1 {w.slot} {w.profile} {rev} walk {g+1}\n')
+            record.append({'slot':w.slot,'entry':str(entries[w.slot]),'local':str(w.ipc/'checkpoint-1.sav'),'from':g,'to':g+1})
+        def check():
+            for w in fresh:
+                if w.status() and w.status()[0]=='checkpoint-pending':progress.setdefault(w.slot,time.monotonic())
+                if w.read('command-result')=='1 applied 1' and settled(w,2,1):receipts.setdefault(w.slot,time.monotonic())
+            return len(receipts)==2
+        wait(active,check,100);assert set(progress)=={1,2} and max(progress.values())<min(receipts.values())
+        (root/'reanchor.json').write_text(json.dumps({'prior':str(committed),'canonical':str(canonical),'sectors':record}))
+        proc=subprocess.run([os.environ.get('SC13_CONTEXT_DOTNET','dotnet'),os.environ['SC13_CONTEXT_SHARED_LEDGER_QA_DLL'],'--sector-context-reanchor-qa',str(root)],capture_output=True,text=True,timeout=40)
+        (artifact/'reanchor-ledger.log').write_text(proc.stdout+'\n'+proc.stderr)
+        assert proc.returncode==0,proc.stderr
+        return json.loads(proc.stdout)
+    finally:
+        for w in fresh+[r]:w.stop()
 
 with tempfile.TemporaryDirectory(prefix='sc13-sector-context-qa-',dir=artifact) as td:
     root=P(td);working=[];authority=None

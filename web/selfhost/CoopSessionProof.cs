@@ -27,6 +27,7 @@ sealed partial class CoopLobby
               epoch INTEGER NOT NULL, generation INTEGER NOT NULL,
               world INTEGER, hash TEXT NOT NULL, checkpoint BLOB NOT NULL, dirty INTEGER NOT NULL DEFAULT 0);
             """).ExecuteNonQuery();
+        CoopCampaignContextPublication.Create(c);
         if(Environment.GetEnvironmentVariable("SOURCREAM_COOP_COMMAND_PROOF")=="1"&&
            Environment.GetEnvironmentVariable("SOURCREAM_COOP_PROJECTION_PROOF")=="1"){
             commandEnabled=true;CreateCommandLedger(c);
@@ -169,11 +170,20 @@ sealed partial class CoopLobby
         if(Cmd(c,null,"UPDATE session_runtime SET dirty=1 WHERE campaign_id=$id AND epoch=$e",("$id",id),("$e",epoch)).ExecuteNonQuery()!=1)
             throw new IOException("Stale worker epoch.");
     }
-    long CommitWorkerCheckpoint(string id,long epoch,long generation,uint world,bool remainsDirty,byte[] bytes,CoopFinanceReceipt? receipt,CreditSnapshot? credit,LifeCheckpoint? life,NarrativeReceipt? narrative=null)
+    long CommitWorkerCheckpoint(string id,long epoch,long generation,uint world,bool remainsDirty,byte[] bytes,CoopFinanceReceipt? receipt,CreditSnapshot? credit,LifeCheckpoint? life,NarrativeReceipt? narrative=null,CoopCampaignContextPublication.Staged? stagedContext=null)
     {
         if(bytes.Length is <=0 or >16777216)throw new InvalidDataException();
         var hash=Convert.ToHexStringLower(SHA256.HashData(bytes));
-        using var c=Open();using var tx=c.BeginTransaction(deferred:false);
+        using var c=Open();
+        if(stagedContext is not null)
+        {
+            if(remainsDirty)throw new InvalidDataException("Context publication requires a closed barrier");
+            return CoopCampaignContextPublication.Publish(c,id,epoch,generation,world,bytes,stagedContext,(tx,nextHash)=>{
+                CommitEconomy(c,tx,id,generation,nextHash,receipt,life);
+                CommitCredit(c,tx,id,generation,nextHash,credit);CommitLifecycle(c,tx,id,generation,nextHash,receipt,life);CommitNarrative(c,tx,id,generation,nextHash,narrative);
+            });
+        }
+        using var tx=c.BeginTransaction(deferred:false);
         CommitEconomy(c,tx,id,generation,hash,receipt,life);
         CommitCredit(c,tx,id,generation,hash,credit);CommitLifecycle(c,tx,id,generation,hash,receipt,life);CommitNarrative(c,tx,id,generation,hash,narrative);
         if(Cmd(c,tx,"UPDATE session_runtime SET generation=generation+1,world=$w,hash=$h,checkpoint=$b,dirty=$d WHERE campaign_id=$id AND epoch=$e AND generation=$g",

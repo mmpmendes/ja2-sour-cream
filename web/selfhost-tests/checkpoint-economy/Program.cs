@@ -4,6 +4,8 @@ using Microsoft.Data.Sqlite;
 // receipts. This is not a playable campaign or proof of mine capture.
 SQLitePCL.Batteries_V2.Init();
 if(args.Length>0){SectorContextNativeQa.Run(args);return;}
+var campaignContextPath=Path.Combine(Path.GetTempPath(),"sc13-campaign-context-"+Guid.NewGuid().ToString("N")+".sqlite");
+try{CampaignContextPublicationQa.Run([1,2],[4,5],campaignContextPath);Console.WriteLine("PASS campaign context authority: effects + checkpoint + receipt atomic; stale rejection, rollback, replay, campaign isolation.");}finally{File.Delete(campaignContextPath);}
 using var c=new SqliteConnection("Data Source=:memory:;Foreign Keys=True");c.Open();
 void Exec(string sql,SqliteTransaction? tx=null)
 {
@@ -358,6 +360,17 @@ try
         Check(l.ReadAuthority().Head.GlobalRevision==10&&l.ReadAuthority().Checkpoint.SequenceEqual(candidateBoth));
         Check(l.PublishReconciled("whole-batch",complete,HashA(authorityOriginal),proofs,candidateBoth).GlobalRevision==10);
         RefuseAuthority(()=>l.PublishReconciled("new-old-batch",complete,HashA(authorityOriginal),proofs,candidateBoth));
+        var prior=l.ReadAuthority().Head;byte[] newCanonical=[13,23];
+        var fresh=complete.Sectors.Select(h=>new CoopSectorContextLedger.FreshSector(h.Sector,[8,9],complete.Members.Where(m=>m.Sector==h.Sector).ToArray(),h.Sector=="13:3:0"?[new(101,new byte[718])]:[])).ToArray();
+        var transition=new CoopSectorContextLedger.OriginalLeaseTransition(prior.Hash,HashA(newCanonical),[new(100,"13:2:0",null),new(101,null,"13:3:0")]);
+        RefuseAuthority(()=>l.Reanchor("unverified",prior,111900,fp,fresh,newCanonical));
+        RefuseAuthority(()=>l.Reanchor("wrong",prior,111900,fp,fresh,newCanonical,transition with{Changes=[transition.Changes[0]]}));
+        RefuseAuthority(()=>l.Reanchor("owned",prior,111900,fp,[fresh[0] with{Profiles=[new(51,new byte[718])]},fresh[1]],newCanonical,transition));
+        var anchor=l.Reanchor("original-entry",prior,111900,fp,fresh,newCanonical,transition);
+        Check(anchor.GlobalRevision==11&&l.ActiveProfileLeases().SequenceEqual(new[]{(101,"13:3:0")}));
+        using(var q=db.CreateCommand()){q.CommandText="SELECT count(*) FROM sc13_context_profile WHERE profile=100 AND active=0";Check((long)q.ExecuteScalar()! ==1);}
+        Check(l.Reanchor("original-entry",prior,111900,fp,fresh,newCanonical,transition)==anchor);l.OpenAdmission();l.CloseAdmission();
+        Console.WriteLine("PASS original admission lease change: exact receipt only, owned actor guarded, retired profile history retained, replay.");
     }
     Console.WriteLine("PASS atomic authority publication: complete frozen manifest, chained sector receipts, partial/wrong/stale rejection, original until commit, injected rollback, restart, exact idempotency and lease fencing.");
 }
