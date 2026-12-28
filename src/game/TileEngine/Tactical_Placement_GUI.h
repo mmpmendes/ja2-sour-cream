@@ -2,6 +2,7 @@
 #define __TACTICAL_PLACEMENT_GUI_H
 
 #include "JA2Types.h"
+#include <vector>
 
 
 void InitTacticalPlacementGUI();
@@ -14,6 +15,13 @@ bool CoopSpreadOwnedPlacement(int slot);
 bool CoopSpreadApprovedPlacement(int ownersMask);
 // Opt-in original group-placement proof, using each original group’s legal entry anchor.
 bool CoopGroupApprovedPlacement(int ownersMask);
+// Original prebattle legal entry anchors, limited to each member's own
+// insertion side; no enemy or concealed tactical state is exported.
+struct CoopPlacementOfferRow {int owner,profile,group,side;GridNo current;std::vector<GridNo> choices;};
+struct CoopPlacementSelection {int owner,profile;GridNo grid;};
+bool CoopPrepareManualPlacement(int ownersMask,std::vector<CoopPlacementOfferRow>& rows);
+bool CoopApplyManualPlacement(int ownersMask,const std::vector<CoopPlacementSelection>& selection);
+
 
 void HandleTacticalPlacementClicksInOverheadMap(INT32 reason);
 

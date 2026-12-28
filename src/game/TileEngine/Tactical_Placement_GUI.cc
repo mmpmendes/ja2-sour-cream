@@ -701,6 +701,96 @@ bool CoopGroupApprovedPlacement(int ownersMask)
     return true;
 }
 
+
+// The original placement screen already exposes each incoming merc's
+// insertion side. Only export the legal primary edgepoints of that side.
+static const std::vector<INT16>* CoopPlacementEdgepoints(UINT8 side)
+{
+    switch(side){
+        case INSERTION_CODE_NORTH:return &gps1stNorthEdgepointArray;
+        case INSERTION_CODE_EAST:return &gps1stEastEdgepointArray;
+        case INSERTION_CODE_SOUTH:return &gps1stSouthEdgepointArray;
+        case INSERTION_CODE_WEST:return &gps1stWestEdgepointArray;
+        default:return nullptr;
+    }
+}
+
+static bool CoopPlacementParticipants(int ownersMask)
+{
+    if(!CoopGroupOwner::enabled||!gfTacticalPlacementGUIActive||ownersMask<=0||giPlacements<=0||giPlacements>20||
+        !iTPButtons[SPREAD_BUTTON]||!iTPButtons[SPREAD_BUTTON]->Enabled())return false;
+    int mask=0;
+    for(int i=0;i<giPlacements;++i){
+        const auto* s=gMercPlacement[i].pSoldier;
+        if(!s||!s->ubGroupID||!CoopPlacementEdgepoints(gMercPlacement[i].ubStrategicInsertionCode))return false;
+        const int slot=CoopGroupOwner::owner(s->ubProfile);
+        if(slot<1||slot>10)return false;
+        mask|=1<<(slot-1);
+    }
+    return mask==ownersMask;
+}
+
+bool CoopPrepareManualPlacement(int ownersMask,std::vector<CoopPlacementOfferRow>& rows)
+{
+    if(!CoopPlacementParticipants(ownersMask))return false;
+    // The original random placement supplies an initial legal anchor for
+    // every member, before each owner makes their explicit final choices.
+    SpreadPlacementsCallback(iTPButtons[SPREAD_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+    rows.clear();
+    for(int i=0;i<giPlacements;++i){
+        const auto& m=gMercPlacement[i];const auto* s=m.pSoldier;
+        const auto* edges=CoopPlacementEdgepoints(m.ubStrategicInsertionCode);
+        if(!m.fPlaced||!edges||edges->empty())return false;
+        CoopPlacementOfferRow row{CoopGroupOwner::owner(s->ubProfile),s->ubProfile,s->ubGroupID,m.ubStrategicInsertionCode,
+            static_cast<GridNo>(s->usStrategicInsertionData),{}};
+        for(const auto grid:*edges){
+            if(grid<0||grid>=WORLD_MAX)return false;
+            bool duplicate=false;for(const auto prior:row.choices)if(prior==grid){duplicate=true;break;}
+            if(!duplicate)row.choices.push_back(grid);
+        }
+        bool currentLegal=false;for(const auto grid:row.choices)if(grid==row.current){currentLegal=true;break;}
+        if(!currentLegal)return false;
+        rows.push_back(std::move(row));
+    }
+    return rows.size()==static_cast<size_t>(giPlacements);
+}
+
+bool CoopApplyManualPlacement(int ownersMask,const std::vector<CoopPlacementSelection>& selection)
+{
+    if(!CoopPlacementParticipants(ownersMask)||selection.size()!=static_cast<size_t>(giPlacements))return false;
+    std::vector<std::pair<MERCPLACEMENT*,GridNo>> proposed;
+    bool valid=true;
+    BeginMapEdgepointSearch();
+    for(int i=0;i<giPlacements;++i){
+        auto& m=gMercPlacement[i];auto* s=m.pSoldier;
+        const int owner=CoopGroupOwner::owner(s->ubProfile);
+        const CoopPlacementSelection* chosen=nullptr;
+        for(const auto& item:selection)if(item.profile==s->ubProfile){if(chosen||item.owner!=owner){valid=false;break;}chosen=&item;}
+        if(!valid||!chosen){valid=false;break;}
+        const auto* edges=CoopPlacementEdgepoints(m.ubStrategicInsertionCode);
+        bool legal=false;if(edges)for(const auto grid:*edges)if(grid==chosen->grid){legal=true;break;}
+        if(!legal){valid=false;break;}
+        const auto grid=SearchForClosestPrimaryMapEdgepoint(chosen->grid,m.ubStrategicInsertionCode);
+        if(grid==NOWHERE){valid=false;break;}
+        proposed.emplace_back(&m,grid);
+    }
+    EndMapEdgepointSearch();
+    if(!valid||proposed.size()!=selection.size())return false;
+    for(const auto& e:proposed){
+        e.first->pSoldier->usStrategicInsertionData=e.second;
+        e.first->pSoldier->ubStrategicInsertionCode=INSERTION_CODE_GRIDNO;
+        PutDownMercPiece(*e.first);
+    }
+    for(int i=0;i<giPlacements;++i){
+        if(!gMercPlacement[i].fPlaced||!gMercPlacement[i].pSoldier->bInSector)return false;
+        for(int j=0;j<i;++j)if(gMercPlacement[i].pSoldier->sGridNo==gMercPlacement[j].pSoldier->sGridNo)return false;
+    }
+    EnsureDoneButtonStatus();
+    if(!gfEveryonePlaced||!iTPButtons[DONE_BUTTON]||!iTPButtons[DONE_BUTTON]->Enabled())return false;
+    DoneOverheadPlacementClickCallback(iTPButtons[DONE_BUTTON],MSYS_CALLBACK_REASON_POINTER_UP);
+    return true;
+}
+
 bool CoopSpreadOwnedPlacement(int slot)
 {
     return slot>=1&&slot<=10&&CoopSpreadApprovedPlacement(1<<(slot-1));

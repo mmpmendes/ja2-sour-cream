@@ -946,7 +946,7 @@ struct CoopSessionProof {
             std::filesystem::rename(temp,dir/base);lastTactical[i]=value;tacticalSave[i]=saveSeq;tacticalRoster[i]=rosterRevision;
         }
     }
-    struct BattleEntry {uint64_t seq;int slot,profile,ownersMask;uint32_t world;int32_t balance;SGPSector sector;Clock::time_point started;bool placed=false;bool autoResolve=false;int autoResult=0;};
+    struct BattleEntry {uint64_t seq;int slot,profile,ownersMask;uint32_t world;int32_t balance;SGPSector sector;Clock::time_point started;bool placed=false;bool autoResolve=false;int autoResult=0;bool placementOffered=false;};
     std::optional<BattleEntry> battleEntry;
     int battleOwnersMask() const {
         if(!gfPreBattleInterfaceActive||!gpBattleGroup)return 0;
@@ -994,6 +994,29 @@ struct CoopSessionProof {
                 std::filesystem::rename(temp,target);battleEntry.reset();pendingSave=false;commandResult(seq,"applied");publish("paused");return 1;
             }
             publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return 0;
+        }
+        if(gfTacticalPlacementGUIActive&&!m.placed&&std::getenv("SC13_SESSION_MANUAL_PLACEMENT_PROOF")){
+            // Bound, explicitly confirmed original placement. Wait for all
+            // participating owners without a turn timer or strategic time.
+            if(!m.placementOffered){
+                std::vector<CoopPlacementOfferRow> rows;
+                if(!CoopPrepareManualPlacement(m.ownersMask,rows)){std::ofstream(dir/"error")<<"original manual placement offer refused\n";requestGameExit();return 1;}
+                auto tmp=dir/"placement-view.tmp";std::ofstream out(tmp);
+                out<<"placement-1 "<<m.seq<<' '<<saveSeq<<' '<<m.world<<' '<<m.ownersMask<<' '<<rows.size()<<'\n';
+                for(const auto& row:rows){out<<row.owner<<' '<<row.profile<<' '<<row.group<<' '<<row.side<<' '<<row.current<<' '<<row.choices.size();for(const auto grid:row.choices)out<<' '<<grid;out<<'\n';}
+                out.close();if(!out){std::ofstream(dir/"error")<<"original placement offer write failed\n";requestGameExit();return 1;}
+                std::filesystem::rename(tmp,dir/"placement-view");m.placementOffered=true;
+            }
+            m.started=Clock::now();
+            std::ifstream in(dir/"placement-choice");std::string tag,extra;uint64_t seq;int count;
+            if(in>>tag>>seq>>count){
+                std::vector<CoopPlacementSelection> selections;
+                bool valid=tag=="placement-choice-1"&&seq==m.seq&&count>=1&&count<=20;
+                for(int i=0;valid&&i<count;++i){int slot,profile,grid;if(!(in>>slot>>profile>>grid)||slot<1||slot>10||profile<0||profile>=NUM_PROFILES||grid<0||grid>=WORLD_MAX){valid=false;break;}selections.push_back({slot,profile,static_cast<GridNo>(grid)});}
+                if(!valid||(in>>extra)||!CoopApplyManualPlacement(m.ownersMask,selections)){std::ofstream(dir/"error")<<"original manual placement decision refused\n";requestGameExit();return 1;}
+                std::filesystem::remove(dir/"placement-choice");std::filesystem::remove(dir/"placement-view");m.placed=true;
+                SLOGI("SC13 original manual placement confirmed for all participating owners");
+            }else{publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return 1;}
         }
         if(gfTacticalPlacementGUIActive&&!m.placed){
             const bool groupPlacement=std::getenv("SC13_SESSION_GROUP_PLACEMENT_PROOF")!=nullptr;
