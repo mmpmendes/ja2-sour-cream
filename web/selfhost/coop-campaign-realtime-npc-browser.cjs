@@ -17,6 +17,10 @@ const decode=h=>Buffer.from(h==='-'?'':h,'hex').toString('utf8');
   await Promise.all(pages.map(p=>p.waitForFunction(m=>{const s=window.coopReplica.get();return s.generation===m.generation&&s.world===m.world&&s.hostile!==m.peaceful&&!s.round&&s.lastDraw&&s.realtimeNpcEnabled&&!s.error;},{...manifest,peaceful},{timeout:45000})));
   const initial=await Promise.all(pages.map(view));
   assert(initial.every(s=>s.state.privates.every(p=>p.life>=15&&p.condition.bleeding===0)));
+  if(process.env.SOURCREAM_COOP_INTEGRATED_NPC_OBSERVE_ONLY==='1'){
+   assert(peaceful);for(const [i,page] of pages.entries())await page.locator('#canvas').screenshot({path:artifact+'/player-'+(i+1)+'-view.png'});
+   fs.writeFileSync(artifact+'/integrated-resume-final.json',JSON.stringify({generation:initial[0].generation,epoch:initial[0].epoch,world:manifest.world,observeOnly:true,states:initial}));console.log('PASS original authenticated peaceful observations without game action');return;
+  }
   const npcName=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_NPC_TARGET??'Pacos',giveLetter=process.env.SOURCREAM_COOP_INTEGRATED_REALTIME_NPC_LETTER==='1';
   const contact=s=>s.state?.actors.find(a=>a.owner===0&&a.team===4&&decode(a.name)===npcName);
   const start=peaceful&&giveLetter?initial.find(s=>s.state.privates.some(p=>p.inventory.some(i=>i.item===227&&i.count===1))):initial.find(s=>contact(s));assert(start,'No authorized original quest actor');
