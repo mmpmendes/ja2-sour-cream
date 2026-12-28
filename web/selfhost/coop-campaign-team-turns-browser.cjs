@@ -241,6 +241,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(allowRealtime&&careful&&!initial[0].round);
    const max=Number(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_STEPS??4);assert(Number.isInteger(max)&&max>=1&&max<=12);
    const stableGuided=process.env.SOURCREAM_COOP_INTEGRATED_KEEP_STABLE_WOUNDED==='1';
+   const visibleAuto=process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_EXPLORE==='1';
+   if(visibleAuto)assert(stableGuided&&process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_PATH==='1');
+   const visited=new Map(),attempted=new Map(),dist=(a,b)=>Math.max(Math.abs(a%160-b%160),Math.abs(Math.floor(a/160)-Math.floor(b/160)));
+   const seenFor=(m,key)=>{if(!m.has(key))m.set(key,new Set());return m.get(key);};
+   if(visibleAuto&&process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MEMORY){
+    const memory=JSON.parse(fs.readFileSync(process.env.SOURCREAM_COOP_INTEGRATED_VISIBLE_MEMORY,'utf8'));
+    assert.equal(memory.generation,manifest.generation);
+    for(const [key,grids] of memory.visited){assert(/^\d:[0-9,]+$/.test(key)&&Array.isArray(grids)&&grids.every(g=>Number.isInteger(g)&&g>=0&&g<25600));visited.set(key,new Set(grids));}
+   }
    const guidedLife=new Map(initial.flatMap(v=>v.state.privates.map(p=>[v.view+':'+p.profile,p.life])));
    for(let i=0;i<max;i++){
     const ss=await synchronized();await checkRoomMotion(ss);
@@ -254,7 +263,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       const v=await view(page);const canvas=page.locator('#canvas');
       const name='guided-'+i+'-'+s.view+'-'+p.profile+'.png';
       await canvas.screenshot({path:artifact+'/'+name});
-      const box=await canvas.boundingBox();
+      const box=await canvas.boundingBox();let observedTiles=[];
       if(process.env.SOURCREAM_COOP_INTEGRATED_GUIDED_SIGHT==='1'&&await page.locator('#replica-sight').isVisible()){
        // A command receipt and the next fully settled snapshot can arrive
        // separately. Wait briefly for the read-only UI before choosing;
@@ -270,6 +279,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
          assert(Number.isInteger(radius)&&radius>=4&&radius<=11);
          while(radius!==wanted){const next=radius+(radius<wanted?1:-1);await page.keyboard.press(radius<wanted?'=':'-');await page.waitForFunction(n=>document.querySelector('#replica-sight-status').textContent.includes('raio '+n),next);radius=next;}
          await canvas.screenshot({path:artifact+'/'+name.replace('.png','-sight.png')});
+         // These are only the exact cells painted by the player's current End
+         // overlay. No map query, hidden opponent or authoritative path used.
+         if(visibleAuto)observedTiles=await page.evaluate(()=>{
+          const v=window.coopReplica.get(),c=Module.canvas;
+          return Module.FS.readFile('/sc13-v2-ack',{encoding:'utf8'}).split('\n').filter(r=>r.startsWith('C ')).map(r=>{
+           const [grid,colour]=r.split(' ').slice(1).map(Number);
+           if(colour!==5||v.state.actors.some(a=>a.grid===grid))return null;
+           const n=Module._sc13ReplicaV2GridScreen(grid);return n<0?null:{grid,x:(n>>>16)/c.width,y:(n&65535)/c.height};
+          }).filter(Boolean);
+         });
         }
         catch(e){if(e.name!=='TimeoutError')throw e;}
         finally{await page.keyboard.up('End');await page.waitForFunction(()=>window.coopReplica.get().lastDraw?.sightTiles===0,{},{timeout:10000});}
@@ -280,11 +299,34 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
       // external player cannot invent a grid or inspect hidden locks.
       const doors=await page.locator('#replica-door-label').isVisible()?await page.locator('#replica-door option').evaluateAll(options=>options.map(o=>({id:Number(o.value),label:o.textContent}))):[];
       const visibleGround=await page.evaluate(()=>{const s=window.coopReplica.get(),c=document.querySelector('#canvas');return (s.state.ground??[]).map(g=>{const n=Module._sc13ReplicaV2GridScreen(g.grid);return n<0?null:{...g,x:(n>>>16)/c.width,y:(n&65535)/c.height};}).filter(Boolean);});
-      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,lookEnabled:await page.locator('#replica-look').isVisible()&&await page.locator('#replica-look').isEnabled(),doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
+      available.push({view:s.view,profile:p.profile,filename:name,width:box.width,height:box.height,grid:own(v,p.profile).grid,doors,...(visibleAuto?{observedTiles,sector:v.state.sector.join(',')}:{}),lookEnabled:await page.locator('#replica-look').isVisible()&&await page.locator('#replica-look').isEnabled(),doorButton:doors.length?{text:await page.locator('#replica-door-use').textContent(),enabled:await page.locator('#replica-door-use').isEnabled()}:null,visibleGround,teamEnabled:await page.locator("#replica-team-walk").isVisible()&&await page.locator("#replica-team-walk").isEnabled(),waitEnabled:await page.locator("#replica-battle-wait").isVisible()&&await page.locator("#replica-battle-wait").isEnabled()});
      }
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-ready.json',JSON.stringify({generation:ss[0].generation,available}));
     const choicePath=artifact+'/guided-'+i+'-choice.json',until=Date.now()+150000;
+    if(visibleAuto){
+     const choices=[];
+     for(const a of available){
+      const key=a.view+':'+a.sector,seen=seenFor(visited,key),tried=seenFor(attempted,key);seen.add(a.grid);
+      for(const cell of a.observedTiles){
+       const step=dist(a.grid,cell.grid);
+       if(step<2||step>6||tried.has(cell.grid)||seen.has(cell.grid)||cell.x<0||cell.x>=1||cell.y<0||cell.y>=1)continue;
+       // Use only prior own observed positions, never the map or enemies.
+       const novelty=Math.min(...[...seen].map(g=>dist(g,cell.grid)));
+       choices.push({a,cell,key,score:novelty*10+step});
+      }
+     }
+     // Alternate the two authorised views when possible. Within each view
+     // prioritise the player's own healthy IMP, not their medical support.
+     // Fall back only to another eligible own actor if the IMP cannot explore.
+     const nextView=(i%2)+1,imp=new Map(ss.map(v=>[v.view,v.profile]));
+     choices.sort((a,b)=>Number(b.a.view===nextView)-Number(a.a.view===nextView)||
+      Number(b.a.profile===imp.get(b.a.view))-Number(a.a.profile===imp.get(a.a.view))||
+      b.score-a.score||a.a.view-b.a.view||a.a.profile-b.a.profile||a.cell.grid-b.cell.grid);
+     if(!choices.length)break;
+     const pick=choices[0];seenFor(attempted,pick.key).add(pick.cell.grid);
+     fs.writeFileSync(choicePath,JSON.stringify({view:pick.a.view,profile:pick.a.profile,x:pick.cell.x,y:pick.cell.y,visibleGrid:pick.cell.grid}));
+    }
     while(!fs.existsSync(choicePath)&&Date.now()<until)await sleep(250);
     if(!fs.existsSync(choicePath))break;
     const c=JSON.parse(fs.readFileSync(choicePath,'utf8'));if(c.stop===true)break;
@@ -408,6 +450,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      if(result?.lastCommand.result==='applied'){realtimeMoves++;walks++;}
     }
     fs.writeFileSync(artifact+'/guided-'+i+'-result.json',JSON.stringify({generation:result?.generation??v.generation,result:result?.lastCommand??null}));
+    if(visibleAuto&&result?.lastCommand.result==='applied')seenFor(visited,offered.view+':'+offered.sector).add(own(result,c.profile).grid);
+   }
+   if(visibleAuto){
+    const ss=await synchronized();
+    fs.writeFileSync(artifact+'/guided-visible-memory.json',JSON.stringify({generation:ss[0].generation,visited:[...visited].map(([key,v])=>[key,[...v]])}));
    }
   }
   const stealthOnly=process.env.SOURCREAM_COOP_INTEGRATED_STEALTH_ALL_CASE==='1';let stealthChanges=0;
