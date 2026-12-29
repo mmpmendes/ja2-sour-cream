@@ -137,6 +137,10 @@ sealed partial class CoopLobby
                     if(!tacticalViews.TryGetValue(account,out var combatView)||combatView.Sector==null||request.Rev!=combatView.Rev||combatView.Save!=lastSave||combatView.RosterRev!=currentRoster?.Revision)return new(request.RequestId,"stale-view",generation);
                     var actor=combatView.Actors.SingleOrDefault(x=>x.Id==request.Actor&&x.Owner==player.Slot);var personal=combatView.Privates?.SingleOrDefault(x=>x.Profile==request.Actor);
                     if(actor==null||personal==null)return new(request.RequestId,"forbidden",generation);
+                    // The original MakeSoldierTurn treats its present
+                    // direction as a no-op; reject before starting a worker
+                    // command, without consuming AP or creating a checkpoint.
+                    if(IsLookAction(request.Action)&&(request.Grid is not int lookTarget||lookTarget==actor.Grid||OriginalLookDirection(actor.Grid,lookTarget)==actor.Direction))return new(request.RequestId,"unavailable",generation);
                     if(request.Action=="look"&&(personal.Condition is not {} lookActor||!lookActor.Available||lookActor.Servicing||actor.Level!=0||combatView.Sector is not [_,_,0]||request.Grid is not int lookGrid||Math.Max(Math.Abs(lookGrid%160-actor.Grid%160),Math.Abs(lookGrid/160-actor.Grid/160))!=1))return new(request.RequestId,"unavailable",generation);
                     if(request.Action=="battle-wait"&&(turnBased||personal.Condition is not {} waitActor||!waitActor.Available||waitActor.Servicing))return new(request.RequestId,"unavailable",generation);
                     TacticalDoor? priorDoor=null;

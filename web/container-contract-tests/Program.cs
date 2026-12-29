@@ -111,6 +111,55 @@ var cmdType=lobby.GetNestedType("CommandRequest",BindingFlags.NonPublic)!;
 var pendingType=lobby.GetNestedType("PendingCommand",BindingFlags.NonPublic)!;
 var planType=lobby.GetNestedType("CombatPlan",BindingFlags.NonPublic)!;
 var combatReceiptType=lobby.GetNestedType("CombatReceipt",BindingFlags.NonPublic)!;
+var lookDirection=lobby.GetMethod("OriginalLookDirection",StaticPrivate)!;
+int Dir(int from,int to)=>(int)Call(lookDirection,from,to)!;
+Pass("eight original atan8 octants and near-octant boundaries",()=>{
+    const int g=15282;
+    int[] offsets=[-160,-159,1,161,160,159,-1,-161];
+    Check(offsets.Select(off=>Dir(g,g+off)).SequenceEqual(Enumerable.Range(0,8)),"original directions differ");
+    Check(Dir(g,g-160+2)==1&&Dir(g,g-160+3)==2,"original nearest-octant rounding differs");
+    Check(Dir(g,g+160-2)==5&&Dir(g,g+160-3)==6,"negative original angle rounding differs");
+});
+Reject("look direction rejects same grid",()=>Dir(15282,15282));
+Reject("look direction rejects invalid world grid",()=>Dir(15282,25600));
+var validateLook=lobby.GetMethod("ValidateCombatLookFrame",StaticPrivate)!;
+var validateActionAP=lobby.GetMethod("ValidateCombatActionAP",StaticPrivate)!;
+object LookRoster(long save=5,long rev=7,int x=9)=>Call(parseRoster,$"roster-1 {rev} {save}\n165 1 imp active 80 90 70 {x} 1 0 0 1 0\n166 2 imp active 80 90 70 {x} 1 0 0 2 0\n")!;
+object LookFrame(int direction=2,int ap=8,int grid=15282,int height=6,long save=5,long rev=3,long rosterRev=7,int view=1,int sector=9){
+    var rows=$"{rev} v2 {save} {rosterRev} {sector} 1 0\nA 165 1 0 0 {grid} 825 955 {direction} 0 1 {height} 0 1 200 41 42 43 44 45\nA 166 2 0 0 15283 825 955 1 0 1 6 0 1 200 41 42 43 44 45\nP {(view==1?165:166)} 80 {ap}\n";
+    return Call(parseTactical,rows,Owner(view,view==1?165:166),LookRoster(save,rosterRev,sector),save,true,true,false,false,false,false,false,true,true,true,true,false)!;
+}
+object LookPlan(bool turnBased=true)=>Activator.CreateInstance(planType,new object?[]{FirstForLook(enabled,"Actors"),FirstForLook(enabled,"Privates"),123u,turnBased,null,null,null,null,null})!;
+object FirstForLook(object frame,string prop)=>((System.Collections.IEnumerable)frame.GetType().GetProperty(prop)!.GetValue(frame)!).Cast<object>().First();
+object LookReceipt(int target=15283,int ap=8,int profile=165,int grid=15282,int height=6,uint world=123)=>Activator.CreateInstance(combatReceiptType,new object?[]{profile,"combat-look",target,15282,8,6,grid,ap,height,"complete",world})!;
+void LookProof(object frame,object receipt,long save=5,long priorRev=2,object? prior=null,object? roster=null,object? plan=null,object? lifecycle=null)=>Call(validateLook,plan??LookPlan(),receipt,frame,prior??LookRoster(4,6),roster??LookRoster(),lifecycle??LookRoster(5,1),save,priorRev);
+Pass("combat look native free rotation admitted only with exact owned frame",()=>LookProof(LookFrame(),LookReceipt()));
+Pass("combat look native paid rotation and AP match admitted",()=>LookProof(LookFrame(ap:7),LookReceipt(ap:7)));
+Reject("combat look rejects no-op unchanged direction",()=>LookProof(LookFrame(direction:1),LookReceipt(target:15123)));
+Reject("combat look rejects an unchanged frame for different target",()=>LookProof(LookFrame(direction:1),LookReceipt()));
+Reject("combat look rejects wrong direction",()=>LookProof(LookFrame(direction:6),LookReceipt()));
+Reject("combat look rejects AP gain",()=>LookProof(LookFrame(ap:9),LookReceipt(ap:9)));
+Reject("combat look rejects contradictory frame AP",()=>LookProof(LookFrame(ap:7),LookReceipt(ap:8)));
+Reject("combat look rejects moved frame",()=>LookProof(LookFrame(grid:15283),LookReceipt()));
+Reject("combat look rejects moved receipt",()=>LookProof(LookFrame(grid:15283),LookReceipt(grid:15283)));
+Reject("combat look rejects posture change",()=>LookProof(LookFrame(height:3),LookReceipt(height:3)));
+Reject("combat look rejects foreign receipt actor",()=>LookProof(LookFrame(),LookReceipt(profile:166)));
+Reject("combat look rejects foreign projection",()=>LookProof(LookFrame(view:2),LookReceipt()));
+Reject("combat look rejects stale checkpoint projection",()=>LookProof(LookFrame(save:4),LookReceipt()));
+Reject("combat look rejects old projection revision",()=>LookProof(LookFrame(rev:2),LookReceipt()));
+Reject("combat look rejects wrong roster revision",()=>LookProof(LookFrame(rosterRev:8),LookReceipt()));
+Reject("combat look rejects wrong prior checkpoint",()=>LookProof(LookFrame(),LookReceipt(),prior:LookRoster(3)));
+Reject("combat look rejects non-advancing published roster revision",()=>LookProof(LookFrame(),LookReceipt(),prior:LookRoster(4,7)));
+Reject("combat look rejects published roster not reconciled to immutable lifecycle",()=>LookProof(LookFrame(),LookReceipt(),lifecycle:LookRoster(5,1,10)));
+Reject("combat look rejects wrong immutable lifecycle save or revision",()=>LookProof(LookFrame(),LookReceipt(),lifecycle:LookRoster(4,1)));
+Reject("combat look rejects wrong immutable lifecycle revision",()=>LookProof(LookFrame(),LookReceipt(),lifecycle:LookRoster(5,2)));
+Reject("combat look rejects sector change",()=>LookProof(LookFrame(sector:10),LookReceipt(),roster:LookRoster(x:10)));
+Reject("combat look rejects clock mismatch",()=>LookProof(LookFrame(),LookReceipt(world:124)));
+Reject("combat look rejects non-turn plan",()=>LookProof(LookFrame(),LookReceipt(),plan:LookPlan(false)));
+foreach(var kind in new[]{"combat-walk","combat-crouch","combat-prone","combat-contact","combat-reload","combat-door-open","combat-container-open","combat-container-pickup"}){
+    Reject($"unchanged combat AP still rejected for {kind}",()=>Call(validateActionAP,kind,"complete",true,8,8));
+    Pass($"paid original combat action still accepted for {kind}",()=>Call(validateActionAP,kind,"complete",true,8,7));
+}
 const BindingFlags InstancePrivate=BindingFlags.Instance|BindingFlags.NonPublic;
 object? Invoke(object o,string method,params object?[] args){try{return lobby.GetMethod(method,InstancePrivate)!.Invoke(o,args);}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}}
 object MakeRequest(string rid,int target=865,long generation=4,long epoch=2,int actor=165)=>Activator.CreateInstance(cmdType,new object?[]{epoch,rid,2L,actor,"container-open",target,null,null,null,null,null,null,generation,null,null,null,null})!;
@@ -174,6 +223,17 @@ try{
         var request=Activator.CreateInstance(cmdType,new object?[]{epoch,Guid.NewGuid().ToString("N"),revision,actor,"look",grid,null,null,null,null,null,null,generation,null,null,null,null})!;
         try{return (string)Get(workerType.GetMethod("Submit")!.Invoke(worker,new[]{(object)account,request})!,"Result");}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}
     }
+    string CombatLookSubmit(string account="owner1",int actor=165,int grid=15123,long epoch=2,long generation=5,long revision=2,uint round=1){
+        var request=Activator.CreateInstance(cmdType,new object?[]{epoch,Guid.NewGuid().ToString("N"),revision,actor,"combat-look",grid,null,null,null,1u,round,0u,generation,false,null,null,null})!;
+        try{return (string)Get(workerType.GetMethod("Submit")!.Invoke(worker,new[]{(object)account,request})!,"Result");}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}
+    }
+    Pass("combat look rejects same original direction and same grid without ledger or worker",()=>{
+        var before=Scalar("SELECT count(*) FROM session_command");
+        Check(CombatLookSubmit()=="unavailable"&&CombatLookSubmit(grid:15282)=="unavailable","look no-op admitted");
+        Check(Scalar("SELECT count(*) FROM session_command").Equals(before)&&Scalar("SELECT dirty FROM session_runtime").Equals(0L)&&workerType.GetField("pendingCommand",InstancePrivate)!.GetValue(worker)==null,"no-op created pending command");
+    });
+    Pass("combat look rejects wrong owner and turn",()=>Check(CombatLookSubmit(account:"owner2",actor:166)=="forbidden"&&CombatLookSubmit(actor:166)=="forbidden","foreign look accepted"));
+    Pass("combat look rejects stale epoch, generation, round and frame",()=>Check(CombatLookSubmit(epoch:1)=="stale-epoch"&&CombatLookSubmit(generation:4)=="stale-view"&&CombatLookSubmit(round:2)=="stale-view"&&CombatLookSubmit(revision:1)=="stale-view","stale look accepted"));
     Pass("peaceful look is refused during actual combat",()=>Check(LookSubmit()=="stale-view","peaceful look admitted in combat"));
     var savedRound=workerType.GetField("currentRound",InstancePrivate)!.GetValue(worker);
     var savedEncounter=workerType.GetField("currentEncounter",InstancePrivate)!.GetValue(worker);

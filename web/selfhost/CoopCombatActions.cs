@@ -25,6 +25,48 @@ sealed partial class CoopLobby
     static bool IsContactAction(string? action)=>action=="combat-contact";
     static bool IsCombatWalk(string? action)=>action is "combat-walk" or "battle-walk";
     static bool IsLookAction(string? action)=>action is "look" or "combat-look" or "battle-look";
+    // Same conversion as original GetDirectionToGridNoFromGridNo/atan8:
+    // world columns 160, screen Y is inverted, nearest 45 degree octant.
+    // A same-grid click is not a turn and is rejected before this helper.
+    static int OriginalLookDirection(int from,int to)
+    {
+        if(from is <0 or >25599||to is <0 or >25599||from==to)throw new InvalidDataException("Invalid original look target.");
+        double theta=Math.Atan2(from/160-to/160,to%160-from%160);
+        if(theta<0)theta+=2*Math.PI;
+        int octant=(int)((8*theta+Math.PI)/(2*Math.PI))%8;
+        return (10-octant)%8; // E, NE, N, NW, W, SW, S, SE
+    }
+    static void ValidateCombatActionAP(string kind,string outcome,bool turnBased,int beforeAP,int afterAP)
+    {
+        // A completed combat-look is allowed to cost zero ONLY after
+        // ValidateCombatLookFrame proves the actual original rotation.
+        if(turnBased&&kind!="combat-look"&&!IsEquipAction(kind)&&!IsAidAction(kind)&&!IsAidCancel(kind)&&!IsPathStop(kind)&&!IsStealthAction(kind)&&outcome=="complete"&&afterAP>=beforeAP)
+            throw new InvalidDataException("Original action consumed no AP.");
+    }
+    static void ValidateCombatLookFrame(CombatPlan plan,CombatReceipt receipt,TacticalFrame frame,RosterFrame priorRoster,RosterFrame roster,RosterFrame lifecycle,long save,long priorRevision)
+    {
+        // The original native callback rejects unchanged directions and
+        // insufficient AP. Its turn event sometimes suppresses AP charge
+        // (e.g. original animation flags or fDontChargeTurningAPs). Prove
+        // the committed post-turn OWN projection, rather than invent a
+        // charge or accept any unchanged or mismatching frame.
+        var before=plan.Actor;
+        if(!plan.TurnBased||receipt.Kind!="combat-look"||receipt.Outcome!="complete"||receipt.Profile!=before.Id||before.Owner is <1 or >2||before.Team!=0||
+           plan.Private.Profile!=before.Id||receipt.BeforeGrid!=before.Grid||receipt.BeforeHeight!=before.Height||receipt.BeforeAP!=plan.Private.Ap||
+           receipt.AfterGrid!=receipt.BeforeGrid||receipt.AfterHeight!=receipt.BeforeHeight||receipt.AfterAP>receipt.BeforeAP||receipt.World!=plan.World||
+           save<=0||priorRoster.Save!=save-1||roster.Save!=save||roster.Revision<=priorRoster.Revision||lifecycle.Save!=save||lifecycle.Revision!=1||frame.Save!=save||frame.RosterRev!=roster.Revision||frame.Rev<=priorRevision||frame.View!=before.Owner)
+            throw new InvalidDataException("Original combat look checkpoint mismatch.");
+        var expected=OriginalLookDirection(before.Grid,receipt.Target);
+        var previousMember=priorRoster.Members.SingleOrDefault(x=>x.Profile==before.Id&&x.Slot==before.Owner&&x.State=="active"&&!x.Between);
+        var member=roster.Members.SingleOrDefault(x=>x.Profile==before.Id&&x.Slot==before.Owner&&x.State=="active"&&!x.Between);
+        var savedMember=lifecycle.Members.SingleOrDefault(x=>x.Profile==before.Id&&x.Slot==before.Owner&&x.State=="active"&&!x.Between);
+        var actor=frame.Actors.SingleOrDefault(x=>x.Id==before.Id&&x.Owner==before.Owner&&x.Team==0);
+        var own=frame.Privates?.SingleOrDefault(x=>x.Profile==before.Id);
+        if(expected==before.Direction||previousMember==null||member==null||savedMember!=member||member.X!=previousMember.X||member.Y!=previousMember.Y||member.Z!=previousMember.Z||
+           frame.Sector is not [var x,var y,var z]||x!=member.X||y!=member.Y||z!=member.Z||actor==null||own==null||actor.Direction!=expected||
+           actor.Grid!=receipt.AfterGrid||actor.Height!=receipt.AfterHeight||actor.Level!=before.Level||own.Ap!=receipt.AfterAP)
+            throw new InvalidDataException("Original combat look did not establish the requested owned direction.");
+    }
     void CreateCombatActionLedger(SqliteConnection c)=>Cmd(c,null,"""
         CREATE TABLE IF NOT EXISTS coop_combat_action(
           campaign_id TEXT NOT NULL,account_id TEXT NOT NULL,request_id TEXT NOT NULL,
@@ -82,7 +124,28 @@ sealed partial class CoopLobby
                 if(IsLookAction(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||r.AfterHeight!=r.BeforeHeight||r.AfterAP>r.BeforeAP))throw new InvalidDataException("Original look action changed position or gained AP.");
                 if(IsAidAction(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||plan.TurnBased&&r.AfterAP>r.BeforeAP))throw new InvalidDataException("Original adjacent aid moved or gained AP.");
                 if(IsAidCancel(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||r.AfterAP!=r.BeforeAP))throw new InvalidDataException("Original aid cancellation changed grid or AP.");
-                if(plan.TurnBased&&!IsEquipAction(r.Kind)&&!IsAidAction(r.Kind)&&!IsAidCancel(r.Kind)&&!IsPathStop(r.Kind)&&!IsStealthAction(r.Kind)&&r.Outcome=="complete"&&r.AfterAP>=r.BeforeAP)throw new InvalidDataException("Original action consumed no AP.");
+                if(r.Kind=="combat-look"&&r.Outcome=="complete"){
+                    if(!multiTracking||life==null||currentRoster is not {} priorRoster)throw new InvalidDataException("Missing original combat look roster.");
+                    var profile=profiles.SingleOrDefault(x=>x.Account==p.Account&&x.Slot==plan.Actor.Owner)??throw new InvalidDataException("Missing original combat look owner.");
+                    // The native worker publishes tactical frames before
+                    // publishing status for the completed save. Parse only
+                    // the owning player's current projection, bound to that
+                    // exact save/roster, before accepting the checkpoint.
+                    var path=new FileInfo(Path.Combine(ipc,$"tactical-{profile.Slot}"));
+                    if(!path.Exists||path.LinkTarget!=null||path.Length is <=0 or >65536)throw new InvalidDataException("Missing original combat look frame.");
+                    // Lifecycle checkpoint has fixed revision 1. The
+                    // simultaneously published roster has the actual live
+                    // revision; bind it to the immutable lifecycle member
+                    // and to the exact save before decoding this frame.
+                    var rosterPath=new FileInfo(Path.Combine(ipc,"roster"));
+                    if(!rosterPath.Exists||rosterPath.LinkTarget!=null||rosterPath.Length is <=0 or >16384)throw new InvalidDataException("Missing original combat look published roster.");
+                    var rosterText=File.ReadAllText(rosterPath.FullName);
+                    if(moveTracking&&!rosterText.StartsWith("roster-2 ",StringComparison.Ordinal))throw new InvalidDataException("Missing original combat look route roster.");
+                    var publishedRoster=ParseRoster(rosterText);
+                    var frame=ParseTacticalMulti(File.ReadAllText(path.FullName),profile,publishedRoster,save,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking)??throw new InvalidDataException("Stale original combat look frame.");
+                    ValidateCombatLookFrame(plan,r,frame,priorRoster,publishedRoster,life.Frame,save,p.Request.Rev);
+                }
+                ValidateCombatActionAP(r.Kind,r.Outcome,plan.TurnBased,r.BeforeAP,r.AfterAP);
             }
             if(IsStealthAction(r.Kind)&&(!stealthTracking||plan.Private.Condition?.Stealth is not bool priorStealth||priorStealth==StealthDesired(r.Kind)||r.Outcome!="complete"||r.BeforeGrid!=r.AfterGrid||r.BeforeAP!=r.AfterAP||r.BeforeHeight!=r.AfterHeight))
                 throw new InvalidDataException("Invalid original stealth receipt.");
