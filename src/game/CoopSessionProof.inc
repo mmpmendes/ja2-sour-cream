@@ -1202,10 +1202,11 @@ struct CoopSessionProof {
         return base&&base->sGridNo==grid?int(bool(base->fFlags&STRUCTURE_OPEN)):-1;
     }
     static bool isStealthAction(const std::string& kind) {return kind=="combat-stealth-on"||kind=="combat-stealth-off"||kind=="battle-stealth-on"||kind=="battle-stealth-off";}
-    static bool isLookAction(const std::string& kind) {return kind=="combat-look"||kind=="battle-look";}
+    static bool isLookAction(const std::string& kind) {return kind=="look"||kind=="combat-look"||kind=="battle-look";}
+    struct PeacefulLookState {int balance;std::string items,roster,others;};
     struct CombatAction {
         int slot,profile,target,beforeGrid,beforeAP,beforeHeight;std::string kind;
-        uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;std::optional<ContainerPickupState> containerPickup{};
+        uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;std::optional<ContainerPickupState> containerPickup{};std::optional<PeacefulLookState> peacefulLook{};
     };
     struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;};
     std::optional<TurnAction> turnAction;
@@ -1229,7 +1230,7 @@ struct CoopSessionProof {
     bool startCombatAction(uint64_t seq,int slot,int profile,uint64_t rev,const std::string& kind,int target,int contact,uint32_t expectedEncounter,uint32_t expectedRound,uint32_t expectedIndex,bool interrupt,int gameAim=-1) {
         const auto rejectAid=[&](const char* reason){if(kind=="combat-aid"||kind=="battle-aid")SLOGI("SC13 original first aid unavailable: {}",reason);return false;};
         if((gameAim>=0&&(!gameAimTracking||kind!="combat-contact"||gameAim>REFINE_AIM_5/2))||gameAim< -1||!combatActionsTracking||slot<1||slot>2||profile<0||profile>=NUM_PROFILES||ownerSlot(profile)!=slot||
-           guiCurrentScreen!=GAME_SCREEN||!gfWorldLoaded||(!gTacticalStatus.fEnemyInSector)!=(kind=="container-open"||kind=="container-pickup")||!GamePaused()||
+           guiCurrentScreen!=GAME_SCREEN||!gfWorldLoaded||(!gTacticalStatus.fEnemyInSector)!=(kind=="container-open"||kind=="container-pickup"||kind=="look")||!GamePaused()||
            ARE_IN_FADE_IN()||gfFadeOut||gfInTalkPanel||gTacticalStatus.ubAttackBusyCount>0||
            rev!=tacticalRevision[slot-1]||tacticalSave[slot-1]!=saveSeq||tacticalRoster[slot-1]!=rosterRevision)return rejectAid("scene or projection not ready");
         const bool combat=gTacticalStatus.uiFlags&INCOMBAT;
@@ -1260,7 +1261,11 @@ struct CoopSessionProof {
         if(isLookAction(kind)){
             if(target<0||target>=WORLD_MAX||target==p->sGridNo||p->service_partner||
                GetDirectionFromGridNo(target,p)==p->bDirection||!EnoughPoints(p,GetAPsToLook(p),0,FALSE))return false;
+            const bool peaceful=kind=="look";
+            if(peaceful&&(!safeTacticalMotion()||gWorldSector.z!=0||interrupt||INTERRUPT_QUEUED||p->fNoAPToFinishMove||
+               std::max(std::abs(target%WORLD_COLS-p->sGridNo%WORLD_COLS),std::abs(target/WORLD_COLS-p->sGridNo/WORLD_COLS))!=1))return false;
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            if(peaceful)turnAction->action->peacefulLook=PeacefulLookState{GetCurrentBalance(),inventoryRows(),rosterRows(false),otherTacticalState(profile)};
             SetSelectedMan(p);
             if(!CoopOriginalLookAt(p,target)){turnAction.reset();return false;}
             return true;
@@ -1528,6 +1533,14 @@ struct CoopSessionProof {
                 std::ofstream(dir/"error")<<"container original pickup conservation failed (uncommitted)\n";requestGameExit();return false;
             }
             prior.destination=changed;a.itemAccepted=true;return true;
+        }
+        if(a.kind=="look"){
+            const auto failLook=[&]{std::ofstream(dir/"error")<<"peaceful original look conservation failed (uncommitted)\n";requestGameExit();return false;};
+            if(!a.peacefulLook||!p||!p->bActive||!p->bInSector||p->bLife<OKLIFE||ownerSlot(a.profile)!=a.slot||a.interrupted||!safeTacticalMotion()||INTERRUPT_QUEUED)return failLook();
+            if(p->bTurningFromUI||p->bDirection!=GetDirectionFromGridNo(a.target,p)||!(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)||gTacticalStatus.ubAttackBusyCount>0)return false;
+            const auto& prior=*a.peacefulLook;
+            if(p->sGridNo!=a.beforeGrid||p->bActionPoints!=a.beforeAP||originalDisplayHeight(*p)!=a.beforeHeight||GetCurrentBalance()!=prior.balance||inventoryRows()!=prior.items||rosterRows(false)!=prior.roster||otherTacticalState(a.profile)!=prior.others)return failLook();
+            return true;
         }
         if(!p||!p->bActive||p->bLife<=0)return true;
         if(!p->bInSector||ownerSlot(a.profile)!=a.slot)return false;
@@ -1973,10 +1986,10 @@ struct CoopSessionProof {
         publishOwnViews();
         publishRoster();
         publishVehicleCatalogue();
-        // Do not transmit uncommitted opening/pickup state. The old frame
+        // Do not transmit uncommitted opening/pickup/peaceful-look state. The old frame
         // remains valid while action is pending; publish new B/L/inventory
         // only after original checkpoint and receipt are complete.
-        const bool containerPending=turnAction&&turnAction->action&&(isContainerAction(turnAction->action->kind)||isContainerPickup(turnAction->action->kind));
+        const bool containerPending=turnAction&&turnAction->action&&(isContainerAction(turnAction->action->kind)||isContainerPickup(turnAction->action->kind)||turnAction->action->kind=="look");
         if(!containerPending){publishInventory();publishGround();publishTacticalViews();}
         publishExitOffers();
         publishAim();
@@ -2902,6 +2915,7 @@ struct CoopSessionProof {
     // that exact ground grid is already admitted by the owner's fresh FOV.
     // No item pools, hidden object/lock/trap data, actions or checkpoint.
     bool qaContainerGrid(bool fresh){
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
         const auto* flag=std::getenv("SC13_SESSION_QA_CONTAINER_GRID");
         if(!flag||std::string(flag)!="1"||!containerViewTracking||!fresh||!allPresent||permitted||pendingSave||
            !safeTacticalMotion()||!GamePaused()||gWorldSector!=SGPSector(9,1,0)||GetWorldTotalSeconds()!=111600)return false;
@@ -2965,6 +2979,9 @@ struct CoopSessionProof {
         std::ofstream out(temp);out<<result.str();out.close();
         if(!out)throw std::runtime_error("QA container grid result write failed");
         std::filesystem::rename(temp,dir/"qa-container-grid-result");return true;
+#else
+        (void)fresh; return false;
+#endif
     }
     bool startQADoorView(bool fresh){
         if(!doorViewTracking||!std::getenv("SC13_SESSION_QA_DOOR_VIEW")||!fresh||!allPresent||permitted||pendingSave||
