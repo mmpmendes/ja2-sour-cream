@@ -217,3 +217,40 @@ test('local path preview refuses missing, unseen, discontinuous, looping and tru
  assert.deepEqual(localPathTiles(origin,target,4,[origin+1,origin,target],cells,()=>5),[]);
  assert.deepEqual(localPathTiles(origin,target,4,[origin+1],cells,()=>5),[]);
 });
+
+test('owner container projection is optional, bounded, surface-only and strict',()=>{
+ const frame={...multi,doors:[],rooms:[],remoteGround:true,containers:[{id:865,open:false},{id:866,open:true}]};
+ assert.equal(validateState(frame,165,1),frame);
+ assert.match(encodeFrame(frame,165,1,1,800,900),/B 865 0\nB 866 1\nR 0/);
+ assert(!encodeFrame(multi,165,1,1,800,900).includes('B 865'));
+ for(const bad of [{...frame,view:2},{...frame,sector:[9,1,1]},{...frame,remoteGround:false},
+  {...frame,containers:[{id:865,open:1}]},{...frame,containers:[{id:25600,open:false}]},
+  {...frame,containers:[{id:865,open:false,loot:[1]}]},{...frame,containers:[{id:865,open:false},{id:865,open:true}]},
+  {...frame,containers:Array.from({length:65},(_,id)=>({id,open:false}))},{...frame,doors:[{id:865,open:true}]}])
+  assert.throws(()=>validateState(bad,165,1));
+ assert.throws(()=>encodeFrame(frame,165,1,1,800,900,165,[{id:865,open:true}]),/conflicting/);
+ assert.throws(()=>validateObservation({v:3,kind:'snapshot',view:2,rev:3,epoch:1,generation:4,sector:[9,1,0],actors:[actor(166,2)],containers:frame.containers},2));
+});
+test('container delta removes lost visibility, no memory or capability switch in delta',()=>{
+ const frame={...multi,doors:[],rooms:[],remoteGround:true,containers:[{id:865,open:false},{id:866,open:true}]};
+ const delta={v:2,kind:'delta',view:1,base:2,rev:3,actors:{upsert:[],remove:[]},privates:null,ground:{upsert:[],remove:[]},doors:{upsert:[],remove:[]},rooms:[],remoteGround:true,containers:{upsert:[{id:866,open:false}],remove:[865]}};
+ const next=applyProjection(frame,delta,165,1,2);
+ assert.deepEqual(next.containers,[{id:866,open:false}]);
+ assert(!encodeFrame(next,165,1,1,800,900).includes('B 865'));
+ assert.match(encodeFrame(next,165,1,1,800,900),/B 866 0/);
+ const {containers,...without}=delta;
+ assert.throws(()=>applyProjection(frame,without,165,1,2));
+ assert.throws(()=>applyProjection(multi,delta,165,1,2));
+ assert.throws(()=>applyProjection(frame,{...delta,containers:{upsert:[{id:865,open:true}],remove:[865]}},165,1,2));
+ assert.throws(()=>applyProjection(frame,{...delta,containers:{upsert:[],remove:[867]}},165,1,2));
+ assert.equal(applyProjection(next,{v:2,kind:'clear',view:1,rev:4},165,1,3),null);
+});
+
+test('visible contents L is owner open-only and never encoded as G or sprite',()=>{
+ const frame={...multi,doors:[],rooms:[],remoteGround:true,containers:[{id:865,open:true}],containerItems:[{id:15,grid:865,item:243,count:1}]};
+ assert.equal(validateState(frame,165,1),frame);assert.equal(encodeFrame(frame,165,1,1,800,900),encodeFrame({...frame,containerItems:[]},165,1,1,800,900));
+ for(const bad of [{...frame,containers:[{id:865,open:false}]},{...frame,containers:[]},{...frame,containerItems:[{id:15,grid:865,item:243,count:2}]},{...frame,containerItems:[{id:15,grid:865,item:243,count:1},{id:16,grid:865,item:243,count:1}]},{...frame,ground:[{id:15,grid:865,level:0,item:243,count:1}]}])assert.throws(()=>validateState(bad,165,1));
+ const delta={v:2,kind:'delta',view:1,base:2,rev:3,actors:{upsert:[],remove:[]},privates:null,ground:{upsert:[],remove:[]},doors:{upsert:[],remove:[]},rooms:[],remoteGround:true,containers:{upsert:[],remove:[865]},containerItems:{upsert:[],remove:[15]}};
+ const next=applyProjection(frame,delta,165,1,2);assert.deepEqual(next.containerItems,[]);assert.deepEqual(next.containers,[]);
+ assert.throws(()=>applyProjection(frame,{...delta,containerItems:{upsert:[],remove:[]}},165,1,2));
+});

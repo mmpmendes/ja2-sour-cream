@@ -10,9 +10,11 @@ sealed partial class CoopLobby
     sealed record TacticalItem(int Slot,int Item,int Count,int Condition);
     sealed record TacticalGround(int Id,int Grid,int Level,int Item,int Count);
     sealed record TacticalDoor(int Id,bool Open);
+    sealed record TacticalContainer(int Id,bool Open);
+    sealed record TacticalContainerItem(int Id,int Grid,int Item,int Count);
     sealed record TacticalCondition(int Bleeding,int Breath,bool Collapsed,int AidCost,bool AidKit,bool Available,bool Servicing,int GameRounds,int ReloadPocket,int ReloadCost,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? PausedMove=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Stealth=null);
     sealed record TacticalPrivate(int Profile,int Life,int Ap,TacticalItem[] Inventory,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] TacticalCondition? Condition=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Noise=null);
-    sealed record TacticalFrame(long Rev,int View,int[]? Sector,TacticalActor[] Actors,TacticalPrivate? Private,TacticalGround[] Ground,TacticalPrivate[]? Privates=null,long Save=0,long RosterRev=0,TacticalDoor[]? Doors=null,int[]? Rooms=null,bool RemoteGround=false);
+    sealed record TacticalFrame(long Rev,int View,int[]? Sector,TacticalActor[] Actors,TacticalPrivate? Private,TacticalGround[] Ground,TacticalPrivate[]? Privates=null,long Save=0,long RosterRev=0,TacticalDoor[]? Doors=null,int[]? Rooms=null,bool RemoteGround=false,TacticalContainer[]? Containers=null,TacticalContainerItem[]? ContainerItems=null);
     void MapProjectionProof(WebApplication app)
     {
         projectionEnabled=true;
@@ -83,8 +85,10 @@ sealed partial class CoopLobby
     // V2 frames are bound to the committed roster before any private
     // records are decoded or delivered. The original V1 contract remains
     // unchanged when the multi-actor proof is disabled.
-    static TacticalFrame? ParseTacticalMulti(string text,ProfileAssignment own,RosterFrame? roster,long save,bool dynamicSectors,bool undergroundSectors,bool namedNpc,bool aidCondition,bool pausedPath=false,bool paidNpc=false,bool stealthState=false,bool doorView=false,bool roomView=false,bool groundView=false)
+    static TacticalFrame? ParseTacticalMulti(string text,ProfileAssignment own,RosterFrame? roster,long save,bool dynamicSectors,bool undergroundSectors,bool namedNpc,bool aidCondition,bool pausedPath=false,bool paidNpc=false,bool stealthState=false,bool doorView=false,bool roomView=false,bool groundView=false,bool containerView=false,bool containerItemView=false)
     {
+        if(containerItemView&&!containerView)throw new InvalidDataException("Container loot requires owner B.");
+        if(containerView&&(!doorView||!roomView||!groundView))throw new InvalidDataException("Container projection requires owner FOV.");
         if(text.Length>65536)throw new InvalidDataException("Multi projection size.");
         var rows=text.TrimEnd('\n','\r').Split('\n');var h=rows[0].TrimEnd('\r').Split(' ');
         if(h.Length is not (5 or 7)||h[1]!="v2"||!long.TryParse(h[0],NumberStyles.None,CultureInfo.InvariantCulture,out var rev)||rev<=0||rev>9007199254740991||
@@ -95,7 +99,7 @@ sealed partial class CoopLobby
         if(h.Length!=7)throw new InvalidDataException("Unsupported tactical sector.");
         int sectorX=IntField(h[4],1,16),sectorY=IntField(h[5],1,16),sectorZ=IntField(h[6],0,undergroundSectors?3:0);
         if(!dynamicSectors&&(sectorX!=9||sectorY!=1))throw new InvalidDataException("Unsupported tactical sector.");
-        List<TacticalActor> actors=[];List<TacticalPrivate> privateRows=[];List<TacticalItem>? items=null;List<TacticalGround> ground=[];List<TacticalDoor> doors=[];List<int> rooms=[];
+        List<TacticalActor> actors=[];List<TacticalPrivate> privateRows=[];List<TacticalItem>? items=null;List<TacticalGround> ground=[];List<TacticalDoor> doors=[];List<TacticalContainer> containers=[];List<TacticalContainerItem> containerItems=[];List<int> rooms=[];
         int profile=-1,life=-1,ap=0;TacticalCondition? condition=null;string? noise=null;
         void Flush(){
             if(items==null)return;
@@ -104,7 +108,7 @@ sealed partial class CoopLobby
         }
         foreach(var row in rows.Skip(1)){
             var f=row.TrimEnd('\r').Split(' ');
-            if(f[0]=="A"&&f.Length==20&&items==null&&privateRows.Count==0&&ground.Count==0&&doors.Count==0&&rooms.Count==0){
+            if(f[0]=="A"&&f.Length==20&&items==null&&privateRows.Count==0&&ground.Count==0&&doors.Count==0&&containers.Count==0&&containerItems.Count==0&&rooms.Count==0){
                 if(actors.Count>=40)throw new InvalidDataException();
                 var id=IntField(f[1],0,1200);var owner=IntField(f[2],0,2);var team=IntField(f[3],0,4);var face=IntField(f[14],0,255);
                 if(owner>0){
@@ -114,7 +118,7 @@ sealed partial class CoopLobby
                 actors.Add(new(id,owner,team,body,IntField(f[5],0,25599),Coord(f[6]),Coord(f[7]),
                     IntField(f[8],0,7),IntField(f[9],0,999),IntField(f[10],0,9999),IntField(f[11],0,15),IntField(f[12],0,0),
                     IntField(f[13],0,65535),face,VisualHex(f[15]),VisualHex(f[16]),VisualHex(f[17]),VisualHex(f[18]),VisualHex(f[19])));
-            }else if(f[0]=="P"&&f.Length==(aidCondition?14+(pausedPath?1:0)+(stealthState?1:0):4)&&ground.Count==0&&doors.Count==0&&rooms.Count==0){
+            }else if(f[0]=="P"&&f.Length==(aidCondition?14+(pausedPath?1:0)+(stealthState?1:0):4)&&ground.Count==0&&doors.Count==0&&containers.Count==0&&containerItems.Count==0&&rooms.Count==0){
                 Flush();if(privateRows.Count>=18)throw new InvalidDataException();
                 profile=IntField(f[1],0,199);life=IntField(f[2],1,100);ap=IntField(f[3],-128,127);
                 condition=aidCondition?new(IntField(f[4],0,100),IntField(f[5],0,100),IntField(f[6],0,1)==1,IntField(f[7],1,127),IntField(f[8],0,1)==1,IntField(f[9],0,1)==1,IntField(f[10],0,1)==1,IntField(f[11],-1,255),IntField(f[12],-1,18),IntField(f[13],0,127),pausedPath?IntField(f[14],0,1)==1:null,stealthState?IntField(f[pausedPath?15:14],0,1)==1:null):null;
@@ -127,23 +131,27 @@ sealed partial class CoopLobby
                 if(f[1].Length is <2 or >512||f[1].Length%2!=0||!f[1].All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f'))throw new InvalidDataException("Invalid private noise.");
                 noise=f[1];
             }
-            else if(f[0]=="G"&&f.Length==6&&ground.Count<64&&doors.Count==0&&rooms.Count==0){Flush();ground.Add(new(IntField(f[1],0,100000),IntField(f[2],0,25599),IntField(f[3],0,0),IntField(f[4],1,65535),IntField(f[5],1,8)));}
-            else if(doorView&&f[0]=="D"&&f.Length==3&&doors.Count<64&&rooms.Count==0){Flush();doors.Add(new(IntField(f[1],0,25599),IntField(f[2],0,1)==1));}
+            else if(f[0]=="G"&&f.Length==6&&ground.Count<64&&doors.Count==0&&containers.Count==0&&containerItems.Count==0&&rooms.Count==0){Flush();ground.Add(new(IntField(f[1],0,100000),IntField(f[2],0,25599),IntField(f[3],0,0),IntField(f[4],1,65535),IntField(f[5],1,8)));}
+            else if(doorView&&f[0]=="D"&&f.Length==3&&doors.Count<64&&containers.Count==0&&containerItems.Count==0&&rooms.Count==0){Flush();doors.Add(new(IntField(f[1],0,25599),IntField(f[2],0,1)==1));}
+            else if(containerView&&sectorZ==0&&f[0]=="B"&&f.Length==3&&containers.Count<64&&containerItems.Count==0&&rooms.Count==0){Flush();containers.Add(new(IntField(f[1],0,25599),IntField(f[2],0,1)==1));}
+            else if(containerItemView&&sectorZ==0&&f[0]=="L"&&f.Length==5&&containerItems.Count<64&&rooms.Count==0){Flush();var item=new TacticalContainerItem(IntField(f[1],0,100000),IntField(f[2],0,25599),IntField(f[3],1,65535),IntField(f[4],1,1));if(!containers.Any(b=>b.Open&&b.Id==item.Grid))throw new InvalidDataException("Unobserved closed container contents.");containerItems.Add(item);}
             else if(roomView&&sectorZ==0&&f[0]=="R"&&f.Length==2&&rooms.Count<249){Flush();rooms.Add(IntField(f[1],1,249));}
             else throw new InvalidDataException("Invalid multi projection record.");
         }
         Flush();var ownActors=actors.Where(a=>a.Owner==own.Slot).ToArray();
         if(ownActors.Length==0||actors.Select(x=>x.Id).Distinct().Count()!=actors.Count||privateRows.Select(x=>x.Profile).Distinct().Count()!=privateRows.Count||
            !ownActors.Select(x=>x.Id).Order().SequenceEqual(privateRows.Select(x=>x.Profile).Order())||
-           ground.Select(x=>x.Id).Distinct().Count()!=ground.Count||(!groundView||sectorZ!=0)&&ground.Any(g=>!ownActors.Any(a=>a.Grid==g.Grid&&a.Level==g.Level))||doors.Select(x=>x.Id).Distinct().Count()!=doors.Count||rooms.Distinct().Count()!=rooms.Count)throw new InvalidDataException("Unauthorized multi projection.");
-        return new(rev,own.Slot,[sectorX,sectorY,sectorZ],actors.OrderBy(a=>a.Id).ToArray(),null,ground.OrderBy(g=>g.Id).ToArray(),privateRows.OrderBy(p=>p.Profile).ToArray(),save,rosterRev,doorView?doors.OrderBy(d=>d.Id).ToArray():null,roomView&&sectorZ==0?rooms.Order().ToArray():null,groundView&&roomView&&sectorZ==0);
+           ground.Select(x=>x.Id).Distinct().Count()!=ground.Count||(!groundView||sectorZ!=0)&&ground.Any(g=>!ownActors.Any(a=>a.Grid==g.Grid&&a.Level==g.Level))||doors.Select(x=>x.Id).Distinct().Count()!=doors.Count||rooms.Distinct().Count()!=rooms.Count||containers.Select(x=>x.Id).Distinct().Count()!=containers.Count||containers.Any(c=>doors.Any(d=>d.Id==c.Id))||containerItems.Select(c=>c.Id).Distinct().Count()!=containerItems.Count||containerItems.Select(c=>c.Grid).Distinct().Count()!=containerItems.Count||containerItems.Any(c=>ground.Any(g=>g.Id==c.Id)))throw new InvalidDataException("Unauthorized multi projection.");
+        return new(rev,own.Slot,[sectorX,sectorY,sectorZ],actors.OrderBy(a=>a.Id).ToArray(),null,ground.OrderBy(g=>g.Id).ToArray(),privateRows.OrderBy(p=>p.Profile).ToArray(),save,rosterRev,doorView?doors.OrderBy(d=>d.Id).ToArray():null,roomView&&sectorZ==0?rooms.Order().ToArray():null,groundView&&roomView&&sectorZ==0,containerView&&sectorZ==0?containers.OrderBy(c=>c.Id).ToArray():null,containerItemView&&sectorZ==0?containerItems.OrderBy(c=>c.Id).ToArray():null);
     }
     static bool SamePrivates(TacticalPrivate[] p,TacticalPrivate[] q)=>p.Length==q.Length&&p.Zip(q).All(x=>x.First.Profile==x.Second.Profile&&x.First.Life==x.Second.Life&&x.First.Ap==x.Second.Ap&&x.First.Condition==x.Second.Condition&&x.First.Noise==x.Second.Noise&&x.First.Inventory.SequenceEqual(x.Second.Inventory));
     static object? MultiProjectionMessage(TacticalFrame? before,TacticalFrame after)
     {
         if(before?.Rev==after.Rev)return null;
         if(after.Sector is null)return new{v=2,kind="clear",view=after.View,rev=after.Rev};
-        if(before?.Sector is null||before.View!=after.View||before.Privates==null||after.Rev<=before.Rev||!before.Sector.SequenceEqual(after.Sector)||(before.Doors==null)!=(after.Doors==null)||(before.Rooms==null)!=(after.Rooms==null)||before.RemoteGround!=after.RemoteGround){
+        if(before?.Sector is null||before.View!=after.View||before.Privates==null||after.Rev<=before.Rev||!before.Sector.SequenceEqual(after.Sector)||(before.Doors==null)!=(after.Doors==null)||(before.Rooms==null)!=(after.Rooms==null)||before.RemoteGround!=after.RemoteGround||(before.Containers==null)!=(after.Containers==null)||(before.ContainerItems==null)!=(after.ContainerItems==null)){
+            if(after.ContainerItems!=null)return new{v=2,kind="snapshot",view=after.View,rev=after.Rev,sector=after.Sector,actors=after.Actors,privates=after.Privates,ground=after.Ground,doors=after.Doors,rooms=after.Rooms,remoteGround=true,containers=after.Containers,containerItems=after.ContainerItems};
+            if(after.Containers!=null)return new{v=2,kind="snapshot",view=after.View,rev=after.Rev,sector=after.Sector,actors=after.Actors,privates=after.Privates,ground=after.Ground,doors=after.Doors,rooms=after.Rooms,remoteGround=true,containers=after.Containers};
             if(after.RemoteGround)return new{v=2,kind="snapshot",view=after.View,rev=after.Rev,sector=after.Sector,actors=after.Actors,privates=after.Privates,ground=after.Ground,doors=after.Doors,rooms=after.Rooms,remoteGround=true};
             if(after.Rooms!=null)return new{v=2,kind="snapshot",view=after.View,rev=after.Rev,sector=after.Sector,actors=after.Actors,privates=after.Privates,ground=after.Ground,doors=after.Doors,rooms=after.Rooms};
             if(after.Doors!=null)return new{v=2,kind="snapshot",view=after.View,rev=after.Rev,sector=after.Sector,actors=after.Actors,privates=after.Privates,ground=after.Ground,doors=after.Doors};
@@ -157,6 +165,12 @@ sealed partial class CoopLobby
             var privateDelta=SamePrivates(before.Privates,after.Privates!)?null:after.Privates;
             var groundDelta=new{upsert=after.Ground.Where(x=>!ga.TryGetValue(x.Id,out var old)||old!=x).ToArray(),remove=before.Ground.Where(x=>!gb.ContainsKey(x.Id)).Select(x=>x.Id).ToArray()};
             var doorDelta=new{upsert=after.Doors.Where(x=>!da.TryGetValue(x.Id,out var old)||old!=x).ToArray(),remove=before.Doors!.Where(x=>!db.ContainsKey(x.Id)).Select(x=>x.Id).ToArray()};
+            if(after.Containers!=null){
+                var ca=before.Containers!.ToDictionary(x=>x.Id);var cb=after.Containers.ToDictionary(x=>x.Id);
+                var containerDelta=new{upsert=after.Containers.Where(x=>!ca.TryGetValue(x.Id,out var old)||old!=x).ToArray(),remove=before.Containers!.Where(x=>!cb.ContainsKey(x.Id)).Select(x=>x.Id).ToArray()};
+                if(after.ContainerItems!=null){var la=before.ContainerItems!.ToDictionary(x=>x.Id);var lb=after.ContainerItems.ToDictionary(x=>x.Id);var lootDelta=new{upsert=after.ContainerItems.Where(x=>!la.TryGetValue(x.Id,out var old)||old!=x).ToArray(),remove=before.ContainerItems!.Where(x=>!lb.ContainsKey(x.Id)).Select(x=>x.Id).ToArray()};return new{v=2,kind="delta",view=after.View,@base=before.Rev,rev=after.Rev,actors=actorDelta,privates=privateDelta,ground=groundDelta,doors=doorDelta,rooms=after.Rooms,remoteGround=true,containers=containerDelta,containerItems=lootDelta};}
+                return new{v=2,kind="delta",view=after.View,@base=before.Rev,rev=after.Rev,actors=actorDelta,privates=privateDelta,ground=groundDelta,doors=doorDelta,rooms=after.Rooms,remoteGround=true,containers=containerDelta};
+            }
             if(after.RemoteGround)return new{v=2,kind="delta",view=after.View,@base=before.Rev,rev=after.Rev,actors=actorDelta,privates=privateDelta,ground=groundDelta,doors=doorDelta,rooms=after.Rooms,remoteGround=true};
             if(after.Rooms!=null)return new{v=2,kind="delta",view=after.View,@base=before.Rev,rev=after.Rev,actors=actorDelta,privates=privateDelta,ground=groundDelta,doors=doorDelta,rooms=after.Rooms};
             return new{v=2,kind="delta",view=after.View,@base=before.Rev,rev=after.Rev,actors=actorDelta,privates=privateDelta,ground=groundDelta,doors=doorDelta};

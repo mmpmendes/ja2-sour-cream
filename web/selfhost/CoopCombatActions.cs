@@ -4,12 +4,14 @@ using Microsoft.Data.Sqlite;
 // simulation. The receipt is bound to the exact original checkpoint.
 sealed partial class CoopLobby
 {
-    bool combatActionsEnabled,realtimeWaitEnabled,doorActionEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,withdrawalEnabled,finalWithdrawalEnabled;
+    bool combatActionsEnabled,realtimeWaitEnabled,doorActionEnabled,containerActionEnabled,containerPickupEnabled,containerCombatPickupEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,withdrawalEnabled,finalWithdrawalEnabled;
     sealed record WithdrawalPlan(RosterMember[] Group,int X,int Y,int DestX,int DestY,bool Final);
-    sealed record CombatPlan(TacticalActor Actor,TacticalPrivate Private,uint World,bool TurnBased,InventoryFrame? BeforeInventory=null,WithdrawalPlan? Withdrawal=null,TacticalDoor? DoorBefore=null);
+    sealed record CombatPlan(TacticalActor Actor,TacticalPrivate Private,uint World,bool TurnBased,InventoryFrame? BeforeInventory=null,WithdrawalPlan? Withdrawal=null,TacticalDoor? DoorBefore=null,TacticalContainer? ContainerBefore=null,ContainerPickupPlan? ContainerPickup=null);
     sealed record CombatReceipt(int Profile,string Kind,int Target,int BeforeGrid,int BeforeAP,int BeforeHeight,
         int AfterGrid,int AfterAP,int AfterHeight,string Outcome,uint World);
-    static bool IsCombatAction(string? action)=>action is "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-contact" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-aid" or "battle-aid" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off" or "combat-retreat" or "battle-retreat";
+    static bool IsCombatAction(string? action)=>IsContainerAction(action)||IsContainerPickup(action)||action is "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-contact" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-aid" or "battle-aid" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off" or "combat-retreat" or "battle-retreat";
+    static bool IsContainerPickup(string? action)=>action is "container-pickup" or "combat-container-pickup";
+    static bool IsContainerAction(string? action)=>action is "container-open" or "battle-container-open" or "combat-container-open";
     static bool IsDoorAction(string? action)=>action is "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close";
     static bool DoorDesired(string? action)=>action?.EndsWith("-open",StringComparison.Ordinal)==true;
     static bool IsWithdrawalAction(string? action)=>action is "combat-retreat" or "battle-retreat";
@@ -43,7 +45,7 @@ sealed partial class CoopLobby
     }
     sealed partial class SessionWorker
     {
-        bool combatActionsTracking,realtimeWaitTracking,doorActionTracking,gameAimTracking,pathStopTracking,stealthTracking,withdrawalTracking,finalWithdrawalTracking;
+        bool combatActionsTracking,realtimeWaitTracking,doorActionTracking,containerActionTracking,containerPickupTracking,containerCombatPickupTracking,gameAimTracking,pathStopTracking,stealthTracking,withdrawalTracking,finalWithdrawalTracking;
         CombatReceipt? ReadCombatReceipt(string ipc,long save,PendingCommand p,uint world,LifeCheckpoint? life)
         {
             if(p.Combat is not {} plan)return null;
@@ -54,7 +56,7 @@ sealed partial class CoopLobby
                !uint.TryParse(x[12],out var stamp)||stamp!=world||world!=plan.World)throw new InvalidDataException("Invalid combat action receipt.");
             var r=new CombatReceipt(IntField(x[2],0,199),x[3],IntField(x[4],0,25599),IntField(x[5],0,25599),IntField(x[6],-128,127),IntField(x[7],0,15),
                 IntField(x[8],-1,25599),IntField(x[9],-128,127),IntField(x[10],-1,15),x[11],stamp);
-            int target=IsStealthAction(p.Request.Action)?(StealthDesired(p.Request.Action)?1:0):IsAidCancel(p.Request.Action)||IsPathStop(p.Request.Action)||p.Request.Action=="battle-wait"?0:IsWithdrawalAction(p.Request.Action)?p.Request.Direction!.Value:(IsEquipAction(p.Request.Action)||IsReloadAction(p.Request.Action))?p.Request.Pocket!.Value:(IsContactAction(p.Request.Action)||IsAidAction(p.Request.Action))?p.Request.ContactId!.Value:(IsCombatWalk(p.Request.Action)||IsDoorAction(p.Request.Action)||IsLookAction(p.Request.Action))?p.Request.Grid!.Value:p.Request.Action!.EndsWith("prone",StringComparison.Ordinal)?1:p.Request.Action!.EndsWith("crouch",StringComparison.Ordinal)?3:6;
+            int target=IsStealthAction(p.Request.Action)?(StealthDesired(p.Request.Action)?1:0):IsAidCancel(p.Request.Action)||IsPathStop(p.Request.Action)||p.Request.Action=="battle-wait"?0:IsWithdrawalAction(p.Request.Action)?p.Request.Direction!.Value:(IsEquipAction(p.Request.Action)||IsReloadAction(p.Request.Action))?p.Request.Pocket!.Value:(IsContactAction(p.Request.Action)||IsAidAction(p.Request.Action))?p.Request.ContactId!.Value:(IsCombatWalk(p.Request.Action)||IsDoorAction(p.Request.Action)||IsContainerAction(p.Request.Action)||IsContainerPickup(p.Request.Action)||IsLookAction(p.Request.Action))?p.Request.Grid!.Value:p.Request.Action!.EndsWith("prone",StringComparison.Ordinal)?1:p.Request.Action!.EndsWith("crouch",StringComparison.Ordinal)?3:6;
             if(r.Profile!=p.Request.Actor||r.Kind!=p.Request.Action||r.Target!=target||r.BeforeGrid!=plan.Actor.Grid||r.BeforeAP!=plan.Private.Ap||r.BeforeHeight!=plan.Actor.Height||
                r.Outcome is not ("complete" or "stopped" or "interrupted" or "lost" or "withdrawn" or "withdrawn-final" or "confirmation-required"))throw new InvalidDataException("Combat action mismatch.");
             if(IsWithdrawalAction(r.Kind)){
@@ -75,7 +77,7 @@ sealed partial class CoopLobby
                 if(r.AfterGrid!=-1||r.AfterHeight!=-1||r.AfterAP!=-1||life?.Frame.Members.Any(m=>m.Profile==r.Profile&&m.State=="active")!=false)throw new InvalidDataException("Unreconciled lost actor.");
             }else{
                 if(r.AfterGrid<0||r.AfterHeight<0||life?.Frame.Members.Any(m=>m.Profile==r.Profile&&m.Slot==plan.Actor.Owner&&m.State=="active")!=true)throw new InvalidDataException("Unreconciled combat actor.");
-                if(r.Outcome=="complete"&&(!IsContactAction(r.Kind)&&!IsEquipAction(r.Kind)&&!IsAidAction(r.Kind)&&!IsAidCancel(r.Kind)&&!IsPathStop(r.Kind)&&!IsStealthAction(r.Kind)&&!IsReloadAction(r.Kind)&&!IsDoorAction(r.Kind)&&!IsLookAction(r.Kind)&&r.Kind!="battle-wait"&&(IsCombatWalk(r.Kind)?r.AfterGrid!=target:r.AfterHeight!=target)))throw new InvalidDataException("Original action did not reach target.");
+                if(r.Outcome=="complete"&&(!IsContactAction(r.Kind)&&!IsEquipAction(r.Kind)&&!IsAidAction(r.Kind)&&!IsAidCancel(r.Kind)&&!IsPathStop(r.Kind)&&!IsStealthAction(r.Kind)&&!IsReloadAction(r.Kind)&&!IsDoorAction(r.Kind)&&!IsContainerAction(r.Kind)&&!IsContainerPickup(r.Kind)&&!IsLookAction(r.Kind)&&r.Kind!="battle-wait"&&(IsCombatWalk(r.Kind)?r.AfterGrid!=target:r.AfterHeight!=target)))throw new InvalidDataException("Original action did not reach target.");
                 if(IsLookAction(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||r.AfterHeight!=r.BeforeHeight||r.AfterAP>r.BeforeAP))throw new InvalidDataException("Original look action changed position or gained AP.");
                 if(IsAidAction(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||plan.TurnBased&&r.AfterAP>r.BeforeAP))throw new InvalidDataException("Original adjacent aid moved or gained AP.");
                 if(IsAidCancel(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||r.AfterAP!=r.BeforeAP))throw new InvalidDataException("Original aid cancellation changed grid or AP.");
@@ -97,6 +99,13 @@ sealed partial class CoopLobby
                     throw new InvalidDataException("Original door did not change as requested.");
                 if(r.Outcome=="stopped"&&after==(DoorDesired(r.Kind)?1:0))throw new InvalidDataException("Inconsistent original door result.");
             }
+            if(IsContainerAction(r.Kind)){
+                if(!containerActionTracking||plan.ContainerBefore is not {} prior||prior.Id!=r.Target||prior.Open)throw new InvalidDataException("Invalid container action plan.");
+                var f2=new FileInfo(Path.Combine(ipc,$"checkpoint-{save}.container-action"));
+                if(!f2.Exists||f2.LinkTarget!=null||f2.Length is <=0 or >128)throw new InvalidDataException("Original container receipt missing.");
+                ValidateContainerReceipt(File.ReadAllText(f2.FullName),p.NativeSeq,r.Profile,r.Target,world,r.Outcome,r.BeforeGrid,r.AfterGrid,r.BeforeAP,r.AfterAP,plan.TurnBased);
+            }
+            if(IsContainerPickup(r.Kind))ValidateContainerPickupCheckpoint(ipc,save,p,r,world,life);
             if(IsPathStop(r.Kind)&&(!pathStopTracking||!plan.TurnBased||plan.Private.Condition?.PausedMove!=true||r.Outcome!="complete"||r.BeforeGrid!=r.AfterGrid||r.BeforeAP!=r.AfterAP||r.BeforeHeight!=r.AfterHeight))
                 throw new InvalidDataException("Invalid original paused path cancellation receipt.");
             if(p.Request.GameAim is int clicked){

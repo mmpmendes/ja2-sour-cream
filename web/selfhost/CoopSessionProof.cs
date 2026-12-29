@@ -11,7 +11,7 @@ using Microsoft.Data.Sqlite;
 sealed partial class CoopLobby
 {
     SessionSupervisor? sessionSupervisor;
-    bool clockEnabled,multiEnabled,doorViewEnabled,roomViewEnabled,groundViewEnabled,motionEnabled,sectorEnabled;
+    bool clockEnabled,multiEnabled,doorViewEnabled,roomViewEnabled,groundViewEnabled,containerViewEnabled,motionEnabled,sectorEnabled;
     sealed record SessionMessage(string? Account,string? Op,bool? Run,CommandRequest? Command,TransferRequest? Transfer,HireRequest? Hire,ContractRequest? Contract,CommonRequest? Common,CreditRequest? Credit,MoveRequest? Move,int? ClockSpeed,TradeRequest? Trade,SquadRequest? Squad,SectorRequest? Sector,NpcChoiceRequest? NpcChoice=null,PlacementChoiceRequest? PlacementChoice=null);
     sealed record InitialSession(long Epoch,long Generation,byte[] Checkpoint,ProfileAssignment[] Profiles,bool Recovered,int? EconomyBalance,OwnedRecruit[] Recruits,CreditState? Credit,string? Turns,RpcOwner[] Rpcs);
     sealed record NativeState(string Phase,long Seq,uint World,long Save,bool Paused,int Compression=0,int HoldReason=0,int Scene=0,int StrategicNotice=0);
@@ -63,6 +63,8 @@ sealed partial class CoopLobby
         doorViewEnabled=multiEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_DOOR_VIEW_PROOF")=="1";
         roomViewEnabled=doorViewEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_ROOM_VIEW_PROOF")=="1";
         groundViewEnabled=roomViewEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_VISIBLE_LOOT_PROOF")=="1";
+        // Single-context experimental presentation only; no gameplay command yet.
+        containerViewEnabled=groundViewEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_CONTAINER_VIEW_PROOF")=="1"&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_PARALLEL_SECTORS")!="1";
         motionEnabled=multiEnabled&&commandEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M2_MOTION_PROOF")=="1";
         lootEnabled=motionEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M2_LOOT_PROOF")=="1";
         moneyEnabled=lootEnabled&&liveEconomyEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M2_MONEY_PROOF")=="1";
@@ -72,6 +74,9 @@ sealed partial class CoopLobby
         combatActionsEnabled=initiativeEnabled&&motionEnabled&&sectorEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_ACTIONS_PROOF")=="1";
         if(combatActionsEnabled)CreateCombatActionLedger(c);
         doorActionEnabled=combatActionsEnabled&&doorViewEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_DOOR_ACTION_PROOF")=="1";
+        containerActionEnabled=combatActionsEnabled&&containerViewEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_CONTAINER_ACTION_PROOF")=="1";
+        containerPickupEnabled=containerActionEnabled&&lootEnabled&&liveEconomyEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_CONTAINER_PICKUP_PROOF")=="1";
+        containerCombatPickupEnabled=containerPickupEnabled&&combatActionsEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_CONTAINER_COMBAT_PICKUP_PROOF")=="1";
         realtimeWaitEnabled=combatActionsEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_REALTIME_WAIT_PROOF")=="1";
         gameAimEnabled=combatActionsEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_GAME_AIM_PROOF")=="1";
         aidEnabled=combatActionsEnabled&&lifecycleEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_AID_PROOF")=="1";
@@ -371,7 +376,7 @@ sealed partial class CoopLobby
         readonly object gate=new();
         readonly Dictionary<string,Presence> present=[];
         readonly Dictionary<string,int> speeds=[];
-        bool clockTracking,multiTracking,doorViewTracking,roomViewTracking,groundViewTracking,motionTracking,sectorTracking;
+        bool clockTracking,multiTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,motionTracking,sectorTracking;
         int EffectiveSpeed=>granted&&ActiveRequired>0?speeds.Where(x=>IsActive(x.Key)).Min(x=>x.Value):0;
         readonly Dictionary<string,OwnProjection> ownViews=[];
         readonly Dictionary<string,TacticalFrame> tacticalViews=[];
@@ -452,7 +457,7 @@ sealed partial class CoopLobby
                 var own=ownViews.GetValueOrDefault(account);if(own?.Assignment==32)own=own with{Life=-1,MaxLife=-1};
                 return new{epoch,generation,parallelEligible=ParallelPoint,parallelVotes=parallelVotes.Count,parallelVoted=parallelVotes.Contains(account),phase=restoring?"restoring":failed?"failed":state.Phase,world=state.World,
                 manualSavesEnabled=owner.manualSavesEnabled,manualReady=SafeManualPoint,manualVotersPresent=ManualVotersPresent,paused=state.Paused,permit=granted,online=ActiveOnline,required=ActiveRequired,observer=!IsActive(account),
-                ready=IsActive(account)&&speeds[account]>0,clockEnabled=clockTracking,selectedSpeed=IsActive(account)?speeds[account]:0,effectiveSpeed=EffectiveSpeed,actualSpeed=state.Compression,clockHoldReason=state.HoldReason,strategicNoticeCode=state.StrategicNotice,recovered,profile=profiles.Single(p=>p.Account==account).Profile,own,projection,questHistory,questHistoryEnabled=npcStoryTracking,narrative,narrativeEnabled=npcStoryTracking&&clockTracking&&encounterTracking,commandEnabled=owner.commandEnabled,motionEnabled=motionTracking,communicationsEnabled=owner.communicationsEnabled,encounterEnabled=encounterTracking,battleEntryEnabled=battleEntryTracking,multiBattleEnabled=multiBattleTracking,groupPlacementEnabled=multiBattleTracking&&owner.groupPlacementEnabled,manualPlacementEnabled=multiBattleTracking&&owner.manualPlacementEnabled,placement=PublicPlacement(account),placementReply,battleReadyMask,autoResolveEnabled=autoResolveTracking,autoReadyMask,autoResult=lastAutoResult,initiativeEnabled=initiativeTracking,combatActionsEnabled=combatActionsTracking,realtimeWaitEnabled=realtimeWaitTracking,doorActionEnabled=doorActionTracking,roomViewEnabled=roomViewTracking,sightViewEnabled=owner.sightViewEnabled&&roomViewTracking,coverViewEnabled=owner.coverViewEnabled&&roomViewTracking,gameAimEnabled=gameAimTracking,pathStopEnabled=pathStopTracking,stealthEnabled=stealthTracking,aidEnabled=aidTracking,realtimeAidEnabled=realtimeAidTracking,npcEnabled=npcTracking,realtimeNpcEnabled=realtimeNpcTracking,npcStoryEnabled=npcStoryTracking,rpcEnabled=rpcTracking,rpcSalaryEnabled=rpcSalaryTracking,npc=PublicNpc(account),surrender=PublicSurrender(account),npcBusy=pendingCommand?.Npc!=null,commandBusy=pendingCommand!=null,npcChoice=npcChoiceReply,undergroundEnabled=undergroundTracking,exitOffers=PublicExitOffers(account),withdrawalEnabled=withdrawalTracking,observationSlots=owner.observationEnabled?profiles.Where(p=>p.Account!=account).Select(p=>p.Slot).ToArray():Array.Empty<int>(),round=PublicRound(state),encounter=currentEncounter is {} enc&&enc.World==state.World&&enc.Save==lastSave?enc:null,lootEnabled=lootTracking,moneyEnabled=moneyTracking,command,financeEnabled=financeTracking,transfer,recruitEnabled=recruitTracking,catalogue,hire,contract,commonEnabled=commonTracking,militia,common,creditEnabled=creditTracking,merc,creditReply,rosterEnabled=rosterTracking,rosterPending,roster,rosterRevision=currentRoster?.Revision??0,moveEnabled=moveTracking,move=moveReply,vehicleReservationEnabled=vehicleReservationTracking,vehicles=PublicVehicles(account),alliedLocations,inventoryEnabled=inventoryTracking,inventoryPending,inventoryRevision=currentInventory?.Revision??0,inventory,tradeEnabled=tradeTracking,trade=tradeReply,tradeOffers=tradeTracking?owner.TradeOffers(id,account):null,squadEnabled=squadTracking,squad=squadReply,sectorEntryEnabled=sectorEntryTracking,scene=state.Scene,sectorView=sectorEntryTracking&&tacticalViews.TryGetValue(account,out var sectorFrame)&&sectorFrame.Save==lastSave&&sectorFrame.RosterRev==currentRoster?.Revision?sectorFrame.Sector:null,sectorVisit=sectorReply};}
+                ready=IsActive(account)&&speeds[account]>0,clockEnabled=clockTracking,selectedSpeed=IsActive(account)?speeds[account]:0,effectiveSpeed=EffectiveSpeed,actualSpeed=state.Compression,clockHoldReason=state.HoldReason,strategicNoticeCode=state.StrategicNotice,recovered,profile=profiles.Single(p=>p.Account==account).Profile,own,projection,questHistory,questHistoryEnabled=npcStoryTracking,narrative,narrativeEnabled=npcStoryTracking&&clockTracking&&encounterTracking,commandEnabled=owner.commandEnabled,motionEnabled=motionTracking,communicationsEnabled=owner.communicationsEnabled,encounterEnabled=encounterTracking,battleEntryEnabled=battleEntryTracking,multiBattleEnabled=multiBattleTracking,groupPlacementEnabled=multiBattleTracking&&owner.groupPlacementEnabled,manualPlacementEnabled=multiBattleTracking&&owner.manualPlacementEnabled,placement=PublicPlacement(account),placementReply,battleReadyMask,autoResolveEnabled=autoResolveTracking,autoReadyMask,autoResult=lastAutoResult,initiativeEnabled=initiativeTracking,combatActionsEnabled=combatActionsTracking,realtimeWaitEnabled=realtimeWaitTracking,doorActionEnabled=doorActionTracking,containerActionEnabled=containerActionTracking,containerPickupEnabled=containerPickupTracking,containerCombatPickupEnabled=containerCombatPickupTracking,roomViewEnabled=roomViewTracking,sightViewEnabled=owner.sightViewEnabled&&roomViewTracking,coverViewEnabled=owner.coverViewEnabled&&roomViewTracking,gameAimEnabled=gameAimTracking,pathStopEnabled=pathStopTracking,stealthEnabled=stealthTracking,aidEnabled=aidTracking,realtimeAidEnabled=realtimeAidTracking,npcEnabled=npcTracking,realtimeNpcEnabled=realtimeNpcTracking,npcStoryEnabled=npcStoryTracking,rpcEnabled=rpcTracking,rpcSalaryEnabled=rpcSalaryTracking,npc=PublicNpc(account),surrender=PublicSurrender(account),npcBusy=pendingCommand?.Npc!=null,commandBusy=pendingCommand!=null,npcChoice=npcChoiceReply,undergroundEnabled=undergroundTracking,exitOffers=PublicExitOffers(account),withdrawalEnabled=withdrawalTracking,observationSlots=owner.observationEnabled?profiles.Where(p=>p.Account!=account).Select(p=>p.Slot).ToArray():Array.Empty<int>(),round=PublicRound(state),encounter=currentEncounter is {} enc&&enc.World==state.World&&enc.Save==lastSave?enc:null,lootEnabled=lootTracking,moneyEnabled=moneyTracking,command,financeEnabled=financeTracking,transfer,recruitEnabled=recruitTracking,catalogue,hire,contract,commonEnabled=commonTracking,militia,common,creditEnabled=creditTracking,merc,creditReply,rosterEnabled=rosterTracking,rosterPending,roster,rosterRevision=currentRoster?.Revision??0,moveEnabled=moveTracking,move=moveReply,vehicleReservationEnabled=vehicleReservationTracking,vehicles=PublicVehicles(account),alliedLocations,inventoryEnabled=inventoryTracking,inventoryPending,inventoryRevision=currentInventory?.Revision??0,inventory,tradeEnabled=tradeTracking,trade=tradeReply,tradeOffers=tradeTracking?owner.TradeOffers(id,account):null,squadEnabled=squadTracking,squad=squadReply,sectorEntryEnabled=sectorEntryTracking,scene=state.Scene,sectorView=sectorEntryTracking&&tacticalViews.TryGetValue(account,out var sectorFrame)&&sectorFrame.Save==lastSave&&sectorFrame.RosterRev==currentRoster?.Revision?sectorFrame.Sector:null,sectorVisit=sectorReply};}
         }
         bool ShouldRun()
         {
@@ -497,7 +502,7 @@ sealed partial class CoopLobby
             foreach(var profile in profiles){
                 var f=new FileInfo(Path.Combine(ipc,$"tactical-{profile.Slot}"));if(!f.Exists)continue;
                 if(f.LinkTarget!=null||f.Length is <=0 or >65536)throw new InvalidDataException("Transient tactical projection size.");
-                var frame=ParseTacticalMulti(File.ReadAllText(f.FullName),profile,roster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking);
+                var frame=ParseTacticalMulti(File.ReadAllText(f.FullName),profile,roster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking);
                 if(frame==null||frame.Sector==null)continue;
                 if(!tacticalViews.TryGetValue(profile.Account,out var prior)||prior.Sector==null||!frame.Sector.SequenceEqual(prior.Sector))continue;
                 if(frame.Rev<prior.Rev)throw new InvalidDataException("Transient projection rollback.");
@@ -584,7 +589,7 @@ sealed partial class CoopLobby
                     {
                         if(projectionPath.Length>65536||projectionPath.LinkTarget is not null)throw new InvalidDataException();
                         var text=File.ReadAllText(projectionPath.FullName);
-                        var frame=multiTracking?ParseTacticalMulti(text,profile,currentRoster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking):ParseTactical(text,profile,profiles);
+                        var frame=multiTracking?ParseTacticalMulti(text,profile,currentRoster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking):ParseTactical(text,profile,profiles);
                         if(frame==null)continue;
                         lock(gate)
                         {
@@ -652,6 +657,8 @@ sealed partial class CoopLobby
                         if(owner.roomViewEnabled){psi.Environment["SC13_SESSION_ROOM_VIEW_PROOF"]="1";roomViewTracking=true;}
                         if(owner.sightViewEnabled)psi.Environment["SC13_SESSION_SIGHT_VIEW"]="1";
                         if(owner.groundViewEnabled){psi.Environment["SC13_SESSION_VISIBLE_LOOT_PROOF"]="1";groundViewTracking=true;}
+                        if(owner.containerViewEnabled){psi.Environment["SC13_SESSION_CONTAINER_VIEW_PROOF"]="1";containerViewTracking=true;}
+                        else psi.Environment.Remove("SC13_SESSION_CONTAINER_VIEW_PROOF");
                         if(owner.motionEnabled){psi.Environment["SC13_SESSION_MOTION"]="1";motionTracking=true;}
                         if(owner.lootEnabled){psi.Environment["SC13_SESSION_LOOT"]="1";lootTracking=true;}
                         if(owner.moneyEnabled){psi.Environment["SC13_SESSION_MONEY"]="1";moneyTracking=true;}
@@ -660,6 +667,12 @@ sealed partial class CoopLobby
                         if(owner.undergroundEnabled){psi.Environment["SC13_SESSION_UNDERGROUND_PROOF"]="1";undergroundTracking=true;}
                         if(owner.combatActionsEnabled){psi.Environment["SC13_SESSION_COMBAT_ACTIONS"]="1";combatActionsTracking=true;}
                         if(owner.doorActionEnabled){psi.Environment["SC13_SESSION_DOOR_ACTION_PROOF"]="1";doorActionTracking=true;}
+                        if(owner.containerActionEnabled){psi.Environment["SC13_SESSION_CONTAINER_ACTION_PROOF"]="1";containerActionTracking=true;}
+                        else psi.Environment.Remove("SC13_SESSION_CONTAINER_ACTION_PROOF");
+                        if(owner.containerPickupEnabled){psi.Environment["SC13_SESSION_CONTAINER_PICKUP_PROOF"]="1";containerPickupTracking=true;}
+                        else psi.Environment.Remove("SC13_SESSION_CONTAINER_PICKUP_PROOF");
+                        if(owner.containerCombatPickupEnabled){psi.Environment["SC13_SESSION_CONTAINER_COMBAT_PICKUP_PROOF"]="1";containerCombatPickupTracking=true;}
+                        else psi.Environment.Remove("SC13_SESSION_CONTAINER_COMBAT_PICKUP_PROOF");
                         if(owner.realtimeWaitEnabled){psi.Environment["SC13_SESSION_REALTIME_WAIT_PROOF"]="1";realtimeWaitTracking=true;}
                         if(owner.gameAimEnabled){psi.Environment["SC13_SESSION_GAME_AIM_PROOF"]="1";gameAimTracking=true;}
                         if(owner.aidEnabled){psi.Environment["SC13_SESSION_AID_PROOF"]="1";aidTracking=true;}

@@ -59,6 +59,10 @@ internal sealed partial class CoopContextProcess : IAsyncDisposable
             if(opts.Money){Flag("LOOT");Flag("MONEY");}
             if(opts.Aid){Check(opts.Turns!=null,"Aid journal requires original round state");Flag("COMBAT_ACTIONS");Flag("AID_PROOF");}
             if(opts.PathStop)Flag("PATH_STOP_PROOF");if(opts.Stealth)Flag("STEALTH_PROOF");if(opts.Doors)Flag("DOOR_VIEW_PROOF");if(opts.Rooms)Flag("ROOM_VIEW_PROOF");if(opts.Ground)Flag("VISIBLE_LOOT_PROOF");
+            psi.Environment.Remove("SC13_SESSION_CONTAINER_VIEW_PROOF"); // not supported in parallel contexts
+            psi.Environment.Remove("SC13_SESSION_CONTAINER_ACTION_PROOF");
+            psi.Environment.Remove("SC13_SESSION_CONTAINER_PICKUP_PROOF");
+            psi.Environment.Remove("SC13_SESSION_CONTAINER_COMBAT_PICKUP_PROOF");
             if(opts.PayrollBudget!=null){Check(opts.RpcOwners!=null&&opts.Turns!=null,"Payroll needs original ownership and queue");Flag("RPC_PAYROLL");}
             if(mode!=Mode.Walk)psi.Environment["SC13_SESSION_QA_MAP_SNAPSHOT"]="1";
             if(mode==Mode.Candidate)foreach(var flag in new[]{"QA_MAP_PATCH","QA_ACTOR_PATCH","QA_PROFILE_APPLY","QA_PROFILE_UNLOADED","QA_DEFER_RECONCILIATION"})psi.Environment["SC13_SESSION_"+flag]="1";

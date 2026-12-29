@@ -24,7 +24,7 @@ let generation=0,commandEnabled=false,motionEnabled=false,lootEnabled=false,mone
 let requestKey=null;
 let teamMode=false,teamWalk=null,teamSelection=new Set();
 let lookMode=false,radarOpen=false,radarFrame=null;
-let combatActionsEnabled=false,realtimeWaitEnabled=false,doorActionEnabled=false,roomViewEnabled=false,gameAimEnabled=false,pathStopEnabled=false,stealthEnabled=false,aidEnabled=false,realtimeAidEnabled=false,withdrawalEnabled=false,npcEnabled=false,realtimeNpcEnabled=false,npcStoryEnabled=false,rpcEnabled=false,rpcSalaryEnabled=false,npcBusy=false,commandBusy=false,npcView=null,npcChoiceRequest=null,surrenderView=null,undergroundEnabled=false,exitOffers=[],hostile=false,round=null,world=0;
+let combatActionsEnabled=false,realtimeWaitEnabled=false,doorActionEnabled=false,containerActionEnabled=false,containerPickupEnabled=false,containerCombatPickupEnabled=false,roomViewEnabled=false,gameAimEnabled=false,pathStopEnabled=false,stealthEnabled=false,aidEnabled=false,realtimeAidEnabled=false,withdrawalEnabled=false,npcEnabled=false,realtimeNpcEnabled=false,npcStoryEnabled=false,rpcEnabled=false,rpcSalaryEnabled=false,npcBusy=false,commandBusy=false,npcView=null,npcChoiceRequest=null,surrenderView=null,undergroundEnabled=false,exitOffers=[],hostile=false,round=null,world=0;
 let observationSlots=[],observeSlot=0,observedFrame=null,observeCamera=null,observeSector=null,observeTicket=0,observePending=false;
 // Only the currently authenticated player's previously observed doors. Never
 // merge another account's observed perspective into this memory.
@@ -135,6 +135,16 @@ function doorApproachFor(actor,door){
  const grid=Module._sc13ReplicaV2DoorApproach(actor.id,door.id);
  doorApproachCache={key,grid};return grid;
 }
+let containerApproachCache=null;
+function containerApproachFor(actor,container){
+ if(!actor||!container||container.open||observeSlot||sightActive||state?.sector?.[2]!==0||
+    lastDraw?.epoch!==epoch||lastDraw?.generation!==generation||lastDraw?.rev!==state.rev||lastDraw?.selected!==actor.id||lastDraw?.observed!==0||
+    typeof Module._sc13ReplicaV2ContainerApproach!=='function')return -1;
+ const key=[epoch,generation,state.rev,actor.id,actor.grid,container.id].join(':');
+ if(containerApproachCache?.key===key)return containerApproachCache.grid;
+ const grid=Module._sc13ReplicaV2ContainerApproach(actor.id,container.id);
+ containerApproachCache={key,grid};return grid;
+}
 const commandPanel=()=>{
  $('replica-commands').hidden=!commandEnabled||!!observeSlot; $('replica-observe').disabled=!!request||!!teamWalk;
  const active=canAct()&&!teamWalk&&!teamMode;
@@ -161,6 +171,22 @@ const commandPanel=()=>{
  doorButton.disabled=!(active&&condition?.available&&!condition.servicing&&currentDoor&&doorGrid>=0);
  doorButton.textContent=doorGrid<0?'Aproximação indisponível':doorGrid!==doorActor?.grid?'Aproximar':currentDoor?.open?'Fechar':'Tentar abrir';
  doorButton.title=doorGrid<0?'Escolhe uma posição próxima e observada.':doorGrid!==doorActor?.grid?'Deslocação normal até à posição de interação; não abre a porta automaticamente.':'Interação validada pelo motor original.';
+ const containerSelect=$('replica-container'),containerButton=$('replica-container-use'),containerActor=state?.actors.find(a=>a.id===selectedProfile&&a.owner===view);
+ const containers=(state?.containers??[]).filter(b=>containerActor&&Math.abs(b.id%160-containerActor.grid%160)<=1&&Math.abs(Math.floor(b.id/160)-Math.floor(containerActor.grid/160))<=1);
+ const containerOptions=containers.map(b=>b.id+':'+Number(b.open)).join(',');if(containerSelect.dataset.options!==containerOptions){const prior=containerSelect.value;containerSelect.replaceChildren(...containers.map(b=>new Option('Recipiente '+b.id+' · '+(b.open?'aberto':'fechado'),String(b.id))));containerSelect.dataset.options=containerOptions;if(containers.some(b=>String(b.id)===prior))containerSelect.value=prior;}
+ const currentContainer=containers.find(b=>b.id===Number(containerSelect.value)),containerGrid=containerApproachFor(containerActor,currentContainer);
+ $('replica-container-label').hidden=!(containerActionEnabled&&containers.length&&!observeSlot);
+ containerButton.disabled=!(active&&condition?.available&&!condition.servicing&&currentContainer&&!currentContainer.open&&containerGrid===containerActor?.grid&&(!round||personal.ap>=3));
+ containerButton.textContent=currentContainer?.open?'Já aberto':containerGrid<0?'Aproximação indisponível':'Tentar abrir';
+ containerButton.title='Abertura adjacente, validada pelo motor original. Recipientes fechados com fechadura/armadilha exigem interação própria.';
+ const contents=(state?.containerItems??[]).filter(i=>currentContainer?.open&&i.grid===currentContainer.id),itemSelect=$('replica-container-item'),pickupButton=$('replica-container-pickup');
+ const itemOptions=contents.map(i=>i.id+':'+i.item).join(',');if(itemSelect.dataset.options!==itemOptions){const prior=itemSelect.value;itemSelect.replaceChildren(...contents.map(i=>new Option(itemLabel(i.item),String(i.id))));itemSelect.dataset.options=itemOptions;if(contents.some(i=>String(i.id)===prior))itemSelect.value=prior;}
+ const selectedItem=contents.find(i=>i.id===Number(itemSelect.value)),currentAck=lastDraw?.epoch===epoch&&lastDraw?.generation===generation&&lastDraw?.rev===state?.rev&&lastDraw?.selected===containerActor?.id&&lastDraw?.observed===0;
+ const pickupPhase=!hostile||containerCombatPickupEnabled&&round?.owner===view&&!round.interrupt&&personal?.ap>=3;
+ const availablePocket=Array.from({length:8},(_,i)=>i+11).some(slot=>!personal?.inventory?.some(o=>o.slot===slot));
+ $('replica-container-item-label').hidden=!(containerPickupEnabled&&(!hostile||containerCombatPickupEnabled&&round)&&contents.length&&!observeSlot);
+ pickupButton.disabled=!(active&&pickupPhase&&currentAck&&condition?.available&&!condition.servicing&&selectedItem&&availablePocket&&!personal?.inventory?.some(o=>o.item===selectedItem.item));
+ pickupButton.title='Recolher objeto visível para um bolso compatível escolhido pelo jogo original.';
  const stopPath=$('replica-stop-path');stopPath.hidden=!(pathStopEnabled&&hostile&&condition?.pausedMove);stopPath.disabled=!(active&&round?.owner===view&&!round.interrupt&&condition?.pausedMove);
  const equipment=$('replica-equip'),oldEquipment=equipment.value,inventory=personal?.inventory??[],held=inventory.find(x=>x.slot===5);const items=Array.from({length:13},(_,i)=>i+6).map(slot=>inventory.find(x=>x.slot===slot)??{slot,item:0,count:0}).filter(x=>x.count===1||x.count===0&&held);
  const equipOptions=items.map(x=>`${x.slot}:${x.item}`);if(equipment.dataset.items!==equipOptions.join(',')){equipment.replaceChildren(...items.map(x=>new Option(`${slotLabel(x.slot)} · ${itemLabel(x.item)}`,String(x.slot))));equipment.dataset.items=equipOptions.join(',');if(items.some(x=>String(x.slot)===oldEquipment))equipment.value=oldEquipment;}
@@ -254,7 +280,7 @@ try{
  const saved=JSON.parse(sessionStorage.getItem(requestKey)||'null');
  if(saved&&/^[0-9a-f]{32}$/.test(saved.requestId)&&Number.isSafeInteger(saved.epoch)&&saved.epoch>0&&
     Number.isSafeInteger(saved.rev)&&saved.rev>0&&Number.isInteger(saved.actor)&&saved.actor>=0&&saved.actor<200&&
-    (['crouch','prone','stand','combat-crouch','combat-prone','combat-stand','battle-crouch','battle-prone','battle-stand','battle-wait','end-turn','combat-contact','combat-equip','battle-equip','combat-reload','battle-reload','combat-aid','battle-aid','combat-aid-cancel','combat-stop-path','combat-stealth-on','combat-stealth-off','battle-stealth-on','battle-stealth-off','combat-retreat','battle-retreat','npc-talk','npc-letter','npc-wait','exit-grid'].includes(saved.action)||['walk','combat-walk','battle-walk','combat-look','battle-look','combat-door-open','combat-door-close','battle-door-open','battle-door-close'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599||['drop','pickup','deposit'].includes(saved.action)&&Number.isInteger(saved.pocket)&&saved.pocket>=7&&saved.pocket<=18)){
+    (['crouch','prone','stand','combat-crouch','combat-prone','combat-stand','battle-crouch','battle-prone','battle-stand','battle-wait','end-turn','combat-contact','combat-equip','battle-equip','combat-reload','battle-reload','combat-aid','battle-aid','combat-aid-cancel','combat-stop-path','combat-stealth-on','combat-stealth-off','battle-stealth-on','battle-stealth-off','combat-retreat','battle-retreat','npc-talk','npc-letter','npc-wait','exit-grid'].includes(saved.action)||['walk','combat-walk','battle-walk','combat-look','battle-look','combat-door-open','combat-door-close','battle-door-open','battle-door-close','container-open','battle-container-open','combat-container-open'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599||['container-pickup','combat-container-pickup'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599&&Number.isInteger(saved.groundId)&&saved.groundId>=0&&saved.groundId<=100000||['drop','pickup','deposit'].includes(saved.action)&&Number.isInteger(saved.pocket)&&saved.pocket>=7&&saved.pocket<=18)){
    request=saved;$('replica-result').textContent='Pedido por confirmar da sessão anterior.';
  }
 }catch{}
@@ -398,11 +424,13 @@ function draw(){
  for(const g of (frame.ground??[])){const row=objects.find(x=>x[0]===g.id);if(!row||JSON.stringify(row)!==JSON.stringify([g.id,g.grid,g.item,g.count]))throw Error('Apresentação do objeto divergente.');}
  const doors=lines.filter(x=>x.startsWith('D ')).map(x=>x.split(' ').slice(1).map(Number));
  if(doors.length!==known.length||known.some(d=>!doors.some(row=>row[0]===d.id&&row[1]===Number(d.open))))throw Error('Apresentação da porta divergente.');
+ const boxes=lines.filter(x=>x.startsWith('B ')).map(x=>x.split(' ').slice(1).map(Number)),expectedBoxes=frame.containers??[];
+ if(boxes.length!==expectedBoxes.length||expectedBoxes.some(c=>!boxes.some(row=>row.length===2&&row[0]===c.id&&row[1]===Number(c.open))))throw Error('Apresentação do recipiente divergente.');
  const roomRows=lines.filter(x=>x.startsWith('R ')).map(x=>x.split(' ').slice(1).map(Number));
  const expectedRooms=knownRooms??[];
  if((knownRooms!==null||observeRooms)&&(roomRows.length!==expectedRooms.length+1||roomRows[0]?.length!==1||roomRows[0][0]!==0||expectedRooms.some(r=>!roomRows.some(x=>x.length===2&&x[0]===r&&x[1]===1)))||
     knownRooms===null&&!observeRooms&&roomRows.length!==0)throw Error('Apresentação das salas divergente.');
- frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,pathAP:drawnSight.length&&isPath&&round?pathAP:null,overlayMode:sightActive?sightMode:null};paintRadar();$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&doorActionEnabled)commandPanel();
+ frames++;lastDraw={seq,epoch,generation,rev:frame.rev,observed:observeSlot,x:m[1],y:m[2],actors:m[5],ground:m[6],clock:m[4],cycle:m[3],selected:selectedProfile,sightTiles:drawnSight.length,pathAP:drawnSight.length&&isPath&&round?pathAP:null,overlayMode:sightActive?sightMode:null};paintRadar();$('replica-stage').hidden=false;$('replica-stage').classList.remove('loading');if(!observeSlot&&(doorActionEnabled||containerActionEnabled))commandPanel();
 }
 let pendingDraw=false,renderMismatch=null;
 function render(){if(!shownFrame()||pendingDraw)return;pendingDraw=true;requestAnimationFrame(()=>{try{draw();}catch(e){fail(e);}finally{pendingDraw=false;}});}
@@ -500,7 +528,7 @@ function connect(){
      if(dropReply&&d.command?.result==='applied'){dropReply=false;retry=false;ws.close();return;}
      generation=d.generation;sightViewEnabled=d.sightViewEnabled===true;coverViewEnabled=d.coverViewEnabled===true;commandEnabled=d.commandEnabled===true;motionEnabled=d.motionEnabled===true;lootEnabled=d.lootEnabled===true;moneyEnabled=d.moneyEnabled===true;allPresent=d.online===d.required;
      $('replica-comms').hidden=!d.communicationsEnabled;
-     commandReady=d.phase==='paused'&&d.paused;combatActionsEnabled=d.combatActionsEnabled===true;realtimeWaitEnabled=d.realtimeWaitEnabled===true;doorActionEnabled=d.doorActionEnabled===true;roomViewEnabled=d.roomViewEnabled===true;gameAimEnabled=d.gameAimEnabled===true;pathStopEnabled=d.pathStopEnabled===true;stealthEnabled=d.stealthEnabled===true;aidEnabled=d.aidEnabled===true;realtimeAidEnabled=d.realtimeAidEnabled===true;withdrawalEnabled=d.withdrawalEnabled===true;undergroundEnabled=d.undergroundEnabled===true;exitOffers=Array.isArray(d.exitOffers)?d.exitOffers.filter(x=>Number.isInteger(x.actor)&&Number.isInteger(x.grid)&&x.grid>=0&&x.grid<=25599):[];npcEnabled=d.npcEnabled===true;realtimeNpcEnabled=d.realtimeNpcEnabled===true;npcStoryEnabled=d.npcStoryEnabled===true;rpcEnabled=d.rpcEnabled===true;rpcSalaryEnabled=d.rpcSalaryEnabled===true;npcBusy=d.npcBusy===true;commandBusy=d.commandBusy===true;npcView=d.npc??null;surrenderView=d.surrender??null;if(npcChoiceRequest&&d.npcChoice?.requestId===npcChoiceRequest.requestId&&d.npcChoice.result!=='pending')npcChoiceRequest=null;hostile=d.encounter?.stage==='tactical';round=d.round??null;world=d.world;
+     commandReady=d.phase==='paused'&&d.paused;combatActionsEnabled=d.combatActionsEnabled===true;realtimeWaitEnabled=d.realtimeWaitEnabled===true;doorActionEnabled=d.doorActionEnabled===true;containerActionEnabled=d.containerActionEnabled===true;containerPickupEnabled=d.containerPickupEnabled===true;containerCombatPickupEnabled=d.containerCombatPickupEnabled===true;roomViewEnabled=d.roomViewEnabled===true;gameAimEnabled=d.gameAimEnabled===true;pathStopEnabled=d.pathStopEnabled===true;stealthEnabled=d.stealthEnabled===true;aidEnabled=d.aidEnabled===true;realtimeAidEnabled=d.realtimeAidEnabled===true;withdrawalEnabled=d.withdrawalEnabled===true;undergroundEnabled=d.undergroundEnabled===true;exitOffers=Array.isArray(d.exitOffers)?d.exitOffers.filter(x=>Number.isInteger(x.actor)&&Number.isInteger(x.grid)&&x.grid>=0&&x.grid<=25599):[];npcEnabled=d.npcEnabled===true;realtimeNpcEnabled=d.realtimeNpcEnabled===true;npcStoryEnabled=d.npcStoryEnabled===true;rpcEnabled=d.rpcEnabled===true;rpcSalaryEnabled=d.rpcSalaryEnabled===true;npcBusy=d.npcBusy===true;commandBusy=d.commandBusy===true;npcView=d.npc??null;surrenderView=d.surrender??null;if(npcChoiceRequest&&d.npcChoice?.requestId===npcChoiceRequest.requestId&&d.npcChoice.result!=='pending')npcChoiceRequest=null;hostile=d.encounter?.stage==='tactical';round=d.round??null;world=d.world;
      if(request&&d.command?.requestId===request.requestId&&d.command.result!=='pending'){
        lastCommand={...d.command};request=null;rememberRequest();retry=false;
        $('replica-result').textContent=lastCommand.outcome==='confirmation-required'?'O jogo original apresentou um aviso. Repete a ação apenas se quiseres confirmar.':lastCommand.result==='guide-wait'?'A outra equipa está a concluir a entrada guiada no esconderijo. Aguarda essa transição.':'Resultado: '+lastCommand.result+' · geração '+lastCommand.generation+(lastCommand.outcome?' · '+lastCommand.outcome:'');
@@ -714,6 +742,12 @@ $('replica-stealth').addEventListener('click',()=>{const p=state?.privates?.find
 $('replica-battle-wait').addEventListener('click',()=>{if(canAct()&&realtimeWaitEnabled&&hostile&&!round)queueCommand('battle-wait',turnKey());});
 $('replica-door').addEventListener('change',commandPanel);
 $('replica-door-use').addEventListener('click',()=>{if(!canAct()||!doorActionEnabled||!hostile||$('replica-door-use').disabled||sightActive)return;const d=state?.doors?.find(x=>x.id===Number($('replica-door').value)),actor=state?.actors.find(a=>a.owner===view&&a.id===selectedProfile),grid=doorApproachFor(actor,d);if(!d||!actor||grid<0)return;if(grid!==actor.grid){queueLocomotion('walk',{grid});return;}queueCommand((round?'combat-':'battle-')+'door-'+(d.open?'close':'open'),{grid:d.id,...turnKey()});});
+$('replica-container').addEventListener('change',commandPanel);
+$('replica-container-use').addEventListener('click',()=>{if(!canAct()||!containerActionEnabled||$('replica-container-use').disabled||sightActive)return;const b=state?.containers?.find(x=>x.id===Number($('replica-container').value)),actor=state?.actors.find(a=>a.owner===view&&a.id===selectedProfile);if(!b||b.open||!actor||containerApproachFor(actor,b)!==actor.grid)return;queueCommand(round?'combat-container-open':hostile?'battle-container-open':'container-open',{grid:b.id,...turnKey()});});
+$('replica-container-item').addEventListener('change',commandPanel);
+$('replica-container-pickup').addEventListener('click',()=>{if(!canAct()||hostile&&(!containerCombatPickupEnabled||!round||round.owner!==view||round.interrupt)||!containerPickupEnabled||$('replica-container-pickup').disabled||sightActive)return;const id=Number($('replica-container-item').value),b=state?.containers?.find(x=>x.id===Number($('replica-container').value)&&x.open),i=state?.containerItems?.find(x=>x.id===id&&x.grid===b?.id);if(i)queueCommand(round?'combat-container-pickup':'container-pickup',{grid:i.grid,groundId:i.id,...turnKey()});});
+
+
 $('replica-stop-path').addEventListener('click',()=>{if(canAct()&&pathStopEnabled&&round?.owner===view&&!round.interrupt&&state.privates?.find(p=>p.profile===selectedProfile)?.condition?.pausedMove)queueCommand('combat-stop-path',turnKey());});
 $('replica-stand').addEventListener('click',()=>queueLocomotion('stand'));
 $('replica-look').addEventListener('click',()=>{if(!canAct()||!hostile||sightActive||$('replica-look').disabled)return;lookMode=!lookMode;const h=$('replica-target-hint');h.textContent='Escolhe a direção no mapa; o mercenário não se desloca.';h.hidden=!lookMode;commandPanel();});
@@ -738,4 +772,4 @@ for(const link of document.querySelectorAll('header a[href="/coop"]'))link.href=
 $('replica-exit').addEventListener('click',()=>{close();location.href=replicaLobby;});
 window.addEventListener('pagehide',close);
 // Read-only diagnostics limited to this opt-in experimental page.
-window.coopReplica={get:()=>({state:structuredClone(state),profile,selectedProfile,localSector:[...localSector],view,epoch,frames,snapshots,deltas,resyncs,error,lastDraw,renderMismatch:structuredClone(renderMismatch),camera:structuredClone(camera),engineReady,generation,world,hostile,round:structuredClone(round),combatActionsEnabled,realtimeWaitEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,aidEnabled,realtimeAidEnabled,withdrawalEnabled,npcEnabled,realtimeNpcEnabled,npcStoryEnabled,npcBusy,commandBusy,npcView,surrenderView,undergroundEnabled,exitOffers:structuredClone(exitOffers),observeSlot,observedFrame:structuredClone(observedFrame),observeCamera:structuredClone(observeCamera),lastCommand:structuredClone(lastCommand),request:structuredClone(request),lookMode}),queueCommand:(action,override)=>queueCommand(action,override),dropReply:()=>{dropReply=true;},skipDelta:()=>{skipNext=true;},reconnect:connect,disconnect:()=>{socket?.close();}};
+window.coopReplica={get:()=>({state:structuredClone(state),profile,selectedProfile,localSector:[...localSector],view,epoch,frames,snapshots,deltas,resyncs,error,lastDraw,renderMismatch:structuredClone(renderMismatch),camera:structuredClone(camera),engineReady,generation,world,hostile,round:structuredClone(round),combatActionsEnabled,realtimeWaitEnabled,containerActionEnabled,containerPickupEnabled,containerCombatPickupEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,aidEnabled,realtimeAidEnabled,withdrawalEnabled,npcEnabled,realtimeNpcEnabled,npcStoryEnabled,npcBusy,commandBusy,npcView,surrenderView,undergroundEnabled,exitOffers:structuredClone(exitOffers),observeSlot,observedFrame:structuredClone(observedFrame),observeCamera:structuredClone(observeCamera),lastCommand:structuredClone(lastCommand),request:structuredClone(request),lookMode}),queueCommand:(action,override)=>queueCommand(action,override),dropReply:()=>{dropReply=true;},skipDelta:()=>{skipNext=true;},reconnect:connect,disconnect:()=>{socket?.close();}};

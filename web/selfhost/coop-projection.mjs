@@ -16,12 +16,13 @@ const invValid=o=>keys(o,['slot','item','count','condition'])&&int(o.slot,0,18)&
 const doorValid=d=>keys(d,['id','open'])&&int(d.id,0,25599)&&typeof d.open==='boolean';
 const roomsValid=r=>Array.isArray(r)&&r.length<=249&&r.every(x=>int(x,1,249))&&new Set(r).size===r.length;
 const groundValid=g=>keys(g,['id','grid','level','item','count'])&&int(g.id,0,100000)&&int(g.grid,0,25599)&&g.level===0&&int(g.item,1,65535)&&int(g.count,1,8);
+const containerItemValid=o=>keys(o,['id','grid','item','count'])&&int(o.id,0,100000)&&int(o.grid,0,25599)&&int(o.item,1,65535)&&o.count===1;
 const conditionKeys=['bleeding','breath','collapsed','aidCost','aidKit','available','servicing','gameRounds','reloadPocket','reloadCost'];
 const conditionValid=c=>c&&typeof c==='object'&&(keys(c,[...conditionKeys,...('pausedMove' in c?['pausedMove']:[]),...('stealth' in c?['stealth']:[])])&&(!('pausedMove' in c)||typeof c.pausedMove==='boolean'&&(!c.pausedMove||!c.available&&!c.collapsed&&!c.servicing))&&(!('stealth' in c)||typeof c.stealth==='boolean'))&&int(c.bleeding,0,100)&&int(c.breath,0,100)&&typeof c.collapsed==='boolean'&&int(c.aidCost,1,127)&&typeof c.aidKit==='boolean'&&typeof c.available==='boolean'&&typeof c.servicing==='boolean'&&int(c.gameRounds,-1,255)&&int(c.reloadPocket,-1,18)&&int(c.reloadCost,0,127);
 const noiseHex=s=>typeof s==='string'&&/^(?:[0-9a-f]{2}){1,256}$/.test(s);
 const privateValid=(p,profile,condition=false)=>p&&keys(p,['profile','life','ap','inventory',...(condition&&'condition' in p?['condition']:[]),...(condition&&'noise' in p?['noise']:[])])&&(!('condition' in p)||condition&&conditionValid(p.condition))&&(!('noise' in p)||condition&&noiseHex(p.noise))&&p.profile===profile&&int(p.life,0,100)&&int(p.ap,-128,127)&&Array.isArray(p.inventory)&&p.inventory.length<=19&&p.inventory.every(invValid)&&unique(p.inventory,'slot');
 function validateMulti(s,profile,view){
- check(keys(s,['v','kind','view','rev','sector','actors','privates','ground',...('doors' in s?['doors']:[]),...('rooms' in s?['rooms']:[]),...('remoteGround' in s?['remoteGround']:[])]),'invalid multi snapshot keys');
+ check(keys(s,['v','kind','view','rev','sector','actors','privates','ground',...('doors' in s?['doors']:[]),...('containers' in s?['containers']:[]),...('containerItems' in s?['containerItems']:[]),...('rooms' in s?['rooms']:[]),...('remoteGround' in s?['remoteGround']:[])]),'invalid multi snapshot keys');
  check(s.v===2&&s.kind==='snapshot'&&s.view===view&&int(view,1,2)&&int(profile,0,199)&&int(s.rev,1,Number.MAX_SAFE_INTEGER)&&Array.isArray(s.sector)&&s.sector.length===3&&int(s.sector[0],1,16)&&int(s.sector[1],1,16)&&int(s.sector[2],0,3),'invalid multi snapshot header');
  check(Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=40&&s.actors.every(a=>actorValid(a,true))&&unique(s.actors,'id'),'invalid multi actors');
  const own=s.actors.filter(a=>a.owner===view);
@@ -31,6 +32,9 @@ function validateMulti(s,profile,view){
  if('doors' in s)check(Array.isArray(s.doors)&&s.doors.length<=64&&s.doors.every(doorValid)&&unique(s.doors,'id'),'invalid visible door state');
  if('rooms' in s)check(s.sector[2]===0&&('doors' in s)&&roomsValid(s.rooms),'invalid visible rooms');
  if('remoteGround' in s)check(s.remoteGround===true&&('rooms' in s)&&s.sector[2]===0,'invalid remote visible ground');
+ // Containers are current owner observation only, never persistent client memory.
+ if('containers' in s)check(s.remoteGround===true&&Array.isArray(s.containers)&&s.containers.length<=64&&s.containers.every(c=>doorValid(c)&&!s.doors?.some(d=>d.id===c.id))&&unique(s.containers,'id'),'invalid visible container state');
+ if('containerItems' in s)check(Array.isArray(s.containers)&&Array.isArray(s.containerItems)&&s.containerItems.length<=64&&s.containerItems.every(i=>containerItemValid(i)&&s.containers.some(b=>b.id===i.grid&&b.open)&&!s.ground.some(g=>g.id===i.id))&&unique(s.containerItems,'id')&&unique(s.containerItems,'grid'),'invalid visible container contents');
  return s;
 }
 export function validateState(s,profile,view){
@@ -60,10 +64,12 @@ export function applyProjection(state,msg,profile,view,lastRev=0){
   validateState(msg,profile,view);check(msg.rev>=lastRev,'revision rollback');return structuredClone(msg);
  }
  if(msg.v===2){
-  check(state?.v===2&&keys(msg,['v','kind','view','base','rev','actors','privates','ground',...('doors' in msg?['doors']:[]),...('rooms' in msg?['rooms']:[]),...('remoteGround' in msg?['remoteGround']:[])])&&msg.kind==='delta'&&('doors' in msg)===('doors' in state)&&('rooms' in msg)===('rooms' in state)&&msg.remoteGround===state.remoteGround,'revision gap');
+  check(state?.v===2&&keys(msg,['v','kind','view','base','rev','actors','privates','ground',...('doors' in msg?['doors']:[]),...('containers' in msg?['containers']:[]),...('containerItems' in msg?['containerItems']:[]),...('rooms' in msg?['rooms']:[]),...('remoteGround' in msg?['remoteGround']:[])])&&msg.kind==='delta'&&('doors' in msg)===('doors' in state)&&('containers' in msg)===('containers' in state)&&('containerItems' in msg)===('containerItems' in state)&&('rooms' in msg)===('rooms' in state)&&msg.remoteGround===state.remoteGround,'revision gap');
   check(msg.base===state.rev&&msg.rev>msg.base&&msg.rev>lastRev,'revision gap');
   const next={...state,rev:msg.rev,actors:merge(state.actors,msg.actors,a=>actorValid(a,true),40),privates:msg.privates===null?state.privates:msg.privates,ground:merge(state.ground,msg.ground,groundValid,64)};
   if('doors' in msg)next.doors=merge(state.doors,msg.doors,doorValid,64);
+  if('containers' in msg)next.containers=merge(state.containers,msg.containers,doorValid,64);
+  if('containerItems' in msg)next.containerItems=merge(state.containerItems,msg.containerItems,containerItemValid,64);
   if('rooms' in msg)next.rooms=structuredClone(msg.rooms);
   return validateMulti(next,profile,view);
  }
@@ -77,9 +83,10 @@ export function encodeFrame(s,profile,view,seq,x,y,selected=profile,knownDoors=s
  const own=s.v===2?s.privates.find(p=>p.profile===selected):s.private;
  check(!!own&&s.actors.some(a=>a.owner===view&&a.id===own.profile),'invalid local selection');
  check(Array.isArray(knownDoors)&&knownDoors.length<=256&&knownDoors.every(doorValid)&&unique(knownDoors,'id'),'invalid authorized door memory');
+ check(!(s.containers??[]).some(c=>knownDoors.some(d=>d.id===c.id)),'conflicting authorized structure memory');
  check(knownRooms===null&&!('rooms' in s)||('rooms' in s)&&roomsValid(knownRooms),'invalid authorized room memory');
  return [seq,x,y,own.profile,own.life,own.ap,s.actors.length,s.ground.length].join(' ')+'\n'+
- s.actors.map(a=>AK.map(k=>a[k]).join(' ')).join('\n')+'\n'+s.ground.map(g=>[g.id,g.grid,g.level,g.item,g.count].join(' ')).join('\n')+'\n'+knownDoors.map(d=>['D',d.id,Number(d.open)].join(' ')).join('\n')+'\n'+(knownRooms===null?'':['R 0',...knownRooms.map(r=>'R '+r)].join('\n')+'\n');
+ s.actors.map(a=>AK.map(k=>a[k]).join(' ')).join('\n')+'\n'+s.ground.map(g=>[g.id,g.grid,g.level,g.item,g.count].join(' ')).join('\n')+'\n'+knownDoors.map(d=>['D',d.id,Number(d.open)].join(' ')).join('\n')+'\n'+(s.containers??[]).map(c=>['B',c.id,Number(c.open)].join(' ')+'\n').join('')+(knownRooms===null?'':['R 0',...knownRooms.map(r=>'R '+r)].join('\n')+'\n');
 }
 // Authenticated range-only reply. No native opponent, occupancy, geometry
 // or colour enters this envelope. Only own currently observed ground cells.

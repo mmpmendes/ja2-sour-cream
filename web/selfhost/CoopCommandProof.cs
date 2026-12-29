@@ -26,9 +26,10 @@ sealed partial class CoopLobby
         if(IsEquipAction(r.Action))return (r.Action=="combat-equip"?key:r.TurnEncounter==null&&r.TurnRound==null&&r.TurnIndex==null&&r.TurnGeneration is >=0&&r.TurnInterrupt==null)&&r.Pocket is >=6 and <=18&&r.Grid==null&&r.GroundId==null&&r.BattleGroup==null&&r.ContactId==null;
         if(r.Action=="end-turn")return key&&noItems&&r.Grid==null&&r.ContactId==null;
         if(IsPathStop(r.Action))return key&&r.TurnInterrupt==false&&noItems&&r.Grid==null&&r.ContactId==null;
+        if(IsContainerPickup(r.Action))return r.Grid is >=0 and <=25599&&r.GroundId is >=0 and <=100000&&r.Pocket==null&&r.BattleGroup==null&&r.ContactId==null&&(r.Action=="combat-container-pickup"?key&&r.TurnInterrupt==false:r.TurnEncounter==null&&r.TurnRound==null&&r.TurnIndex==null&&r.TurnGeneration is >=0&&r.TurnInterrupt==null);
         if(IsCombatAction(r.Action)){
             bool validKey=r.Action!.StartsWith("combat-",StringComparison.Ordinal)?key:r.TurnEncounter==null&&r.TurnRound==null&&r.TurnIndex==null&&r.TurnGeneration is >=0&&r.TurnInterrupt==null;
-            return validKey&&noItems&&(IsAidAction(r.Action)?r.Grid is >=0 and <=25599&&r.ContactId is >=0 and <200:IsContactAction(r.Action)?r.Grid is >=0 and <=25599&&r.ContactId is >=1000 and <=1200:r.ContactId==null&&((IsCombatWalk(r.Action)||IsDoorAction(r.Action)||IsLookAction(r.Action))?r.Grid is >=0 and <=25599:r.Grid==null));
+            return validKey&&noItems&&(IsAidAction(r.Action)?r.Grid is >=0 and <=25599&&r.ContactId is >=0 and <200:IsContactAction(r.Action)?r.Grid is >=0 and <=25599&&r.ContactId is >=1000 and <=1200:r.ContactId==null&&((IsCombatWalk(r.Action)||IsDoorAction(r.Action)||IsContainerAction(r.Action)||IsLookAction(r.Action))?r.Grid is >=0 and <=25599:r.Grid==null));
         }
         if(!noTurn||r.ContactId!=null)return false;
         if(r.Action is "battle-enter" or "battle-auto")return r.BattleGroup is >=1 and <=255&&r.Grid==null&&r.Pocket==null&&r.GroundId==null;
@@ -47,7 +48,8 @@ sealed partial class CoopLobby
         "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload"=>FormattableString.Invariant($"{r.Action}:{r.Pocket}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
          "combat-contact"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.ContactId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}")+(r.GameAim is int aim?FormattableString.Invariant($":game-aim:{aim}"):""),
         "combat-aid" or "battle-aid"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.ContactId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
-        "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
+        "container-pickup" or "combat-container-pickup"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.GroundId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
+        "container-open" or "battle-container-open" or "combat-container-open" or "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
         "end-turn"=>FormattableString.Invariant($"end-turn:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{(r.TurnInterrupt==true?1:0)}"),
         "battle-enter" or "battle-auto"=>FormattableString.Invariant($"{r.Action}:{r.BattleGroup}"),
         "walk"=>FormattableString.Invariant($"walk:{r.Grid}"),
@@ -116,7 +118,7 @@ sealed partial class CoopLobby
         public CommandReply Submit(string account,CommandRequest request)
         {
             lock(gate){
-                if(!ValidCommand(request)||(request.Action=="walk"&&!motionTracking)||(request.Action is "drop" or "pickup"&&!lootTracking)||(request.Action=="deposit"&&!moneyTracking)||(request.Action=="battle-enter"&&!battleEntryTracking)||(request.Action=="battle-auto"&&!autoResolveTracking)||(request.Action=="end-turn"&&!initiativeTracking)||(IsCombatAction(request.Action)&&!combatActionsTracking)||(request.Action=="battle-wait"&&!realtimeWaitTracking)||(IsDoorAction(request.Action)&&!doorActionTracking)||(request.GameAim!=null&&!gameAimTracking)||(IsPathStop(request.Action)&&!pathStopTracking)||(IsStealthAction(request.Action)&&!stealthTracking)||(request.Action=="battle-aid"&&!realtimeAidTracking)||((IsAidAction(request.Action)||IsAidCancel(request.Action))&&!aidTracking)||(IsWithdrawalAction(request.Action)&&!withdrawalTracking)||(request.Action=="battle-retreat"&&!finalWithdrawalTracking)||(IsNpcAction(request.Action)&&!npcTracking)||(request.Action=="exit-grid"&&!undergroundTracking))return new(request.RequestId,"invalid",generation);
+                if(!ValidCommand(request)||(request.Action=="walk"&&!motionTracking)||(request.Action is "drop" or "pickup"&&!lootTracking)||(request.Action=="deposit"&&!moneyTracking)||(request.Action=="battle-enter"&&!battleEntryTracking)||(request.Action=="battle-auto"&&!autoResolveTracking)||(request.Action=="end-turn"&&!initiativeTracking)||(IsCombatAction(request.Action)&&!combatActionsTracking)||(request.Action=="battle-wait"&&!realtimeWaitTracking)||(IsDoorAction(request.Action)&&!doorActionTracking)||(IsContainerAction(request.Action)&&!containerActionTracking)||(IsContainerPickup(request.Action)&&!containerPickupTracking)||(request.Action=="combat-container-pickup"&&!containerCombatPickupTracking)||(request.GameAim!=null&&!gameAimTracking)||(IsPathStop(request.Action)&&!pathStopTracking)||(IsStealthAction(request.Action)&&!stealthTracking)||(request.Action=="battle-aid"&&!realtimeAidTracking)||((IsAidAction(request.Action)||IsAidCancel(request.Action))&&!aidTracking)||(IsWithdrawalAction(request.Action)&&!withdrawalTracking)||(request.Action=="battle-retreat"&&!finalWithdrawalTracking)||(IsNpcAction(request.Action)&&!npcTracking)||(request.Action=="exit-grid"&&!undergroundTracking))return new(request.RequestId,"invalid",generation);
                 var existing=owner.FindCommand(id,account,request);
                 if(existing is not null)return existing;
                 Prune();
@@ -124,18 +126,31 @@ sealed partial class CoopLobby
                 if(IsCombatAction(request.Action)){
                     var current=currentRound;
                     var turnBased=request.Action!.StartsWith("combat-",StringComparison.Ordinal);
+                    bool peaceful=request.Action is "container-open" or "container-pickup";
                     if(request.Epoch!=epoch)return new(request.RequestId,"stale-epoch",generation);
-                    if(!IsActive(account)||current==null||turnBased&&current.Owner!=player.Slot)return new(request.RequestId,"forbidden",generation);
+                    if(!IsActive(account)||!peaceful&&(current==null||turnBased&&current.Owner!=player.Slot))return new(request.RequestId,"forbidden",generation);
                     if(!AllActivePresent)return new(request.RequestId,"absent",generation);
                     if(pendingCommand!=null||pendingHire!=null||pendingContract!=null||pendingCommon!=null||pendingCredit!=null||pendingMove!=null||pendingTrade!=null||pendingSquad!=null||pendingSector!=null||dirty||granted||failed||finished||!state.Paused||state.Phase!="paused")return new(request.RequestId,"busy",generation);
-                    if(request.TurnGeneration!=generation||current.World!=state.World||current.Save!=lastSave||currentEncounter?.Stage!="tactical"||
+                    if(request.TurnGeneration!=generation||peaceful&&(state.Scene!=2||currentEncounter?.Stage is "tactical" or "prebattle"||current?.Schedule.Order.Length>0)||!peaceful&&(current==null||current.World!=state.World||current.Save!=lastSave||currentEncounter?.Stage!="tactical"||
                        turnBased&&(current.Schedule.Encounter!=request.TurnEncounter||current.Schedule.Round!=request.TurnRound||current.Schedule.Index!=request.TurnIndex||current.Interrupt!=request.TurnInterrupt)||
-                       !turnBased&&current.Schedule.Order.Length!=0)return new(request.RequestId,"stale-view",generation);
+                       !turnBased&&current.Schedule.Order.Length!=0))return new(request.RequestId,"stale-view",generation);
                     if(!tacticalViews.TryGetValue(account,out var combatView)||combatView.Sector==null||request.Rev!=combatView.Rev||combatView.Save!=lastSave||combatView.RosterRev!=currentRoster?.Revision)return new(request.RequestId,"stale-view",generation);
                     var actor=combatView.Actors.SingleOrDefault(x=>x.Id==request.Actor&&x.Owner==player.Slot);var personal=combatView.Privates?.SingleOrDefault(x=>x.Profile==request.Actor);
                     if(actor==null||personal==null)return new(request.RequestId,"forbidden",generation);
                     if(request.Action=="battle-wait"&&(turnBased||personal.Condition is not {} waitActor||!waitActor.Available||waitActor.Servicing))return new(request.RequestId,"unavailable",generation);
                     TacticalDoor? priorDoor=null;
+                    TacticalContainer? priorContainer=null;
+                    ContainerPickupPlan? pickup=null;
+                    if(IsContainerPickup(request.Action)){
+                        if(combatView.ContainerItems?.Any(x=>x.Id==request.GroundId&&x.Grid==request.Grid)!=true)return new(request.RequestId,"forbidden",generation);
+                        pickup=PlanContainerPickup(request,combatView,actor,personal,player.Slot);if(pickup==null)return new(request.RequestId,"unavailable",generation);
+                    }
+
+                    if(IsContainerAction(request.Action)){
+                        priorContainer=combatView.Containers?.SingleOrDefault(b=>b.Id==request.Grid);
+                        if(priorContainer==null)return new(request.RequestId,"forbidden",generation);
+                        if(priorContainer.Open||personal.Condition is not {} ca||!ca.Available||ca.Servicing||actor.Level!=0||combatView.Sector is not [_,_,0]||turnBased&&personal.Ap<3)return new(request.RequestId,"unavailable",generation);
+                    }
                     if(IsDoorAction(request.Action)){
                         priorDoor=combatView.Doors?.SingleOrDefault(d=>d.Id==request.Grid);
                         if(priorDoor==null)return new(request.RequestId,"forbidden",generation);
@@ -170,7 +185,7 @@ sealed partial class CoopLobby
                         withdrawal=new(group,site.X,site.Y,dx,dy,final);
                     }
                     if(!owner.BeginCommand(id,account,request,generation))return new(request.RequestId,"busy",generation);
-                    dirty=true;pendingCommand=new(account,request,++nativeCommandSeq,clock.ElapsedMilliseconds,false,Combat:new CombatPlan(actor,personal,state.World,turnBased,equip,withdrawal,priorDoor));
+                    dirty=true;pendingCommand=new(account,request,++nativeCommandSeq,clock.ElapsedMilliseconds,false,Combat:new CombatPlan(actor,personal,state.World,turnBased,equip,withdrawal,priorDoor,priorContainer,pickup));
                     return new(request.RequestId,"pending",generation);
                 }
                 if(request.Action=="end-turn"){
@@ -270,7 +285,7 @@ sealed partial class CoopLobby
             var temp=Path.Combine(ipc,"command.new");
             var suffix=p.Npc is {} npc?FormattableString.Invariant($" {p.Request.Grid??-1} {p.Request.ContactId??-1}")+(npc.Letter is {} letter?FormattableString.Invariant($" {letter.Slot} {npc.Inventory.Revision} {letter.Fingerprint}\n"):"\n"):
                 p.Loot is { } loot?FormattableString.Invariant($" {p.Request.Pocket} {p.Request.GroundId??-1} {loot.Inventory.Revision} {loot.Ground.Revision} {loot.Fingerprint}\n"):
-                p.Combat is {} action?(IsWithdrawalAction(p.Request.Action)?FormattableString.Invariant($" {p.Request.Direction}"):(IsEquipAction(p.Request.Action)||IsReloadAction(p.Request.Action))?FormattableString.Invariant($" {p.Request.Pocket}"):(IsContactAction(p.Request.Action)||IsAidAction(p.Request.Action))?FormattableString.Invariant($" {p.Request.Grid} {p.Request.ContactId}"):(IsCombatWalk(p.Request.Action)||IsDoorAction(p.Request.Action)||IsLookAction(p.Request.Action))?FormattableString.Invariant($" {p.Request.Grid}"):"")+(action.TurnBased?FormattableString.Invariant($" {p.Request.TurnEncounter} {p.Request.TurnRound} {p.Request.TurnIndex} {(p.Request.TurnInterrupt==true?1:0)}"):"")+(gameAimTracking&&IsContactAction(p.Request.Action)?FormattableString.Invariant($" {p.Request.GameAim??-1}"):"")+"\n":
+                p.Combat is {} action?(IsContainerPickup(p.Request.Action)?FormattableString.Invariant($" {p.Request.Grid} {p.Request.GroundId}"):IsWithdrawalAction(p.Request.Action)?FormattableString.Invariant($" {p.Request.Direction}"):(IsEquipAction(p.Request.Action)||IsReloadAction(p.Request.Action))?FormattableString.Invariant($" {p.Request.Pocket}"):(IsContactAction(p.Request.Action)||IsAidAction(p.Request.Action))?FormattableString.Invariant($" {p.Request.Grid} {p.Request.ContactId}"):(IsCombatWalk(p.Request.Action)||IsDoorAction(p.Request.Action)||IsContainerAction(p.Request.Action)||IsLookAction(p.Request.Action))?FormattableString.Invariant($" {p.Request.Grid}"):"")+(action.TurnBased?FormattableString.Invariant($" {p.Request.TurnEncounter} {p.Request.TurnRound} {p.Request.TurnIndex} {(p.Request.TurnInterrupt==true?1:0)}"):"")+(gameAimTracking&&IsContactAction(p.Request.Action)?FormattableString.Invariant($" {p.Request.GameAim??-1}"):"")+"\n":
                 p.Request.TurnEncounter is uint encounter?FormattableString.Invariant($" {encounter} {p.Request.TurnRound} {p.Request.TurnIndex} {(p.Request.TurnInterrupt==true?1:0)}\n"):
                 p.Request.BattleGroup is int bg?(multiBattleTracking?FormattableString.Invariant($" {bg} {p.BattleMask}\n"):FormattableString.Invariant($" {bg}\n")):
                 p.Request.Grid is int grid?FormattableString.Invariant($" {grid}\n"):"\n";

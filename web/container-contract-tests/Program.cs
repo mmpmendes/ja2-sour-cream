@@ -1,0 +1,176 @@
+using Microsoft.Data.Sqlite;
+using System.Reflection;
+using System.Text.Json;
+
+// Invoke the production parser and serializer, without starting its web
+// host, database, native engine or a listener. All records below are synthetic.
+var lobby=Assembly.Load("SourCream.SelfHost").GetType("CoopLobby",throwOnError:true)!;
+const BindingFlags StaticPrivate=BindingFlags.Static|BindingFlags.NonPublic;
+var parseRoster=lobby.GetMethod("ParseRoster",StaticPrivate)!;
+var parseTactical=lobby.GetMethod("ParseTacticalMulti",StaticPrivate)!;
+var message=lobby.GetMethod("MultiProjectionMessage",StaticPrivate)!;
+var assignment=lobby.GetNestedType("ProfileAssignment",BindingFlags.NonPublic)!;
+object Owner(int slot,int profile)=>Activator.CreateInstance(assignment,new object[]{slot,"fixture-"+slot,profile})!;
+object? Call(MethodInfo method,params object?[] args)
+{
+    try {return method.Invoke(null,args);}
+    catch(TargetInvocationException e) when(e.InnerException is not null){throw e.InnerException;}
+}
+object Roster(int z=0)=>Call(parseRoster,$"roster-1 7 4\n165 1 imp active 80 90 70 9 1 {z} 0 1 0\n166 2 imp active 80 90 70 9 1 {z} 0 2 0\n")!;
+const string A="A 165 1 0 0 15282 825 955 1 0 1 6 0 1 200 41 42 43 44 45\nA 166 2 0 0 15283 825 955 1 0 1 6 0 1 200 41 42 43 44 45\n";
+string Data(string records="",int rev=2,int profile=165,int z=0)=>$"{rev} v2 4 7 9 1 {z}\n"+A+$"P {profile} 80 8\n"+records;
+object? Parse(string rows,bool boxes=true,bool doors=true,bool rooms=true,bool ground=true,int slot=1,int profile=165,int z=0,long save=4,bool containerItems=false)=>Call(parseTactical,rows,Owner(slot,profile),Roster(z),save,true,true,false,false,false,false,false,doors,rooms,ground,boxes,containerItems);
+JsonElement Dto(object? before,object after)=>JsonSerializer.SerializeToElement(Call(message,before,after),new JsonSerializerOptions(JsonSerializerDefaults.Web));
+void Check(bool value,string reason){if(!value)throw new Exception(reason);}
+int passed=0;
+void Pass(string name,Action test){test();Console.WriteLine("PASS "+name);passed++;}
+void Reject(string name,Action test)=>Pass(name,()=>{try{test();}catch(InvalidDataException){return;}throw new Exception("Expected InvalidDataException: "+name);});
+var enabled=Parse(Data("D 500 0\nB 865 0\nB 866 1\nR 2\n"))!;
+var snap=Dto(null,enabled);
+Pass("bounded typed owner container snapshot",()=>{
+    Check(snap.GetProperty("kind").GetString()=="snapshot","not snapshot");
+    Check(snap.GetProperty("view").GetInt32()==1,"wrong owner");
+    var boxes=snap.GetProperty("containers");
+    Check(boxes.GetArrayLength()==2&&boxes[0].GetProperty("id").GetInt32()==865&&!boxes[0].GetProperty("open").GetBoolean(),"wrong B");
+    Check(boxes[1].EnumerateObject().Count()==2&&boxes[1].GetProperty("open").GetBoolean(),"unexpected B metadata");
+});
+Pass("default flag off omits field",()=>{
+    var legacy=Parse(Data("D 500 0\nR 2\n"),boxes:false)!;
+    Check(!Dto(null,legacy).TryGetProperty("containers",out _),"legacy capability leaked");
+});
+Pass("empty enabled box list is explicit",()=>Check(Dto(null,Parse(Data())!).GetProperty("containers").GetArrayLength()==0,"missing capability"));
+Pass("owner projection cannot be switched by private rows",()=>Check(Dto(null,Parse(Data("B 999 1\n",profile:166),slot:2,profile:166)!).GetProperty("view").GetInt32()==2,"second owner"));
+Reject("B blocked when flag off",()=>Parse(Data("B 865 0\n"),boxes:false));
+Reject("B requires door FOV",()=>Parse(Data(),doors:false));
+Reject("B requires room FOV",()=>Parse(Data(),rooms:false));
+Reject("B requires ground FOV",()=>Parse(Data(),ground:false));
+Reject("B malformed bool",()=>Parse(Data("B 865 2\n")));
+Reject("B negative grid",()=>Parse(Data("B -1 1\n")));
+Reject("B out of bounds grid",()=>Parse(Data("B 25600 1\n")));
+Reject("B extra private fields",()=>Parse(Data("B 865 1 42\n")));
+Reject("B duplicate grid",()=>Parse(Data("B 865 1\nB 865 0\n")));
+Reject("B cap exceeded",()=>Parse(Data(string.Concat(Enumerable.Range(0,65).Select(i=>$"B {i} 0\n")))));
+Reject("B conflicts with D",()=>Parse(Data("D 865 1\nB 865 0\n")));
+Reject("D may not follow B",()=>Parse(Data("B 865 0\nD 500 1\n")));
+Reject("G may not follow B",()=>Parse(Data("B 865 0\nG 2 15282 0 1 1\n")));
+Reject("B may not follow R",()=>Parse(Data("R 2\nB 865 1\n")));
+Reject("B underground",()=>Parse(Data("B 865 1\n",z:1),z:1));
+Reject("foreign private profile",()=>Parse(Data("B 865 0\n",profile:166)));
+Pass("stale save rejected without projection",()=>Check(Parse(Data("B 865 0\n"),save:5)==null,"stale save accepted"));
+Pass("delta updates known box and removes old visibility",()=>{
+    var after=Parse(Data("D 500 0\nB 866 0\nR 2\n",rev:3))!;
+    var dto=Dto(enabled,after);
+    Check(dto.GetProperty("kind").GetString()=="delta"&&dto.GetProperty("base").GetInt32()==2,"not delta");
+    var change=dto.GetProperty("containers");
+    Check(change.GetProperty("remove")[0].GetInt32()==865&&change.GetProperty("upsert")[0].GetProperty("id").GetInt32()==866&&!change.GetProperty("upsert")[0].GetProperty("open").GetBoolean(),"wrong revocation");
+});
+Pass("capability change forces full snapshot",()=>{
+    var after=Parse(Data("D 500 0\nR 2\n",rev:3),boxes:false)!;
+    var dto=Dto(enabled,after);
+    Check(dto.GetProperty("kind").GetString()=="snapshot"&&!dto.TryGetProperty("containers",out _),"capability delta");
+});
+Pass("clear revokes container projection",()=>{
+    var clear=Parse("3 v2 4 7 none\n")!;
+    var dto=Dto(enabled,clear);
+    Check(dto.GetProperty("kind").GetString()=="clear"&&!dto.TryGetProperty("containers",out _),"clear leaked B");
+});
+Pass("different owner gets fresh snapshot, no previous owner's B",()=>{
+    var second=Parse(Data("B 999 0\n",rev:3,profile:166),slot:2,profile:166)!;
+    var dto=Dto(enabled,second);
+    Check(dto.GetProperty("kind").GetString()=="snapshot"&&dto.GetProperty("containers").GetArrayLength()==1&&dto.GetProperty("containers")[0].GetProperty("id").GetInt32()==999,"owner mixed");
+});
+var lootView=Parse(Data("B 865 1\nL 15 865 243 1\n"),containerItems:true)!;
+Pass("L is separate from G and requires opened B",()=>{var d=Dto(null,lootView);Check(d.GetProperty("containerItems").GetArrayLength()==1&&d.GetProperty("ground").GetArrayLength()==0,"L leaked to G");});
+Reject("L absent when pickup capability off",()=>Parse(Data("B 865 1\nL 15 865 243 1\n")));
+Reject("L requires B capability",()=>Parse(Data(),boxes:false,containerItems:true));
+Reject("L rejects hidden closed container",()=>Parse(Data("B 865 0\nL 15 865 243 1\n"),containerItems:true));
+Reject("L rejects unobserved container",()=>Parse(Data("B 865 1\nL 15 866 243 1\n"),containerItems:true));
+Reject("L rejects shared ground identity",()=>Parse(Data("G 15 865 0 243 1\nB 865 1\nL 15 865 243 1\n"),containerItems:true));
+Reject("L rejects multiple or stack item",()=>Parse(Data("B 865 1\nL 15 865 243 2\n"),containerItems:true));
+Reject("L rejects multiple singleton rows at same grid",()=>Parse(Data("B 865 1\nL 15 865 243 1\nL 16 865 243 1\n"),containerItems:true));
+Pass("L delta revokes contents together with B",()=>{var after=Parse(Data(rev:3),containerItems:true)!;var d=Dto(lootView,after);Check(d.GetProperty("containerItems").GetProperty("remove")[0].GetInt32()==15&&d.GetProperty("containers").GetProperty("remove")[0].GetInt32()==865,"L revocation failed");});
+var receipt=lobby.GetMethod("ValidateContainerReceipt",StaticPrivate)!;
+void Receipt(string text,string outcome="complete",int afterGrid=100,int beforeAP=8,int afterAP=8,bool combat=false)=>Call(receipt,text,7L,165,101,123u,outcome,100,afterGrid,beforeAP,afterAP,combat);
+const string opened="container-action-1 7 165 101 0 1 123";
+Pass("receipt binds original opening in peaceful phase",()=>Receipt(opened));
+Pass("receipt binds original opening in combat phase",()=>Receipt(opened,afterAP:5,combat:true));
+Reject("reject stale original serial",()=>Receipt(opened.Replace(" 7 "," 6 ")));
+Reject("reject foreign original actor",()=>Receipt(opened.Replace(" 165 "," 166 ")));
+Reject("reject different target",()=>Receipt(opened.Replace(" 101 "," 102 ")));
+Reject("reject changed clock",()=>Receipt(opened.Replace(" 123"," 124")));
+Reject("reject observation before callback",()=>Receipt("container-action-1 7 165 101 0 0 123"));
+Reject("reject already-open replay",()=>Receipt("container-action-1 7 165 101 1 1 123"));
+Reject("reject movement during adjacent action",()=>Receipt(opened,afterGrid:99));
+Reject("reject no AP deduction in combat",()=>Receipt(opened,combat:true));
+Reject("reject AP grant in peaceful action",()=>Receipt(opened,afterAP:9));
+Reject("reject contradictory stopped outcome",()=>Receipt(opened,outcome:"stopped"));
+Pass("original stopped action remains closed",()=>Receipt("container-action-1 7 165 101 0 0 123",outcome:"stopped"));
+// Actual durable command ledger and commit transaction, isolated synthetic
+// checkpoint bytes. Native animation persistence is a separate integration gate.
+var cmdType=lobby.GetNestedType("CommandRequest",BindingFlags.NonPublic)!;
+var pendingType=lobby.GetNestedType("PendingCommand",BindingFlags.NonPublic)!;
+var planType=lobby.GetNestedType("CombatPlan",BindingFlags.NonPublic)!;
+var combatReceiptType=lobby.GetNestedType("CombatReceipt",BindingFlags.NonPublic)!;
+const BindingFlags InstancePrivate=BindingFlags.Instance|BindingFlags.NonPublic;
+object? Invoke(object o,string method,params object?[] args){try{return lobby.GetMethod(method,InstancePrivate)!.Invoke(o,args);}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}}
+object MakeRequest(string rid,int target=865,long generation=4,long epoch=2,int actor=165)=>Activator.CreateInstance(cmdType,new object?[]{epoch,rid,2L,actor,"container-open",target,null,null,null,null,null,null,generation,null,null,null,null})!;
+object Get(object o,string prop)=>o.GetType().GetProperty(prop)!.GetValue(o)!;
+object First(object arr)=>((System.Collections.IEnumerable)arr).Cast<object>().First();
+var dir=Directory.CreateTempSubdirectory("sc13-container-ledger-");
+try{
+    object NewLobby(){var o=Activator.CreateInstance(lobby,new object?[]{dir.FullName,null,"qa",(Func<bool>)(()=>true)})!;lobby.GetField("combatActionsEnabled",InstancePrivate)!.SetValue(o,true);return o;}
+    var instance=NewLobby();
+    using var db=new SqliteConnection($"Data Source={Path.Combine(dir.FullName,"coop-lobby.sqlite3")};Foreign Keys=True");db.Open();
+    void Sql(string sql){using var c=db.CreateCommand();c.CommandText=sql;c.ExecuteNonQuery();}
+    object Scalar(string sql){using var c=db.CreateCommand();c.CommandText=sql;return c.ExecuteScalar()!;}
+    Sql("CREATE TABLE session_runtime(campaign_id TEXT PRIMARY KEY REFERENCES campaign(id),epoch INTEGER NOT NULL,generation INTEGER NOT NULL,world INTEGER,hash TEXT NOT NULL,checkpoint BLOB NOT NULL,dirty INTEGER NOT NULL DEFAULT 0); INSERT INTO campaign(id,creator,request_id,name,capacity) VALUES('qa','owner1','campaign','fixture',2); INSERT INTO session_runtime VALUES('qa',2,4,123,'before',X'00',0)");
+    Invoke(instance,"CreateCommandLedger",db);Invoke(instance,"CreateCombatActionLedger",db);
+    string rid=Guid.NewGuid().ToString("N");var req=MakeRequest(rid);
+    var actor=First(Get(enabled,"Actors"));var priv=First(Get(enabled,"Privates"));var box=First(Get(enabled,"Containers"));
+    var plan=Activator.CreateInstance(planType,new object?[]{actor,priv,123u,false,null,null,null,box,null})!;
+    var p=Activator.CreateInstance(pendingType,new object?[]{"owner1",req,7L,0L,true,null,0,plan,null,null,null})!;
+    var cr=Activator.CreateInstance(combatReceiptType,new object?[]{165,"container-open",865,15282,8,6,15282,8,6,"complete",123u})!;
+    Pass("actual ledger begins one pending command",()=>Check((bool)Invoke(instance,"BeginCommand","qa","owner1",req,4L,false,false,false)!&&Scalar("SELECT dirty FROM session_runtime").Equals(1L),"not pending"));
+    Pass("retry sees pending; other owner no receipt",()=>{Check((string)Get(Invoke(instance,"FindCommand","qa","owner1",req)!,"Result")=="pending","not pending");Check(Invoke(instance,"FindCommand","qa","owner2",req)==null,"receipt leaked");});
+    Pass("pending blocks additional request",()=>Check(!(bool)Invoke(instance,"BeginCommand","qa","owner1",MakeRequest(Guid.NewGuid().ToString("N")),4L,false,false,false)!,"accepted second"));
+    Pass("durable original-action transaction commits once",()=>{Check((long)Invoke(instance,"FinishCommand","qa",p,4L,"applied",123u,new byte[]{1,2,3},null,null,null,cr,null,null,null)! == 5L,"generation");Check(Scalar("SELECT count(*) FROM coop_combat_action").Equals(1L)&&Scalar("SELECT world FROM session_runtime").Equals(123L)&&Scalar("SELECT dirty FROM session_runtime").Equals(0L),"transaction result");});
+    Pass("reopen ledger and retry returns same committed receipt",()=>{var reopened=NewLobby();var reply=Invoke(reopened,"FindCommand","qa","owner1",req)!;Check((long)Get(reply,"Generation")==5L&&(string)Get(reply,"Result")=="applied"&&(string)Get(reply,"Outcome")=="complete","not same commit");Check(Scalar("SELECT count(*) FROM coop_combat_action").Equals(1L),"duplicate receipt");});
+    Pass("same request ID with changed target or epoch conflicts",()=>{foreach(var changed in new[]{MakeRequest(rid,866),MakeRequest(rid,epoch:3)})Check((string)Get(Invoke(instance,"FindCommand","qa","owner1",changed)!,"Result")=="conflict","not conflict");});
+    Pass("stale generation cannot begin a new command",()=>Check(!(bool)Invoke(instance,"BeginCommand","qa","owner1",MakeRequest(Guid.NewGuid().ToString("N")),4L,false,false,false)!,"stale accepted"));
+    // Exercise actual production Submit admission against an isolated
+    // synthetic paused worker state. No background loop is launched and
+    // there is no native process, so this tests host guards, not combat AI.
+    var workerType=lobby.GetNestedType("SessionWorker",BindingFlags.NonPublic)!;
+    var worker=System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(workerType);
+    void Set(string n,object? v)=>workerType.GetField(n,InstancePrivate)!.SetValue(worker,v);
+    object Create(string name,params object?[] values)=>Activator.CreateInstance(lobby.GetNestedType(name,BindingFlags.NonPublic)!,values)!;
+    Array ArrayOf(string name,params object[] items){var t=lobby.GetNestedType(name,BindingFlags.NonPublic)!;var a=Array.CreateInstance(t,items.Length);for(int i=0;i<items.Length;i++)a.SetValue(items[i],i);return a;}
+    Set("owner",instance);Set("id","qa");Set("gate",new object());Set("epoch",2L);Set("generation",5L);Set("lastSave",4L);
+    Set("clock",System.Diagnostics.Stopwatch.StartNew());Set("combatActionsTracking",true);Set("containerActionTracking",true);
+    Set("profiles",ArrayOf("ProfileAssignment",Create("ProfileAssignment",1,"owner1",165),Create("ProfileAssignment",2,"owner2",166)));
+    var present=(System.Collections.IDictionary)Activator.CreateInstance(workerType.GetField("present",InstancePrivate)!.FieldType)!;
+    var presenceType=workerType.GetNestedType("Presence",BindingFlags.NonPublic)!;
+    present.Add("owner1",Activator.CreateInstance(presenceType,new object[]{"qa-1",0L})!);present.Add("owner2",Activator.CreateInstance(presenceType,new object[]{"qa-2",0L})!);Set("present",present);
+    Set("currentRoster",Roster());Set("state",Create("NativeState","paused",0L,123u,4L,true,0,0,2,0));
+    Set("currentRound",Create("RoundView",123u,4L,0,false,1,Create("RoundState",1UL,1u,1u,0,ArrayOf("RoundTurn",Create("RoundTurn",1,1,80,1,1UL),Create("RoundTurn",1,2,60,1,2UL)))));
+    Set("currentEncounter",Create("EncounterFrame",123u,4L,Create("EncounterSector",1,9,1,0),ArrayOf("EncounterWaiting"),"tactical",0,0,0,false));
+    var views=(System.Collections.IDictionary)Activator.CreateInstance(workerType.GetField("tacticalViews",InstancePrivate)!.FieldType)!;
+    object CombatView(int ap=8)=>Call(parseTactical,$"2 v2 4 7 9 1 0\n"+A+$"P 165 80 {ap} 0 90 0 4 0 1 0 -1 -1 0\nB 865 0\nB 866 1\nR 2\n",Owner(1,165),Roster(),4L,true,true,false,true,false,false,false,true,true,true,true,false)!;
+    views.Add("owner1",CombatView());Set("tacticalViews",views);
+    string Submit(string account="owner1",int actor=165,int grid=865,long epoch=2,long generation=5,long revision=2,uint round=1){
+        var request=Activator.CreateInstance(cmdType,new object?[]{epoch,Guid.NewGuid().ToString("N"),revision,actor,"combat-container-open",grid,null,null,null,1u,round,0u,generation,false,null,null,null})!;
+        try{return (string)Get(workerType.GetMethod("Submit")!.Invoke(worker,new[]{(object)account,request})!,"Result");}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}
+    }
+    Pass("actual Submit rejects wrong turn before dispatch",()=>Check(Submit(account:"owner2",actor:166)=="forbidden","wrong turn accepted"));
+    Pass("actual Submit rejects stale epoch",()=>Check(Submit(epoch:1)=="stale-epoch","old epoch accepted"));
+    Pass("actual Submit rejects stale round and generation",()=>Check(Submit(round:2)=="stale-view"&&Submit(generation:4)=="stale-view","stale turn accepted"));
+    Pass("actual Submit rejects stale projection",()=>Check(Submit(revision:1)=="stale-view","old projection accepted"));
+    Pass("actual Submit rejects control of other owner's merc",()=>Check(Submit(actor:166)=="forbidden","foreign actor accepted"));
+    Pass("actual Submit rejects hidden or already-open container",()=>Check(Submit(grid:867)=="forbidden"&&Submit(grid:866)=="unavailable","unobserved/replay accepted"));
+    views["owner1"]=CombatView(2);
+    Pass("actual Submit rejects insufficient combat AP",()=>Check(Submit()=="unavailable","low AP accepted"));
+    views["owner1"]=CombatView();
+    Pass("actual Submit admits only current owner's valid action to pending",()=>Check(Submit()=="pending"&&Scalar("SELECT dirty FROM session_runtime").Equals(1L)&&Scalar("SELECT count(*) FROM coop_combat_action").Equals(1L),"invalid pending/early receipt"));
+
+}finally{SqliteConnection.ClearAllPools();dir.Delete(true);}
+Console.WriteLine($"{passed}/{passed} production container contract checks passed.");
