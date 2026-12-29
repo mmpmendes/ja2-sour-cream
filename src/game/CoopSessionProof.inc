@@ -13,6 +13,7 @@
 #include "CoopRpcOwner.h"
 #include "CoopRpcBudget.h"
 #include "CoopRoundState.h"
+#include "CoopRealtimeProneLook.h"
 #include "CoopAidJournal.h"
 #include "CoopNpcDialogue.h"
 #include "Civ_Quotes.h"
@@ -104,7 +105,7 @@ struct CoopSessionProof {
     using Clock=std::chrono::steady_clock;
     const std::filesystem::path dir;
     int stage=0,frames=0;
-    bool lockAttempted=false,financeTracking=false,recruitTracking=false,militiaTracking=false,creditTracking=false,rosterTracking=false,lifecycleTracking=false,groupsTracking=false,moveTracking=false,vehicleTracking=false,clockTracking=false,inventoryTracking=false,tradeTracking=false,squadTracking=false,multiTracking=false,doorViewTracking=false,roomViewTracking=false,groundViewTracking=false,containerViewTracking=false,containerActionTracking=false,containerPickupTracking=false,containerCombatPickupTracking=false,doorActionTracking=false,motionTracking=false,lootTracking=false,moneyTracking=false,sectorTracking=false,sectorEntryTracking=false,encounterTracking=false,battleEntryTracking=false,multiBattleTracking=false,autoResolveTracking=false,dueTracking=false,initiativeTracking=false,combatActionsTracking=false,realtimeWaitTracking=false,gameAimTracking=false,aidTracking=false,pathStopTracking=false,stealthTracking=false,realtimeAidTracking=false,withdrawalTracking=false,finalWithdrawalTracking=false;
+    bool lockAttempted=false,financeTracking=false,recruitTracking=false,militiaTracking=false,creditTracking=false,rosterTracking=false,lifecycleTracking=false,groupsTracking=false,moveTracking=false,vehicleTracking=false,clockTracking=false,inventoryTracking=false,tradeTracking=false,squadTracking=false,multiTracking=false,doorViewTracking=false,roomViewTracking=false,groundViewTracking=false,containerViewTracking=false,containerActionTracking=false,containerPickupTracking=false,containerCombatPickupTracking=false,doorActionTracking=false,motionTracking=false,lootTracking=false,moneyTracking=false,sectorTracking=false,sectorEntryTracking=false,encounterTracking=false,battleEntryTracking=false,multiBattleTracking=false,autoResolveTracking=false,dueTracking=false,initiativeTracking=false,combatActionsTracking=false,roofTracking=false,realtimeWaitTracking=false,gameAimTracking=false,aidTracking=false,pathStopTracking=false,stealthTracking=false,realtimeAidTracking=false,withdrawalTracking=false,finalWithdrawalTracking=false;
     Clock::time_point created=Clock::now();
     int leaseFd=-1;
     uint64_t permitSeq=0,saveSeq=0,commandSeq=0,hireSeq=0,contractSeq=0,militiaSeq=0,creditSeq=0,aimRevision=0,militiaRevision=0,mercRevision=0;
@@ -935,7 +936,7 @@ struct CoopSessionProof {
             // Keep the first presentation slice limited to stable A9 ground
             // humanoids. Original transitions can have unsupported fields.
             auto supported=[&](const SOLDIERTYPE& s){
-                return s.bActive&&s.bInSector&&s.bLife>0&&s.bLevel==0&&s.sGridNo>=0&&s.sGridNo<WORLD_MAX&&
+                return s.bActive&&s.bInSector&&s.bLife>0&&(s.bLevel==0||(roofTracking&&gWorldSector.z==0&&s.bLevel==1&&s.ubBodyType<=REGFEMALE))&&s.sGridNo>=0&&s.sGridNo<WORLD_MAX&&
                     (s.ubBodyType<=REGFEMALE||(npcTracking&&s.bTeam==CIV_TEAM&&s.bNeutral&&IS_CIV_BODY_TYPE(&s)))&&s.bTeam>=0&&s.bTeam<=4&&
                     s.dXPos>=0&&s.dXPos<1600&&s.dYPos>=0&&s.dYPos<1600&&s.bDirection<=7&&
                     s.usAnimState<NUMANIMATIONSTATES&&s.usAniFrame<=9999&&originalDisplayHeight(s)<=15;
@@ -1012,12 +1013,13 @@ struct CoopSessionProof {
                     if(multiTracking&&aidTracking){
                         const auto& hand=s->inv[HANDPOS];
                         const bool aidKit=GCM->getItem(hand.usItem)->getItemClass()==IC_MEDKIT&&TotalPoints(&hand)>0&&!s->service_partner;
-                        const bool available=s->bLife>=OKLIFE&&!s->bCollapsed&&!s->bMoved&&bool(gAnimControl[s->usAnimState].uiFlags&ANIM_STATIONARY);
+                        const bool available=s->bLife>=OKLIFE&&!s->bCollapsed&&(!s->bMoved||(roofTracking&&s->bLevel==1&&!(gTacticalStatus.uiFlags&INCOMBAT)))&&bool(gAnimControl[s->usAnimState].uiFlags&ANIM_STATIONARY);
                         data<<' '<<int(s->bBleeding)<<' '<<int(s->bBreath)<<' '<<int(bool(s->bCollapsed))<<' '
                             <<(GetAPsToChangeStance(s,ANIM_CROUCH)+AP_START_FIRST_AID)<<' '<<int(aidKit)<<' '<<int(available)<<' '<<int(s->service_partner!=nullptr);
                         const auto reload=gameReloadOffer(*s);data<<' '<<reload.rounds<<' '<<reload.pocket<<' '<<reload.cost;
                         if(pathStopTracking)data<<' '<<int(pausedOwnMovement(*s));
                         if(stealthTracking)data<<' '<<int(bool(s->bStealthMode));
+                        if(roofTracking){const auto roof=originalRoofOffer(*s);data<<' '<<roof.grid<<' '<<roof.cost;}
                     }
                     data<<'\n';
                     for(int slot=0;slot<NUM_INV_SLOTS;++slot) {
@@ -1043,7 +1045,7 @@ struct CoopSessionProof {
                 auto emitGround=[&](bool remote){
                     for(size_t j=0;j<gWorldItems.size()&&groundEmitted<64;++j){
                         const auto& wi=gWorldItems[j];
-                        if(j>100000||!wi.fExists||!wi.o.usItem||!wi.o.ubNumberOfObjects||wi.o.ubNumberOfObjects>8||wi.bVisible!=VISIBLE||
+                        if(j>100000||wi.ubLevel!=0||!wi.fExists||!wi.o.usItem||!wi.o.ubNumberOfObjects||wi.o.ubNumberOfObjects>8||wi.bVisible!=VISIBLE||
                            (wi.usFlags&(WORLD_ITEM_DONTRENDER|WORLD_ITEM_ARMED_BOMB))||wi.o.bTrap>0)continue;
                         const bool ownGrid=std::any_of(own.begin(),own.end(),[&](const auto* s){return wi.sGridNo==s->sGridNo&&wi.ubLevel==s->bLevel;});
                         if(remote?(ownGrid||wi.ubLevel!=0||!visibleGround.count(wi.sGridNo)):!ownGrid)continue;
@@ -1202,11 +1204,29 @@ struct CoopSessionProof {
         return base&&base->sGridNo==grid?int(bool(base->fFlags&STRUCTURE_OPEN)):-1;
     }
     static bool isStealthAction(const std::string& kind) {return kind=="combat-stealth-on"||kind=="combat-stealth-off"||kind=="battle-stealth-on"||kind=="battle-stealth-off";}
+    static bool isRoofClimb(const std::string& kind) {return kind=="roof-climb"||kind=="battle-roof-climb"||kind=="combat-roof-climb";}
+    static bool allowedRoofActorAction(const std::string& kind) {
+        return isRoofClimb(kind)||kind=="roof-walk"||kind=="combat-contact"||kind=="combat-walk"||kind=="battle-walk"||kind=="combat-look"||kind=="battle-look"||
+            kind=="combat-crouch"||kind=="combat-prone"||kind=="combat-stand"||kind=="battle-crouch"||kind=="battle-prone"||kind=="battle-stand"||
+            kind=="combat-equip"||kind=="battle-equip"||kind=="combat-reload"||kind=="battle-reload"||kind=="combat-stop-path"||isStealthAction(kind);
+    }
+    struct RoofOffer {int grid=-1,cost=0;};
+    RoofOffer originalRoofOffer(const SOLDIERTYPE& s) const {
+        if(!roofTracking||gWorldSector.z!=0||s.bLevel<0||s.bLevel>1||s.bLife<OKLIFE||s.bCollapsed||((s.bLevel==0||(gTacticalStatus.uiFlags&INCOMBAT))&&s.bMoved)||s.service_partner||s.fNoAPToFinishMove||s.ubPendingAction!=NO_PENDING_ACTION||
+           !(gAnimControl[s.usAnimState].uiFlags&ANIM_STATIONARY)||s.usPendingAnimation!=NO_PENDING_ANIMATION)return {};
+        UINT8 direction=0;const bool down=s.bLevel==1;
+        if(!(down?FindLowerLevel(&s,&direction):FindHigherLevel(&s,&direction)))return {};
+        const int grid=NewGridNo(s.sGridNo,DirectionInc(direction));
+        const int cost=GetAPsToClimbRoof(const_cast<SOLDIERTYPE*>(&s),down);
+        if(grid<0||grid>=WORLD_MAX||grid==s.sGridNo||cost<=0||!EnoughPoints(const_cast<SOLDIERTYPE*>(&s),cost,0,FALSE))return {};
+        return {grid,cost};
+    }
     static bool isLookAction(const std::string& kind) {return kind=="look"||kind=="combat-look"||kind=="battle-look";}
     struct PeacefulLookState {int balance;std::string items,roster,others;};
     struct CombatAction {
         int slot,profile,target,beforeGrid,beforeAP,beforeHeight;std::string kind;
-        uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;std::optional<ContainerPickupState> containerPickup{};std::optional<PeacefulLookState> peacefulLook{};
+        uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;std::optional<ContainerPickupState> containerPickup{};std::optional<PeacefulLookState> peacefulLook{};int roofBefore=-1,roofCost=0;
+        int originalProneLookDirection=-1;bool originalProneLookDownObserved=false;
     };
     struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;};
     std::optional<TurnAction> turnAction;
@@ -1230,7 +1250,7 @@ struct CoopSessionProof {
     bool startCombatAction(uint64_t seq,int slot,int profile,uint64_t rev,const std::string& kind,int target,int contact,uint32_t expectedEncounter,uint32_t expectedRound,uint32_t expectedIndex,bool interrupt,int gameAim=-1) {
         const auto rejectAid=[&](const char* reason){if(kind=="combat-aid"||kind=="battle-aid")SLOGI("SC13 original first aid unavailable: {}",reason);return false;};
         if((gameAim>=0&&(!gameAimTracking||kind!="combat-contact"||gameAim>REFINE_AIM_5/2))||gameAim< -1||!combatActionsTracking||slot<1||slot>2||profile<0||profile>=NUM_PROFILES||ownerSlot(profile)!=slot||
-           guiCurrentScreen!=GAME_SCREEN||!gfWorldLoaded||(!gTacticalStatus.fEnemyInSector)!=(kind=="container-open"||kind=="container-pickup"||kind=="look")||!GamePaused()||
+           guiCurrentScreen!=GAME_SCREEN||!gfWorldLoaded||(!gTacticalStatus.fEnemyInSector)!=(kind=="container-open"||kind=="container-pickup"||kind=="look"||kind=="roof-climb"||kind=="roof-walk")||!GamePaused()||
            ARE_IN_FADE_IN()||gfFadeOut||gfInTalkPanel||gTacticalStatus.ubAttackBusyCount>0||
            rev!=tacticalRevision[slot-1]||tacticalSave[slot-1]!=saveSeq||tacticalRoster[slot-1]!=rosterRevision)return rejectAid("scene or projection not ready");
         const bool combat=gTacticalStatus.uiFlags&INCOMBAT;
@@ -1241,7 +1261,7 @@ struct CoopSessionProof {
            schedule.encounter!=expectedEncounter||schedule.round!=expectedRound||schedule.index!=expectedIndex))return rejectAid("original turn not ready");
         if(!combat&&schedule.active())return rejectAid("original round active");
         auto* p=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(profile));
-        if(!p||!p->bActive||!p->bInSector||p->bLife<OKLIFE||p->bCollapsed||p->bLevel!=0||
+        if(!p||!p->bActive||!p->bInSector||p->bLife<OKLIFE||p->bCollapsed||(p->bLevel!=0&&(!roofTracking||p->bLevel!=1||gWorldSector.z!=0||!allowedRoofActorAction(kind)))||
            p->ubBodyType>REGFEMALE||p->sGridNo<0||p->sGridNo>=WORLD_MAX)return rejectAid("original actor unavailable or collapsed");
         if(kind=="combat-stop-path"){
             if(!pathStopTracking||!combat||interrupt||!pausedOwnMovement(*p))return false;
@@ -1256,8 +1276,20 @@ struct CoopSessionProof {
         }
         if(combat&&kind!="combat-aid-cancel"&&(p->bMoved||p->bActionPoints<=0))return rejectAid("original actor already moved or no AP");
         if(!(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY))return rejectAid("original animation still active");
-        const bool walk=kind=="combat-walk"||kind=="battle-walk";
+        const bool walk=kind=="combat-walk"||kind=="battle-walk"||kind=="roof-walk";
+        if(kind=="roof-walk"&&(!roofTracking||p->bLevel!=1||!safeTacticalMotion()||p->service_partner))return false;
         const int beforeHeight=originalDisplayHeight(*p);
+        if(isRoofClimb(kind)){
+            if(!roofTracking||interrupt||INTERRUPT_QUEUED||p->service_partner||p->fNoAPToFinishMove||gWorldSector.z!=0||(kind=="roof-climb"&&!safeTacticalMotion()))return false;
+            const auto offer=originalRoofOffer(*p);if(offer.grid<0||offer.grid!=target)return false;
+            const int priorLevel=p->bLevel;
+            turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            auto& climb=*turnAction->action;climb.roofBefore=priorLevel;climb.roofCost=offer.cost;
+            SetSelectedMan(p);
+            if(priorLevel==0)BeginSoldierClimbUpRoof(p);else BeginSoldierClimbDownRoof(p);
+            // Never synthesise a level or position change. The original climbing animation owns the transition.
+            PauseGame();StopTimeCompression();return true;
+        }
         if(isLookAction(kind)){
             if(target<0||target>=WORLD_MAX||target==p->sGridNo||p->service_partner||
                GetDirectionFromGridNo(target,p)==p->bDirection||!EnoughPoints(p,GetAPsToLook(p),0,FALSE))return false;
@@ -1266,6 +1298,16 @@ struct CoopSessionProof {
                std::max(std::abs(target%WORLD_COLS-p->sGridNo%WORLD_COLS),std::abs(target/WORLD_COLS-p->sGridNo/WORLD_COLS))!=1))return false;
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
             if(peaceful)turnAction->action->peacefulLook=PeacefulLookState{GetCurrentBalance(),inventoryRows(),rosterRows(false),otherTacticalState(profile)};
+            // Only a new, stationary original realtime prone look may later
+            // normalize its own stale UI-turn flag. Never adopt a pre-existing flag.
+            if(kind=="battle-look"&&!combat&&!interrupt&&!INTERRUPT_QUEUED&&!schedule.active()&&
+               p->usAnimState==PRONE&&beforeHeight==ANIM_PRONE&&!p->bTurningFromUI&&
+               !p->fTurningFromPronePosition&&p->bDirection==p->bDesiredDirection&&
+               CoopRealtimeProneLook::originalProneHeightReached(beforeHeight,p->ubDesiredHeight,ANIM_PRONE,NO_DESIRED_HEIGHT)&&
+               p->bLevel==0&&!p->fTurningToShoot&&!p->fTurningUntilDone&&p->ubPendingStanceChange==NO_PENDING_STANCE&&
+               p->usPendingAnimation==NO_PENDING_ANIMATION&&p->ubPendingAction==NO_PENDING_ACTION&&!p->fContinueMoveAfterStanceChange&&!p->service_partner&&
+               !p->fNoAPToFinishMove&&p->sDestination==p->sGridNo&&p->sFinalDestination==p->sGridNo&&p->ubPathIndex==0&&p->ubPathDataSize==0&&!p->fDelayedMovement)
+                turnAction->action->originalProneLookDirection=p->bDirection;
             SetSelectedMan(p);
             if(!CoopOriginalLookAt(p,target)){turnAction.reset();return false;}
             return true;
@@ -1438,7 +1480,7 @@ struct CoopSessionProof {
         if(kind=="combat-contact") {
             // Explicit existing projected game contact only. Never accept a
             // grid-only action against an unknown/hidden or allied actor.
-            if(!combat||target<0||target>=WORLD_MAX||contact<1000||contact>1200||gsInterfaceLevel!=0)return false;
+            if(!combat||target<0||target>=WORLD_MAX||contact<1000||contact>1200||(!roofTracking&&gsInterfaceLevel!=0))return false;
             const auto* t=WhoIsThere2(target,0);
             if(!t||!t->bActive||!t->bInSector||t->bLife<=0||1000+t->ubID!=contact||t->bTeam==OUR_TEAM||
                t->bTeam==MILITIA_TEAM||t->bNeutral||t->bSide==p->bSide||t->bLastRenderVisibleValue==-1||t->ubBodyType>REGFEMALE)return false;
@@ -1455,7 +1497,7 @@ struct CoopSessionProof {
             // Use the ordinary original game item action with normal UI
             // checks; no changes to its simulation, hit chance, or outcome.
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,contact,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,true,interrupt}};
-            SetSelectedMan(p);p->fDontChargeTurningAPs=FALSE;
+            SetSelectedMan(p);if(roofTracking&&p->bLevel==1)ChangeInterfaceLevel(0);p->fDontChargeTurningAPs=FALSE;
             if(gameAim>=0){p->bShownAimTime=static_cast<INT8>(gameAim*2);turnAction->action->requestedGameAim=gameAim;turnAction->action->gameAimCost=gameCost;}
             p->bAimTime=p->bShownAimTime/2;
             p->sFinalDestination=p->sGridNo;p->bGoodContPath=FALSE;
@@ -1477,6 +1519,7 @@ struct CoopSessionProof {
             if(FindBestPath(p,target,p->bLevel,mode,NO_COPYROUTE,0)<=0)return false;
             if(combat&&!EnoughPoints(p,PtsToMoveDirection(p,guiPathingData[0])+GetAPsToChangeStance(p,gAnimControl[mode].ubHeight),0,FALSE))return false;
             turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            if(roofTracking&&p->bLevel==1)turnAction->action->roofBefore=1;
             if(kind=="battle-walk"&&std::getenv("SC13_SESSION_QA_SIGHT_ACTIVITY"))CoopBeginSightQa();
             SetSelectedMan(p);p->usUIMovementMode=mode;AdjustNoAPToFinishMove(p,FALSE);Soldier{p}.removePendingAction();
             if(!EVENT_InternalGetNewSoldierPath(p,target,mode,TRUE,FALSE)){
@@ -1545,10 +1588,73 @@ struct CoopSessionProof {
         if(!p||!p->bActive||p->bLife<=0)return true;
         if(!p->bInSector||ownerSlot(a.profile)!=a.slot)return false;
         if(a.kind=="battle-aid")a.realtimeAidWorked=std::any_of(CoopAidJournal::rows.begin(),CoopAidJournal::rows.end(),[&](const auto& r){return r.giver==a.profile&&r.target==a.target;});
+        if(isRoofClimb(a.kind)){
+            // Wait even through an interrupt until the original climbing animation is genuinely stable.
+            if(p->usPendingAnimation!=NO_PENDING_ANIMATION||p->usAnimState==CLIMBUPROOF||p->usAnimState==CLIMBDOWNROOF||
+               !(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)||gCurrentUIMode==LOCKUI_MODE||gTacticalStatus.ubAttackBusyCount>0)return false;
+            const bool arrived=p->sGridNo==a.target&&p->bLevel==1-a.roofBefore;
+            const bool untouched=p->sGridNo==a.beforeGrid&&p->bLevel==a.roofBefore;
+            if((!arrived&&!untouched)||p->bActionPoints>a.beforeAP||(arrived&&a.turnBased&&p->bActionPoints!=a.beforeAP-a.roofCost)){
+                std::ofstream(dir/"error")<<"original roof transition mismatch (uncommitted)\n";requestGameExit();return false;
+            }
+            return true;
+        }
+        if((a.kind=="roof-walk"||a.kind=="combat-walk"||a.kind=="battle-walk")&&a.roofBefore==1&&p->bLevel!=1){
+            // Same-level original roof walking cannot silently become climbing or ground walking.
+            std::ofstream(dir/"error")<<"original roof path changed level (uncommitted)\n";requestGameExit();return false;
+        }
         if(a.interrupted&&!isContainerAction(a.kind))return true; // original interrupt owns continuation
         if(a.kind=="battle-wait")return gTacticalStatus.ubAttackBusyCount==0;
-        if(isLookAction(a.kind))return !p->bTurningFromUI&&p->bDirection==GetDirectionFromGridNo(a.target,p)&&
-            bool(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)&&gTacticalStatus.ubAttackBusyCount==0;
+        if(isLookAction(a.kind)){
+            // TurnSoldier first skips clearing bTurningFromUI while its original
+            // prone recovery flag is ON, then requests PRONE_DOWN and clears
+            // that recovery flag. PRONE_DOWN and PRONE have no ANIM_TURNING,
+            // so TurnSoldier is not called again. Soldier_Ani's original
+            // stance-completion callback clears ubDesiredHeight and invokes
+            // UnSetUIBusy (a no-op outside INCOMBAT). Observe this entire
+            // recovery boundary before normalizing only this bridge-owned UI
+            // flag. No animation, movement, AP or original callback is forced.
+            if(a.kind=="battle-look"&&a.originalProneLookDirection>=0&&p->bTurningFromUI){
+                const int desired=GetDirectionFromGridNo(a.target,p);
+                const bool originalDirectionReached=p->bDirection==desired&&p->bDesiredDirection==desired&&
+                    p->bDirection!=a.originalProneLookDirection;
+                const bool sameRealtimePhaseAndClock=!a.turnBased&&!a.interrupt&&!a.interrupted&&!combat&&
+                    !schedule.active()&&!INTERRUPT_QUEUED&&gTacticalStatus.fEnemyInSector&&turnAction&&
+                    GetWorldTotalSeconds()==turnAction->world&&GamePaused();
+                const bool conserved=p->sGridNo==a.beforeGrid&&p->bLevel==0&&p->bActionPoints==a.beforeAP;
+                if(sameRealtimePhaseAndClock&&conserved&&originalDirectionReached&&
+                   p->usAnimState==PRONE_DOWN&&p->ubDesiredHeight==ANIM_PRONE&&!p->fTurningFromPronePosition)
+                    a.originalProneLookDownObserved=true;
+                const auto flags=gAnimControl[p->usAnimState].uiFlags;
+                if(CoopRealtimeProneLook::canNormalize({
+                    a.originalProneLookDirection>=0&&a.beforeHeight==ANIM_PRONE,
+                    a.originalProneLookDownObserved,
+                    p->bActive&&p->bInSector&&p->bLife>=OKLIFE&&!p->bCollapsed&&ownerSlot(a.profile)==a.slot&&p==GetSelectedMan(),
+                    sameRealtimePhaseAndClock,
+                    turnAction&&Clock::now()-turnAction->started<=std::chrono::seconds(110),
+                    bool(p->bTurningFromUI),
+                    originalDirectionReached,
+                    p->usAnimState==PRONE&&originalDisplayHeight(*p)==a.beforeHeight&&bool(flags&ANIM_STATIONARY)&&!(flags&ANIM_STANCECHANGEANIM),
+                    CoopRealtimeProneLook::originalProneHeightReached(originalDisplayHeight(*p),p->ubDesiredHeight,ANIM_PRONE,NO_DESIRED_HEIGHT)&&
+                        !p->fTurningFromPronePosition&&!p->fTurningToShoot&&!p->fTurningUntilDone&&
+                        p->ubPendingStanceChange==NO_PENDING_STANCE&&p->usPendingAnimation==NO_PENDING_ANIMATION&&p->ubPendingAction==NO_PENDING_ACTION&&
+                        !p->fContinueMoveAfterStanceChange&&!p->service_partner,
+                    !p->fNoAPToFinishMove&&p->sDestination==p->sGridNo&&p->sFinalDestination==p->sGridNo,
+                    // Original arrival/StopMerc clears both path counters; a
+                    // pending tile wait is not a completed stationary path.
+                    p->ubPathIndex==0,p->ubPathDataSize==0,!p->fDelayedMovement,
+                    conserved,
+                    guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&gTacticalStatus.ubAttackBusyCount==0&&
+                        !ARE_IN_FADE_IN()&&!gfFadeOut&&!gfInTalkPanel&&!gfInMsgBox&&guiPendingScreen==NO_PENDING_SCREEN&&
+                        !gpCustomizableTimerCallback&&gCurrentUIMode!=LOCKUI_MODE&&!PauseStateLocked()
+                })){
+                    p->bTurningFromUI=FALSE;
+                    SLOGI("SC13 completed original realtime prone look: stale UI-turn flag normalized");
+                }
+            }
+            return !p->bTurningFromUI&&p->bDirection==GetDirectionFromGridNo(a.target,p)&&
+                bool(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)&&gTacticalStatus.ubAttackBusyCount==0;
+        }
         if(isContainerAction(a.kind)){
             if(p->ubPendingAction==MERC_OPENSTRUCT||p->usPendingAnimation!=NO_PENDING_ANIMATION)return false;
             const auto anim=p->usAnimState;
@@ -1566,7 +1672,7 @@ struct CoopSessionProof {
                anim==OPEN_DOOR_CROUCHED||anim==CLOSE_DOOR_CROUCHED||anim==END_OPEN_DOOR_CROUCHED||anim==END_OPEN_LOCKED_DOOR_CROUCHED)return false;
             return !gfInOpenDoorMenu&&gTacticalStatus.ubAttackBusyCount==0&&bool(gAnimControl[anim].uiFlags&ANIM_STATIONARY)&&gCurrentUIMode!=LOCKUI_MODE&&!gfInMsgBox;
         }
-        const bool walk=a.kind=="combat-walk"||a.kind=="battle-walk";
+        const bool walk=a.kind=="combat-walk"||a.kind=="battle-walk"||a.kind=="roof-walk";
         // The original engine may stop a path short of the requested tile
         // when AP runs out or the original route is exhausted. A stationary
         // actor with an unaffordable next original step is a stopped action,
@@ -1600,12 +1706,17 @@ struct CoopSessionProof {
         const bool lost=!p||!p->bActive||p->bLife<=0;
         if(!lost&&((!p->bInSector&&!a.retreated)||ownerSlot(a.profile)!=a.slot))return false;
         const int afterGrid=lost||a.retreated?-1:p->sGridNo,afterAP=lost||a.retreated?-1:p->bActionPoints,afterHeight=lost||a.retreated?-1:originalDisplayHeight(*p);
-        const bool walk=a.kind=="combat-walk"||a.kind=="battle-walk";
-        const std::string outcome=a.retreated?(a.retreatFinal?"withdrawn-final":"withdrawn"):lost?"lost":a.interrupted?"interrupted":(a.kind=="battle-wait"?true:isLookAction(a.kind)?p->bDirection==GetDirectionFromGridNo(a.target,p)&&afterGrid==a.beforeGrid&&afterHeight==a.beforeHeight:isContainerPickup(a.kind)?a.itemAccepted:isContainerAction(a.kind)?originalContainerState(a.target)==1&&afterGrid==a.beforeGrid:isDoorAction(a.kind)?originalDoorState(a.target)==int(doorDesired(a.kind))&&afterGrid==a.beforeGrid:(isStealthAction(a.kind))?a.itemAccepted&&int(bool(p->bStealthMode))==a.target&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:(a.kind=="combat-reload"||a.kind=="battle-reload")?a.itemAccepted:a.kind=="combat-stop-path"?a.itemAccepted&&!p->fNoAPToFinishMove&&p->ubPathDataSize==0&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:a.kind=="combat-aid-cancel"?a.itemAccepted&&!p->service_partner:a.kind=="battle-aid"?a.itemAccepted&&a.realtimeAidWorked:a.kind=="combat-aid"?a.itemAccepted&&p->service_partner&&p->service_partner->ubProfile==a.target:(a.kind=="combat-equip"||a.kind=="battle-equip")?a.itemAccepted&&afterAP==a.beforeAP:a.kind=="combat-contact"?a.itemAccepted&&afterAP<a.beforeAP:walk?afterGrid==a.target:afterHeight==a.target)?"complete":(a.kind=="combat-contact"&&a.originalContactWarning&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP)?"confirmation-required":"stopped";
+        const bool walk=a.kind=="combat-walk"||a.kind=="battle-walk"||a.kind=="roof-walk";
+        const std::string outcome=a.retreated?(a.retreatFinal?"withdrawn-final":"withdrawn"):lost?"lost":a.interrupted?"interrupted":(isRoofClimb(a.kind)?p->bLevel==1-a.roofBefore&&afterGrid==a.target:a.kind=="battle-wait"?true:isLookAction(a.kind)?p->bDirection==GetDirectionFromGridNo(a.target,p)&&afterGrid==a.beforeGrid&&afterHeight==a.beforeHeight:isContainerPickup(a.kind)?a.itemAccepted:isContainerAction(a.kind)?originalContainerState(a.target)==1&&afterGrid==a.beforeGrid:isDoorAction(a.kind)?originalDoorState(a.target)==int(doorDesired(a.kind))&&afterGrid==a.beforeGrid:(isStealthAction(a.kind))?a.itemAccepted&&int(bool(p->bStealthMode))==a.target&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:(a.kind=="combat-reload"||a.kind=="battle-reload")?a.itemAccepted:a.kind=="combat-stop-path"?a.itemAccepted&&!p->fNoAPToFinishMove&&p->ubPathDataSize==0&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:a.kind=="combat-aid-cancel"?a.itemAccepted&&!p->service_partner:a.kind=="battle-aid"?a.itemAccepted&&a.realtimeAidWorked:a.kind=="combat-aid"?a.itemAccepted&&p->service_partner&&p->service_partner->ubProfile==a.target:(a.kind=="combat-equip"||a.kind=="battle-equip")?a.itemAccepted&&afterAP==a.beforeAP:a.kind=="combat-contact"?a.itemAccepted&&afterAP<a.beforeAP:walk?afterGrid==a.target:afterHeight==a.target)?"complete":(a.kind=="combat-contact"&&a.originalContactWarning&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP)?"confirmation-required":"stopped";
         const auto target=dir/("checkpoint-"+std::to_string(saveSeq)+".action");auto temp=target;temp+=".tmp";
         std::ofstream out(temp);out<<"combat-action-1 "<<m.seq<<' '<<a.profile<<' '<<a.kind<<' '<<a.target<<' '<<a.beforeGrid<<' '<<a.beforeAP<<' '<<a.beforeHeight<<' '<<afterGrid<<' '<<afterAP<<' '<<afterHeight<<' '<<outcome<<' '<<m.world<<'\n';out.close();
         if(!out)return false;
         std::filesystem::rename(temp,target);
+        if(isRoofClimb(a.kind)){
+            const auto receipt=dir/("checkpoint-"+std::to_string(saveSeq)+".roof-action");auto tmp=receipt;tmp+=".tmp";
+            std::ofstream rr(tmp);rr<<"roof-action-1 "<<m.seq<<' '<<a.profile<<' '<<a.beforeGrid<<' '<<a.roofBefore<<' '<<afterGrid<<' '<<(lost?-1:int(p->bLevel))<<' '<<a.roofCost<<' '<<m.world<<'\n';rr.close();if(!rr)return false;
+            std::filesystem::rename(tmp,receipt);
+        }
         if(isContainerPickup(a.kind)){
             if(!a.containerPickup||!a.itemAccepted||a.containerPickup->destination<0||lost)return false;
             const auto& pickup=*a.containerPickup;const auto receipt=dir/("checkpoint-"+std::to_string(saveSeq)+".container-pickup");auto tmp=receipt;tmp+=".tmp";
@@ -1983,14 +2094,18 @@ struct CoopSessionProof {
         std::filesystem::rename(temp,dir/"quest-history");lastQuestHistorySave=saveSeq;
     }
     void publish(const std::string& phase) {
-        publishOwnViews();
-        publishRoster();
+        // Original climb animations can change bLevel before updating the
+        // actor grid (or the reverse on descent). That intermediate pair
+        // is not a valid projected location. Keep each owner's last
+        // admitted frame/roster until the original animation has settled,
+        // checkpoint and receipt are complete, and turnAction is cleared.
+        const bool roofClimbPending=turnAction&&turnAction->action&&isRoofClimb(turnAction->action->kind);
+        if(!roofClimbPending){publishOwnViews();publishRoster();}
         publishVehicleCatalogue();
-        // Do not transmit uncommitted opening/pickup/peaceful-look state. The old frame
-        // remains valid while action is pending; publish new B/L/inventory
-        // only after original checkpoint and receipt are complete.
+        // Do not transmit uncommitted opening/pickup/peaceful-look/roof-climb
+        // state. No synthetic position, level, or inventory is published.
         const bool containerPending=turnAction&&turnAction->action&&(isContainerAction(turnAction->action->kind)||isContainerPickup(turnAction->action->kind)||turnAction->action->kind=="look");
-        if(!containerPending){publishInventory();publishGround();publishTacticalViews();}
+        if(!containerPending&&!roofClimbPending){publishInventory();publishGround();publishTacticalViews();}
         publishExitOffers();
         publishAim();
         publishMilitia();
@@ -2620,9 +2735,9 @@ struct CoopSessionProof {
             if(!npcTracking||!(in>>dest>>id)||(action=="npc-letter"&&!(in>>pocket>>invRev>>token)))return true;
         }
         if(action=="end-turn"&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)||!initiativeTracking))return true;
-        if(isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(action=="roof-walk"||isRoofClimb(action)||isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(!combatActionsTracking)return true;
-            if((isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
+            if((action=="roof-walk"||isRoofClimb(action)||isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
             if((action=="combat-contact"||action=="combat-aid"||action=="battle-aid"||isContainerPickup(action))&&!(in>>id))return true;
             if(action.rfind("combat-",0)==0&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)))return true;
             if(action=="combat-contact"&&gameAimTracking&&(!(in>>gameAim)||gameAim< -1||gameAim>REFINE_AIM_5/2))return true;
@@ -2640,7 +2755,7 @@ struct CoopSessionProof {
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startNpc(seq,slot,profile,rev,action,dest,id,pocket,invRev,token))return true;
             return commandResult(seq,result);
         }
-        if(isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(action=="roof-walk"||isRoofClimb(action)||isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startCombatAction(seq,slot,profile,rev,action,dest,id,turnEncounter,turnRound,turnIndex,interrupt!=0,gameAim))return true;
             return commandResult(seq,result);
         }
@@ -3368,10 +3483,12 @@ struct CoopSessionProof {
             moneyTracking=lootTracking&&financeTracking&&std::getenv("SC13_SESSION_MONEY")!=nullptr;
             sectorTracking=multiTracking&&std::getenv("SC13_SESSION_SECTOR")!=nullptr;
             combatActionsTracking=initiativeTracking&&motionTracking&&sectorTracking&&std::getenv("SC13_SESSION_COMBAT_ACTIONS")!=nullptr;
+            roofTracking=false;
             doorActionTracking=combatActionsTracking&&doorViewTracking&&std::getenv("SC13_SESSION_DOOR_ACTION_PROOF")!=nullptr;
             realtimeWaitTracking=combatActionsTracking&&std::getenv("SC13_SESSION_REALTIME_WAIT_PROOF")!=nullptr;
             gameAimTracking=combatActionsTracking&&std::getenv("SC13_SESSION_GAME_AIM_PROOF")!=nullptr;
             aidTracking=combatActionsTracking&&lifecycleTracking&&std::getenv("SC13_SESSION_AID_PROOF")!=nullptr;
+            roofTracking=aidTracking&&multiTracking&&std::getenv("SC13_SESSION_ROOF_PROOF")!=nullptr;
             pathStopTracking=aidTracking&&std::getenv("SC13_SESSION_PATH_STOP_PROOF")!=nullptr;
             stealthTracking=aidTracking&&std::getenv("SC13_SESSION_STEALTH_PROOF")!=nullptr;
             realtimeAidTracking=aidTracking&&std::getenv("SC13_SESSION_REALTIME_AID_PROOF")!=nullptr;

@@ -107,12 +107,18 @@ ST::string v2Text(const std::string& encoded){
     for(size_t i=0;i<encoded.size();i+=2)out+=char(digit(encoded[i])*16+digit(encoded[i+1]));
     return ST::string(out.c_str());
 }
+const char* v2CreateFailure="create projected actor failed";
 SOLDIERTYPE* v2Create(const V2Actor& a) {
+    v2CreateFailure="create projected actor failed";
+    // The authoritative climb uses the engine's NORMAL_ROOF structure,
+    // not the editor's visual tile-type test. Fail closed if our local
+    // map does not actually contain this original roof.
+    if(a.level==1&&!IsHeigherLevel(a.grid)){v2CreateFailure="projected original roof structure absent";return nullptr;}
     SOLDIERCREATE_STRUCT c{};
     c.ubProfile=a.owner?a.id:NO_PROFILE;
     c.fCopyProfileItemsOver=FALSE;
     c.sSector=gWorldSector;c.bDirection=a.direction;c.sInsertionGridNo=a.grid;
-    c.bTeam=a.owner?OUR_TEAM:a.team;c.bBodyType=a.body;
+    c.bTeam=a.owner?OUR_TEAM:a.team;c.bBodyType=a.body;c.fOnRoof=a.level==1;
     c.bLife=c.bLifeMax=55;c.bAgility=c.bDexterity=c.bStrength=c.bWisdom=c.bLeadership=55;
     c.bMarksmanship=c.bMedical=c.bMechanical=c.bExplosive=55;c.bExpLevel=1;c.bMorale=c.bAIMorale=50;
     c.fVisible=TRUE;c.name=v2Text(a.name);c.HeadPal=v2Text(a.head);c.PantsPal=v2Text(a.pants);c.VestPal=v2Text(a.vest);c.SkinPal=v2Text(a.skin);
@@ -124,12 +130,26 @@ SOLDIERTYPE* v2Create(const V2Actor& a) {
         p.bAgility=p.bDexterity=p.bStrength=p.bWisdom=p.bLeadership=55;
         p.bMarksmanship=p.bMedical=p.bMechanical=p.bExplosive=55;p.bExpLevel=1;
     }
-    auto* p=TacticalCreateSoldier(c);if(!p)return nullptr;
-    if(a.owner&&!AddCharacterToSquad(p,a.owner-1)){TacticalRemoveSoldier(*p);return nullptr;}
+    auto* p=TacticalCreateSoldier(c);if(!p){v2CreateFailure="original presentation actor allocation failed";return nullptr;}
+    // A renderer actor is only a projected representation: unlike an
+    // editor placement, its layer and exact coordinates came from the
+    // admitted frame. Use the original height setter before insertion.
+    if(a.level==1&&p->bLevel!=SECOND_LEVEL)SetSoldierHeight(p,SECOND_LEVEL_Z_OFFSET);
+    if(a.owner&&!AddCharacterToSquad(p,a.owner-1)){v2CreateFailure="original presentation squad assignment failed";TacticalRemoveSoldier(*p);return nullptr;}
     p->sSector=gWorldSector;p->ubStrategicInsertionCode=INSERTION_CODE_GRIDNO;p->usStrategicInsertionData=a.grid;
     p->sInsertionGridNo=a.grid;
     if(!p->bInSector)AddSoldierToSector(p);
-    return p->bInSector?p:nullptr;
+    // Normal insertion may select a nearby sweet spot and drop the actor
+    // to ground when that spot is not roof. Restore only this admitted,
+    // presentation-only actor using the same projected-position routine
+    // as all replicas, removing its temporary grid membership first.
+    if(a.level==1&&p->bInSector&&(p->bLevel!=SECOND_LEVEL||p->sGridNo!=a.grid)){
+        if(p->sGridNo!=NOWHERE)RemoveSoldierFromGridNo(*p);
+        SetSoldierHeight(p,SECOND_LEVEL_Z_OFFSET);
+        CoopReplicaSetProjectedPosition(p,a.grid,a.x,a.y);
+    }
+    if(!p->bInSector){v2CreateFailure="original presentation actor insertion failed";return nullptr;}
+    return p;
 }
 bool v2Apply(){
     if(!std::filesystem::exists("/sc13-v2-frame"))return true;
@@ -144,7 +164,7 @@ bool v2Apply(){
             ||!ids.insert(a.id).second||a.owner<0||a.owner>10||(a.owner&&(a.id<0||a.id>=NUM_PROFILES||a.team!=OUR_TEAM))||
             (!a.owner&&(a.id<1000||a.team<=OUR_TEAM||a.team> CIV_TEAM))||a.body<REGMALE||(a.body>REGFEMALE&&!(a.owner==0&&a.team==CIV_TEAM&&a.body>=FATCIV&&a.body<=CRIPPLECIV))||
             a.grid<0||a.grid>=WORLD_MAX||!std::isfinite(a.x)||!std::isfinite(a.y)||a.x<0||a.x>=1600||a.y<0||a.y>=1600||
-            a.direction<0||a.direction>=8||a.animation<0||a.animation>=NUMANIMATIONSTATES||a.frame<0||a.frame>9999||a.level!=0||a.held<0||a.held>65535||a.face<0||a.face>255){v2Error("invalid actor");return true;}
+            a.direction<0||a.direction>=8||a.animation<0||a.animation>=NUMANIMATIONSTATES||a.frame<0||a.frame>9999||(a.level<0||a.level>1||(a.level==1&&gWorldSector.z!=0))||a.held<0||a.held>65535||a.face<0||a.face>255){v2Error("invalid actor");return true;}
     }
     auto selected=std::find_if(rows.begin(),rows.end(),[&](const V2Actor&a){return a.id==selection&&a.owner>0;});
     const bool observing=selection==-1&&life==0&&ap==0&&items==0;
@@ -203,8 +223,15 @@ bool v2Apply(){
             TacticalRemoveSoldier(*it->second);it=v2Actors.erase(it);
         }
         for(const auto& a:rows){
-            auto*& p=v2Actors[a.id];if(!p)p=v2Create(a);
-            if(!p){v2Error("create actor failed");return true;}
+            // Reject an incoherent level/grid frame even when the actor
+            // is already at level 1; never draw or ACK a roof actor over
+            // ground without the corresponding original local structure.
+            if(a.level==1&&!IsHeigherLevel(a.grid)){v2Error("projected original roof structure absent");return true;}
+            auto*& p=v2Actors[a.id];
+            if(p&&p->bLevel!=a.level){if(p->bTeam==OUR_TEAM)RemoveCharacterFromSquads(p);TacticalRemoveSoldier(*p);p=nullptr;}
+            if(!p)p=v2Create(a);
+            if(!p){v2Error(v2CreateFailure);return true;}
+            if(p->bLevel!=a.level){v2Error("original projected actor level diverged");return true;}
             if(p->sGridNo!=a.grid||p->dXPos!=a.x||p->dYPos!=a.y)CoopReplicaSetProjectedPosition(p,a.grid,a.x,a.y);
             p->bDirection=a.direction;p->bDesiredDirection=a.direction;
             bool changedHand=p->inv[HANDPOS].usItem!=a.held;
@@ -278,7 +305,7 @@ bool v2Apply(){
         SetRenderFlags(RENDER_FLAG_FULL);RenderWorld();InvalidateScreen();RefreshScreen();sequence=next;
         int localActors=0,localGround=0;CFOR_EACH_SOLDIER(p){if(p->bActive&&p->bInSector)++localActors;}CFOR_EACH_WORLD_ITEM(g){++localGround;}
         std::ofstream ack("/sc13-v2-ack");ack<<sequence<<' '<<gsRenderCenterX<<' '<<gsRenderCenterY<<' '<<guiGameCycleCounter<<' '<<GetWorldTotalSeconds()<<' '<<localActors<<' '<<localGround<<char(10);
-        for(const auto& [id,p]:v2Actors)ack<<"A "<<id<<' '<<p->sGridNo<<' '<<p->dXPos<<' '<<p->dYPos<<' '<<int(p->bDirection)<<' '<<p->usAnimState<<' '<<p->usAniFrame<<char(10);
+        for(const auto& [id,p]:v2Actors)ack<<"A "<<id<<' '<<p->sGridNo<<' '<<p->dXPos<<' '<<p->dYPos<<' '<<int(p->bDirection)<<' '<<p->usAnimState<<' '<<p->usAniFrame<<' '<<int(p->bLevel)<<char(10);
         for(const auto& [id,g]:v2Ground)ack<<"G "<<id<<' '<<g.grid<<' '<<g.item<<' '<<g.count<<char(10);
         for(const auto& [grid,open]:v2AppliedDoors)ack<<"D "<<grid<<' '<<CoopReplicaDoorState(grid)<<char(10);
         for(const auto& [grid,open]:v2AppliedContainers)ack<<"B "<<grid<<' '<<CoopReplicaContainerState(grid)<<char(10);
