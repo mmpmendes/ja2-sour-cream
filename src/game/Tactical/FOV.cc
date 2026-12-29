@@ -192,7 +192,7 @@ void ExamineSlantRoofFOVSlots( )
 static bool coopAuthoritativeRoomReveal=false;
 void CoopReplicaSuppressLocalFov(bool enabled){coopAuthoritativeRoomReveal=enabled;}
 #endif
-static void RevealRoofsAndItemsImpl(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocators, CoopObservedVisibility* observed)
+static void RevealRoofsAndItemsImpl(SOLDIERTYPE* const pSoldier, const BOOLEAN fShowLocators, CoopObservedVisibility* observed,bool inspectStructures=false)
 {
     // Query-only uses the original traversal and local visitation markers.
     // It never invokes a reveal, changes the original world, or exposes
@@ -553,6 +553,14 @@ static void RevealRoofsAndItemsImpl(SOLDIERTYPE* const pSoldier, const BOOLEAN f
 
 						// NOTE: don't allow object viewing if gassed XXX
 
+                        // QA comparison only: original ray reached this tile,
+                        // even if the original item branch rejects the current
+                        // diagonal obstacle. Do not mark walls/closed doors or
+                        // consult structure contents. Later blocked ray tiles
+                        // are not traversed. G and B remain unchanged.
+                        if(query&&inspectStructures&&itemsToo&&ubLevel==FIRST_LEVEL&&Blocking!=FULL_BLOCKING&&
+                           ubMovementCost!=TRAVELCOST_WALL&&ubMovementCost!=TRAVELCOST_DOOR&&ubMovementCost!=TRAVELCOST_EXITGRID)
+                            observed->structureTiles.push_back(static_cast<int>(marker));
                         if(query&&itemsToo&&fRevealItems)observed->groundTiles.push_back(static_cast<int>(marker));
 						if (!query && itemsToo && fRevealItems ) // && itemIndex < MAXOBJECTLIST)
 						{
@@ -725,12 +733,12 @@ void RevealRoofsAndItems(SOLDIERTYPE* pSoldier, BOOLEAN showLocators)
     RevealRoofsAndItemsImpl(pSoldier,showLocators,nullptr);
 }
 
-CoopObservedVisibility CoopQueryObservedVisibility(SOLDIERTYPE* soldier)
+CoopObservedVisibility CoopQueryObservedVisibility(SOLDIERTYPE* soldier,bool inspectStructures)
 {
     CoopObservedVisibility result;
     if(soldier&&soldier->bTeam==OUR_TEAM&&soldier->bLevel==FIRST_LEVEL&&gWorldSector.z==0)
-        RevealRoofsAndItemsImpl(soldier,FALSE,&result);
-    for(auto* values:{&result.rooms,&result.groundTiles}){
+        RevealRoofsAndItemsImpl(soldier,FALSE,&result,inspectStructures);
+    for(auto* values:{&result.rooms,&result.groundTiles,&result.structureTiles}){
         std::sort(values->begin(),values->end());
         values->erase(std::unique(values->begin(),values->end()),values->end());
     }

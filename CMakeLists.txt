@@ -93,8 +93,10 @@ option(LOCAL_SMACKER_LIB "Build with local smacker lib" ON)
 option(WITH_UNITTESTS "Build with unittests" ON)
 option(WITH_EDITOR_SLF "Include the latest free editor.slf" OFF)
 option(WITH_RUST_BINARIES "Include rust binaries in build" ON)
+option(SC13_CONTAINER_ASSET_FIXTURE_QA "Discarded original asset fixture; never loads or saves a campaign" OFF)
 if(EMSCRIPTEN)
     option(SC_WEB_PRELOAD_RESOURCES "Preload the repo externalized folder for local web testing" OFF)
+    option(SC13_REPLICA_CONTAINER_QA_HITTEST "Local discarded QA sprite hit-test, not a gameplay API" OFF)
     if(EXTRA_DATA_DIR STREQUAL "")
         set(EXTRA_DATA_DIR "/ja2-runtime")
     endif()
@@ -212,6 +214,22 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lib-miniaudio")
 
 # Prepare compilation of our own C++ source files.
 add_subdirectory(src)
+if(EMSCRIPTEN AND SC13_REPLICA_CONTAINER_QA_HITTEST)
+    # Explicit QA-only fixture map guard and hit-test, default-off.
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/game/GameLoop.cc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/game/TileEngine/Interactive_Tiles.cc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/externalized/DefaultContentManager.cc"
+        PROPERTIES COMPILE_DEFINITIONS SC13_REPLICA_CONTAINER_QA_HITTEST)
+endif()
+
+if(SC13_CONTAINER_ASSET_FIXTURE_QA)
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/game/GameLoop.cc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/game/TileEngine/Interactive_Tiles.cc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/externalized/DefaultContentManager.cc"
+        APPEND PROPERTY COMPILE_DEFINITIONS SC13_CONTAINER_ASSET_FIXTURE_QA)
+endif()
 
 if (WITH_UNITTESTS)
     message(STATUS "Compiling with unittests" )

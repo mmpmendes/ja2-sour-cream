@@ -4,7 +4,7 @@
     std::string lastGround;
     std::string groundRows(int skip=-1) const {
         std::ostringstream out;
-        if(!safeTacticalMotion())return "none\n";
+        if(!safeTacticalMotion()&&!(containerCombatPickupTracking&&safeContainerPickupScene()))return "none\n";
         for(size_t i=0;i<gWorldItems.size();++i){
             const auto& g=gWorldItems[i];
             if(!g.fExists||int(i)==skip)continue;

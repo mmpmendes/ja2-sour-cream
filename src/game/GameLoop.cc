@@ -36,9 +36,15 @@
 
 
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+#include "CoopAssetContainerFixture.inc"
+#endif
 #include "CoopM0Probe.inc"
 #include "CoopBootstrapProof.inc"
 #include "CoopSessionProof.inc"
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+#include "CoopContainerShellFixture.inc"
+#endif
 #elif defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
 #include "CoopReplicaV2Probe.inc"
 #elif defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_EXPERIMENT)
@@ -183,6 +189,10 @@ void GameLoop(void)
 try
 {
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+    if(coopAssetContainerFixtureTick())return;
+    if(coopContainerShellFixtureTick())return;
+#endif
 	if (coopSessionTick()) return;
 	if (coopBootstrapTick()) return;
 	if (m0Probe().tick()) return;

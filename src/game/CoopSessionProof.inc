@@ -51,6 +51,7 @@ extern bool CoopPrepareAdjacentDoorQa(SOLDIERTYPE&,std::vector<const SOLDIERTYPE
 extern bool CoopPrepareDoorViewQa(std::vector<const SOLDIERTYPE*> const&,std::vector<const SOLDIERTYPE*> const&,int&,bool&);
 #include "Turn_Based_Input.h"
 #include "Handle_Items.h"
+#include "Interface_Items.h"
 #include "Interface.h"
 #include "Interface_Panels.h"
 #include "WorldMan.h"
@@ -103,7 +104,7 @@ struct CoopSessionProof {
     using Clock=std::chrono::steady_clock;
     const std::filesystem::path dir;
     int stage=0,frames=0;
-    bool lockAttempted=false,financeTracking=false,recruitTracking=false,militiaTracking=false,creditTracking=false,rosterTracking=false,lifecycleTracking=false,groupsTracking=false,moveTracking=false,vehicleTracking=false,clockTracking=false,inventoryTracking=false,tradeTracking=false,squadTracking=false,multiTracking=false,doorViewTracking=false,roomViewTracking=false,groundViewTracking=false,doorActionTracking=false,motionTracking=false,lootTracking=false,moneyTracking=false,sectorTracking=false,sectorEntryTracking=false,encounterTracking=false,battleEntryTracking=false,multiBattleTracking=false,autoResolveTracking=false,dueTracking=false,initiativeTracking=false,combatActionsTracking=false,realtimeWaitTracking=false,gameAimTracking=false,aidTracking=false,pathStopTracking=false,stealthTracking=false,realtimeAidTracking=false,withdrawalTracking=false,finalWithdrawalTracking=false;
+    bool lockAttempted=false,financeTracking=false,recruitTracking=false,militiaTracking=false,creditTracking=false,rosterTracking=false,lifecycleTracking=false,groupsTracking=false,moveTracking=false,vehicleTracking=false,clockTracking=false,inventoryTracking=false,tradeTracking=false,squadTracking=false,multiTracking=false,doorViewTracking=false,roomViewTracking=false,groundViewTracking=false,containerViewTracking=false,containerActionTracking=false,containerPickupTracking=false,containerCombatPickupTracking=false,doorActionTracking=false,motionTracking=false,lootTracking=false,moneyTracking=false,sectorTracking=false,sectorEntryTracking=false,encounterTracking=false,battleEntryTracking=false,multiBattleTracking=false,autoResolveTracking=false,dueTracking=false,initiativeTracking=false,combatActionsTracking=false,realtimeWaitTracking=false,gameAimTracking=false,aidTracking=false,pathStopTracking=false,stealthTracking=false,realtimeAidTracking=false,withdrawalTracking=false,finalWithdrawalTracking=false;
     Clock::time_point created=Clock::now();
     int leaseFd=-1;
     uint64_t permitSeq=0,saveSeq=0,commandSeq=0,hireSeq=0,contractSeq=0,militiaSeq=0,creditSeq=0,aimRevision=0,militiaRevision=0,mercRevision=0;
@@ -1025,12 +1026,14 @@ struct CoopSessionProof {
                     }
                     if(multiTracking)if(const auto* noise=CoopNoiseJournal::read(s->ubProfile,int(i+1),gWorldSector.x,gWorldSector.y,gWorldSector.z))data<<"N "<<M0Probe::hex(*noise)<<'\n';
                 }
-                std::set<int> rooms,visibleGround;
+                std::set<int> rooms,visibleGround;std::map<int,bool> visibleContainers;
                 if(roomViewTracking&&gWorldSector.z==0){
                     for(const auto* viewer:own){
                         const auto observed=CoopQueryObservedVisibility(const_cast<SOLDIERTYPE*>(viewer));
                         rooms.insert(observed.rooms.begin(),observed.rooms.end());
                         if(groundViewTracking)visibleGround.insert(observed.groundTiles.begin(),observed.groundTiles.end());
+                        if(containerViewTracking&&viewer->bLife>=OKLIFE&&!viewer->bCollapsed)
+                            for(const auto& c:CoopObservedContainerStates(observed.groundTiles,observed.rooms))visibleContainers.emplace(c);
                     }
                 }
                 // Visible already-revealed original objects only; remote
@@ -1051,6 +1054,15 @@ struct CoopSessionProof {
                 emitGround(false);
                 if(groundViewTracking&&gWorldSector.z==0)emitGround(true);
                 if(doorViewTracking)for(const auto& [grid,open]:CoopObservedDoorStates(own))data<<"D "<<grid<<' '<<int(open)<<'\n';
+                if(containerViewTracking&&gWorldSector.z==0){
+                    size_t n=0;for(const auto& [grid,open]:visibleContainers){if(n++==64)break;data<<"B "<<grid<<' '<<int(open)<<'\n';}
+                }
+                if(containerPickupTracking&&safeContainerPickupScene()&&gWorldSector.z==0){
+                    size_t n=0;for(const auto& [grid,open]:visibleContainers){
+                        if(n++==64)break;
+                        if(open){const auto id=originalContainerItem(grid);if(id>=0){const auto& wi=gWorldItems[id];data<<"L "<<id<<' '<<grid<<' '<<wi.o.usItem<<' '<<int(wi.o.ubNumberOfObjects)<<'\n';}}
+                    }
+                }
                 if(roomViewTracking&&gWorldSector.z==0)
                     for(const int room:rooms)data<<"R "<<room<<'\n';
             } else data<<"none\n";
@@ -1158,6 +1170,29 @@ struct CoopSessionProof {
         }
         publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return 0;
     }
+    static bool isContainerPickup(const std::string& kind){return kind=="container-pickup"||kind=="combat-container-pickup";}
+    // Only a current admitted open B caller may query this exact base. Initial
+    // singleton ordinary tool proof: no pool menu, ownership marker, trap,
+    // hidden item or special handling. Never expose DONTRENDER as ground G.
+    int originalContainerItem(int grid) const {
+        if(grid<0||grid>=WORLD_MAX||gWorldSector.z!=0)return -1;
+        const auto* base=CoopOrdinaryContainerAt(grid);if(!base||!(base->fFlags&STRUCTURE_OPEN))return -1;
+        if(const auto* d=FindDoorInfoAtGridNo(grid);d&&(d->fLocked||d->ubTrapID!=NO_TRAP))return -1;
+        const auto* pool=GetItemPool(grid,0);if(!pool||pool->pNext)return -1;
+        const int id=pool->iItemIndex;if(id<0||size_t(id)>=gWorldItems.size())return -1;
+        const auto& g=gWorldItems[id];if(!g.fExists||g.sGridNo!=grid||g.ubLevel!=0||g.bVisible!=VISIBLE||!(g.usFlags&WORLD_ITEM_DONTRENDER)||(g.usFlags&WORLD_ITEM_ARMED_BOMB)||
+            !g.o.usItem||g.o.ubNumberOfObjects!=1||g.o.bTrap||g.o.fFlags&OBJECT_ARMED_BOMB||g.o.usItem==OWNERSHIP||g.o.usItem==SWITCH||g.o.usItem==ACTION_ITEM)return -1;
+        const auto* item=GCM->getItem(g.o.usItem);if(item->getItemClass()!=IC_MISC||item->isMoney()||item->isKey()||item->getPerPocket()==0)return -1;
+        return id;
+    }
+    struct ContainerPickupState {
+        int id=-1,destination=-1,balance=0;OBJECTTYPE object{};
+        std::array<OBJECTTYPE,NUM_INV_SLOTS> before{};std::array<std::string,NUM_INV_SLOTS> others;
+        std::string ground,roster,otherActors;
+    };
+    static std::array<uint8_t,sizeof(OBJECTTYPE)> containerBytes(const OBJECTTYPE& o){std::array<uint8_t,sizeof(OBJECTTYPE)> bytes{};DataWriter w(bytes.data());InjectObject(w,&o);return bytes;}
+    static bool isContainerAction(const std::string& kind) {return kind=="container-open"||kind=="battle-container-open"||kind=="combat-container-open";}
+    static int originalContainerState(int grid){auto* p=CoopOrdinaryContainerAt(grid);return p?int(bool(p->fFlags&STRUCTURE_OPEN)):-1;}
     static bool isDoorAction(const std::string& kind) {return kind=="combat-door-open"||kind=="combat-door-close"||kind=="battle-door-open"||kind=="battle-door-close";}
     static bool doorDesired(const std::string& kind) {return kind=="combat-door-open"||kind=="battle-door-open";}
     static int originalDoorState(int grid) {
@@ -1170,7 +1205,7 @@ struct CoopSessionProof {
     static bool isLookAction(const std::string& kind) {return kind=="combat-look"||kind=="battle-look";}
     struct CombatAction {
         int slot,profile,target,beforeGrid,beforeAP,beforeHeight;std::string kind;
-        uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;
+        uint32_t encounter,round,index;bool turnBased,interrupt,interrupted=false;bool itemAccepted=false;int retreatGroup=0;SGPSector retreatDest{};bool retreated=false,retreatEndedTurn=false,retreatFinal=false;int reloadBeforeSource=0,reloadAfterSource=0,reloadRounds=0;bool realtimeAidWorked=false;int requestedGameAim=-1,gameAimCost=0;bool originalContactWarning=false;int doorBefore=-1;std::optional<ContainerPickupState> containerPickup{};
     };
     struct TurnAction {uint64_t seq;uint32_t world;Clock::time_point started;unsigned frames=0;std::optional<CombatAction> action{};bool outcomeTransition=false;bool surrenderAccepted=false;};
     std::optional<TurnAction> turnAction;
@@ -1194,7 +1229,7 @@ struct CoopSessionProof {
     bool startCombatAction(uint64_t seq,int slot,int profile,uint64_t rev,const std::string& kind,int target,int contact,uint32_t expectedEncounter,uint32_t expectedRound,uint32_t expectedIndex,bool interrupt,int gameAim=-1) {
         const auto rejectAid=[&](const char* reason){if(kind=="combat-aid"||kind=="battle-aid")SLOGI("SC13 original first aid unavailable: {}",reason);return false;};
         if((gameAim>=0&&(!gameAimTracking||kind!="combat-contact"||gameAim>REFINE_AIM_5/2))||gameAim< -1||!combatActionsTracking||slot<1||slot>2||profile<0||profile>=NUM_PROFILES||ownerSlot(profile)!=slot||
-           guiCurrentScreen!=GAME_SCREEN||!gfWorldLoaded||!gTacticalStatus.fEnemyInSector||!GamePaused()||
+           guiCurrentScreen!=GAME_SCREEN||!gfWorldLoaded||(!gTacticalStatus.fEnemyInSector)!=(kind=="container-open"||kind=="container-pickup")||!GamePaused()||
            ARE_IN_FADE_IN()||gfFadeOut||gfInTalkPanel||gTacticalStatus.ubAttackBusyCount>0||
            rev!=tacticalRevision[slot-1]||tacticalSave[slot-1]!=saveSeq||tacticalRoster[slot-1]!=rosterRevision)return rejectAid("scene or projection not ready");
         const bool combat=gTacticalStatus.uiFlags&INCOMBAT;
@@ -1229,6 +1264,44 @@ struct CoopSessionProof {
             SetSelectedMan(p);
             if(!CoopOriginalLookAt(p,target)){turnAction.reset();return false;}
             return true;
+        }
+        if(isContainerPickup(kind)){
+            if(!containerPickupTracking||(combat&&!containerCombatPickupTracking)||!safeContainerPickupScene()||interrupt||p->service_partner||gpItemPointer||gfInItemPickupMenu||gpCustomizableTimerCallback||target<0||target>=WORLD_MAX)return false;
+            const auto observed=CoopQueryObservedVisibility(p);
+            const auto admitted=CoopObservedContainerStates(observed.groundTiles,observed.rooms);
+            if(std::find(admitted.begin(),admitted.end(),std::pair<int,bool>{target,true})==admitted.end())return false;
+            if(std::abs(target%WORLD_COLS-p->sGridNo%WORLD_COLS)>1||std::abs(target/WORLD_COLS-p->sGridNo/WORLD_COLS)>1||AdjustGridNoForItemPlacement(p,target)!=p->sGridNo)return false;
+            const int id=originalContainerItem(target);if(id<0||id!=contact)return false;
+            auto& wi=gWorldItems[id];
+            if(!EnoughPoints(p,GetAPsToPickupItem(p,target),0,FALSE)||std::any_of(std::begin(p->inv),std::end(p->inv),[&](const auto& o){return o.usItem==wi.o.usItem;}))return false;
+            // Original small-object autoplace first seeks empty small pockets.
+            // Only allow this conservative class; no stack/swap or cursor.
+            bool capacity=false;OBJECTTYPE probe=wi.o;
+            for(int i=SMALLPOCK1POS;i<=SMALLPOCK8POS;++i)if(!p->inv[i].usItem&&CanItemFitInPosition(p,&probe,i,FALSE)){capacity=true;break;}
+            if(!capacity)return false;
+            ContainerPickupState prior;prior.id=id;prior.object=wi.o;prior.balance=GetCurrentBalance();prior.ground=groundRows(id);prior.roster=rosterRows(false);prior.otherActors=otherTacticalState(profile);
+            std::copy(std::begin(p->inv),std::end(p->inv),prior.before.begin());for(int i=0;i<NUM_INV_SLOTS;++i)prior.others[i]=inventoryRows(profile,i);
+            turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            auto& planned=*turnAction->action;planned.containerPickup=std::move(prior);
+            SetSelectedMan(p);SoldierPickupItem(p,id,target,wi.bRenderZHeightAboveLevel);PauseGame();StopTimeCompression();return true;
+        }
+        if(isContainerAction(kind)){
+            if(!containerActionTracking||p->service_partner||gfInOpenDoorMenu||gWorldSector.z!=0||target<0||target>=WORLD_MAX)return false;
+            const int x=target%WORLD_COLS,y=target/WORLD_COLS;
+            if(x<2||y<2||x>=WORLD_COLS-2||y>=WORLD_ROWS-2||std::abs(x-p->sGridNo%WORLD_COLS)>1||std::abs(y-p->sGridNo/WORLD_COLS)>1)return false;
+            // Keep the conservative item-ground FOV B gate. This is the
+            // acting merc's view; a visible box from another teammate is not enough.
+            const auto observed=CoopQueryObservedVisibility(p);
+            const auto view=CoopObservedContainerStates(observed.groundTiles,observed.rooms);
+            auto* base=CoopOrdinaryContainerAt(target);
+            if(!base||(base->fFlags&STRUCTURE_OPEN)||std::find(view.begin(),view.end(),std::pair<int,bool>{target,false})==view.end())return false;
+            // Non-ordinary locked/trapped interactions require separate original UI commands.
+            if(const auto* d=FindDoorInfoAtGridNo(target);d&&(d->fLocked||d->ubTrapID!=NO_TRAP))return false;
+            uint8_t direction=0;
+            if(FindAdjacentGridEx(p,target,&direction,nullptr,FALSE,TRUE)!=p->sGridNo||!EnoughPoints(p,doorAPs[HANDLE_DOOR_OPEN],BP_OPEN_DOOR,FALSE))return false;
+            turnAction=TurnAction{seq,GetWorldTotalSeconds(),Clock::now(),0,CombatAction{slot,profile,target,p->sGridNo,p->bActionPoints,beforeHeight,kind,expectedEncounter,expectedRound,expectedIndex,combat,interrupt}};
+            SetSelectedMan(p);SetUIBusy(p);StartInteractiveObject(target,*base,*p,direction);InteractWithOpenableStruct(*p,*base,direction);
+            PauseGame();StopTimeCompression();return true;
         }
         if(isDoorAction(kind)){
             if(!doorActionTracking||p->service_partner||gfInOpenDoorMenu||target<0||target>=WORLD_MAX)return false;
@@ -1442,13 +1515,34 @@ struct CoopSessionProof {
             }
             return true;
         }
+        if(isContainerPickup(a.kind)){
+            if(!p||!p->bActive||p->bLife<=0||!a.containerPickup){std::ofstream(dir/"error")<<"container pickup actor or plan failed\n";requestGameExit();return false;}
+            if(p->ubPendingAction==MERC_PICKUPITEM||p->usPendingAnimation!=NO_PENDING_ANIMATION||p->usAnimState==PICKUP_ITEM||p->usAnimState==ADJACENT_GET_ITEM||gpCustomizableTimerCallback||gfInItemPickupMenu||!DialogueQueueIsEmptyAndNobodyIsTalking())return false;
+            if(!bool(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)||gCurrentUIMode==LOCKUI_MODE)return false;
+            auto& prior=*a.containerPickup;int changed=-1;bool valid=!a.interrupted&&!gpItemPointer&&safeContainerPickupScene()&&p->bActionPoints==(a.beforeAP-(a.turnBased?AP_PICKUP_ITEM:0))&&p->sGridNo==a.beforeGrid&&originalDisplayHeight(*p)==a.beforeHeight&&GetCurrentBalance()==prior.balance&&rosterRows(false)==prior.roster&&otherTacticalState(a.profile)==prior.otherActors;
+            for(int i=0;i<NUM_INV_SLOTS;++i)if(containerBytes(p->inv[i])!=containerBytes(prior.before[i])){
+                if(changed!=-1||prior.before[i].usItem||containerBytes(p->inv[i])!=containerBytes(prior.object))valid=false;
+                changed=i;
+            }
+            if(changed<SMALLPOCK1POS||changed>SMALLPOCK8POS||prior.id<0||size_t(prior.id)>=gWorldItems.size()||gWorldItems[prior.id].fExists||GetItemPool(a.target,0)||groundRows()!=prior.ground||!valid||inventoryRows(a.profile,changed)!=prior.others[changed]){
+                std::ofstream(dir/"error")<<"container original pickup conservation failed (uncommitted)\n";requestGameExit();return false;
+            }
+            prior.destination=changed;a.itemAccepted=true;return true;
+        }
         if(!p||!p->bActive||p->bLife<=0)return true;
         if(!p->bInSector||ownerSlot(a.profile)!=a.slot)return false;
         if(a.kind=="battle-aid")a.realtimeAidWorked=std::any_of(CoopAidJournal::rows.begin(),CoopAidJournal::rows.end(),[&](const auto& r){return r.giver==a.profile&&r.target==a.target;});
-        if(a.interrupted)return true; // original interrupt owns continuation
+        if(a.interrupted&&!isContainerAction(a.kind))return true; // original interrupt owns continuation
         if(a.kind=="battle-wait")return gTacticalStatus.ubAttackBusyCount==0;
         if(isLookAction(a.kind))return !p->bTurningFromUI&&p->bDirection==GetDirectionFromGridNo(a.target,p)&&
             bool(gAnimControl[p->usAnimState].uiFlags&ANIM_STATIONARY)&&gTacticalStatus.ubAttackBusyCount==0;
+        if(isContainerAction(a.kind)){
+            if(p->ubPendingAction==MERC_OPENSTRUCT||p->usPendingAnimation!=NO_PENDING_ANIMATION)return false;
+            const auto anim=p->usAnimState;
+            if(anim==OPEN_STRUCT||anim==BEGIN_OPENSTRUCT||anim==END_OPENSTRUCT||anim==END_OPENSTRUCT_LOCKED||
+               anim==OPEN_STRUCT_CROUCHED||anim==BEGIN_OPENSTRUCT_CROUCHED||anim==END_OPENSTRUCT_CROUCHED||anim==END_OPENSTRUCT_LOCKED_CROUCHED)return false;
+            return !gfInOpenDoorMenu&&gTacticalStatus.ubAttackBusyCount==0&&bool(gAnimControl[anim].uiFlags&ANIM_STATIONARY)&&gCurrentUIMode!=LOCKUI_MODE&&!gfInMsgBox&&DialogueQueueIsEmptyAndNobodyIsTalking()&&!gpCustomizableTimerCallback;
+        }
         if(isDoorAction(a.kind)){
             // Door animations have ANIM_STATIONARY even before the original
             // interaction callback (#495). Do not checkpoint while that
@@ -1494,11 +1588,22 @@ struct CoopSessionProof {
         if(!lost&&((!p->bInSector&&!a.retreated)||ownerSlot(a.profile)!=a.slot))return false;
         const int afterGrid=lost||a.retreated?-1:p->sGridNo,afterAP=lost||a.retreated?-1:p->bActionPoints,afterHeight=lost||a.retreated?-1:originalDisplayHeight(*p);
         const bool walk=a.kind=="combat-walk"||a.kind=="battle-walk";
-        const std::string outcome=a.retreated?(a.retreatFinal?"withdrawn-final":"withdrawn"):lost?"lost":a.interrupted?"interrupted":(a.kind=="battle-wait"?true:isLookAction(a.kind)?p->bDirection==GetDirectionFromGridNo(a.target,p)&&afterGrid==a.beforeGrid&&afterHeight==a.beforeHeight:isDoorAction(a.kind)?originalDoorState(a.target)==int(doorDesired(a.kind))&&afterGrid==a.beforeGrid:(isStealthAction(a.kind))?a.itemAccepted&&int(bool(p->bStealthMode))==a.target&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:(a.kind=="combat-reload"||a.kind=="battle-reload")?a.itemAccepted:a.kind=="combat-stop-path"?a.itemAccepted&&!p->fNoAPToFinishMove&&p->ubPathDataSize==0&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:a.kind=="combat-aid-cancel"?a.itemAccepted&&!p->service_partner:a.kind=="battle-aid"?a.itemAccepted&&a.realtimeAidWorked:a.kind=="combat-aid"?a.itemAccepted&&p->service_partner&&p->service_partner->ubProfile==a.target:(a.kind=="combat-equip"||a.kind=="battle-equip")?a.itemAccepted&&afterAP==a.beforeAP:a.kind=="combat-contact"?a.itemAccepted&&afterAP<a.beforeAP:walk?afterGrid==a.target:afterHeight==a.target)?"complete":(a.kind=="combat-contact"&&a.originalContactWarning&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP)?"confirmation-required":"stopped";
+        const std::string outcome=a.retreated?(a.retreatFinal?"withdrawn-final":"withdrawn"):lost?"lost":a.interrupted?"interrupted":(a.kind=="battle-wait"?true:isLookAction(a.kind)?p->bDirection==GetDirectionFromGridNo(a.target,p)&&afterGrid==a.beforeGrid&&afterHeight==a.beforeHeight:isContainerPickup(a.kind)?a.itemAccepted:isContainerAction(a.kind)?originalContainerState(a.target)==1&&afterGrid==a.beforeGrid:isDoorAction(a.kind)?originalDoorState(a.target)==int(doorDesired(a.kind))&&afterGrid==a.beforeGrid:(isStealthAction(a.kind))?a.itemAccepted&&int(bool(p->bStealthMode))==a.target&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:(a.kind=="combat-reload"||a.kind=="battle-reload")?a.itemAccepted:a.kind=="combat-stop-path"?a.itemAccepted&&!p->fNoAPToFinishMove&&p->ubPathDataSize==0&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP&&afterHeight==a.beforeHeight:a.kind=="combat-aid-cancel"?a.itemAccepted&&!p->service_partner:a.kind=="battle-aid"?a.itemAccepted&&a.realtimeAidWorked:a.kind=="combat-aid"?a.itemAccepted&&p->service_partner&&p->service_partner->ubProfile==a.target:(a.kind=="combat-equip"||a.kind=="battle-equip")?a.itemAccepted&&afterAP==a.beforeAP:a.kind=="combat-contact"?a.itemAccepted&&afterAP<a.beforeAP:walk?afterGrid==a.target:afterHeight==a.target)?"complete":(a.kind=="combat-contact"&&a.originalContactWarning&&afterGrid==a.beforeGrid&&afterAP==a.beforeAP)?"confirmation-required":"stopped";
         const auto target=dir/("checkpoint-"+std::to_string(saveSeq)+".action");auto temp=target;temp+=".tmp";
         std::ofstream out(temp);out<<"combat-action-1 "<<m.seq<<' '<<a.profile<<' '<<a.kind<<' '<<a.target<<' '<<a.beforeGrid<<' '<<a.beforeAP<<' '<<a.beforeHeight<<' '<<afterGrid<<' '<<afterAP<<' '<<afterHeight<<' '<<outcome<<' '<<m.world<<'\n';out.close();
         if(!out)return false;
         std::filesystem::rename(temp,target);
+        if(isContainerPickup(a.kind)){
+            if(!a.containerPickup||!a.itemAccepted||a.containerPickup->destination<0||lost)return false;
+            const auto& pickup=*a.containerPickup;const auto receipt=dir/("checkpoint-"+std::to_string(saveSeq)+".container-pickup");auto tmp=receipt;tmp+=".tmp";
+            std::ofstream rr(tmp);rr<<"container-pickup-1 "<<m.seq<<' '<<a.profile<<' '<<a.target<<' '<<pickup.id<<' '<<pickup.destination<<' '<<inventoryFingerprint(pickup.object)<<' '<<m.world<<'\n';rr.close();if(!rr)return false;std::filesystem::rename(tmp,receipt);
+        }
+        if(isContainerAction(a.kind)){
+            const auto receipt=dir/("checkpoint-"+std::to_string(saveSeq)+".container-action");auto temp2=receipt;temp2+=".tmp";
+            std::ofstream rr(temp2);rr<<"container-action-1 "<<m.seq<<' '<<a.profile<<' '<<a.target<<" 0 "<<originalContainerState(a.target)<<' '<<m.world<<'\n';rr.close();
+            if(!rr)return false;
+            std::filesystem::rename(temp2,receipt);
+        }
         if(isDoorAction(a.kind)){
             const auto door=dir/("checkpoint-"+std::to_string(saveSeq)+".door-action");auto pending=door;pending+=".tmp";
             std::ofstream rr(pending);rr<<"door-action-1 "<<m.seq<<' '<<a.profile<<' '<<a.target<<' '<<a.doorBefore<<' '<<originalDoorState(a.target)<<' '<<m.world<<'\n';rr.close();
@@ -1598,7 +1703,7 @@ struct CoopSessionProof {
         }
         if(!qaInjectOriginalInterrupt())return 1;
         const bool resolved=!(gTacticalStatus.uiFlags&INCOMBAT)&&!gTacticalStatus.fEnemyInSector;
-        if(resolved&&(gpCustomizableTimerCallback||gfInMsgBox||guiPendingScreen==MSG_BOX_SCREEN||guiCurrentScreen==MAP_SCREEN||guiCurrentScreen==MSG_BOX_SCREEN||PauseStateLocked()))m.outcomeTransition=true;
+        if(resolved&&(!m.action||(m.action->kind!="container-open"&&!isContainerPickup(m.action->kind)))&&(gpCustomizableTimerCallback||gfInMsgBox||guiPendingScreen==MSG_BOX_SCREEN||guiCurrentScreen==MAP_SCREEN||guiCurrentScreen==MSG_BOX_SCREEN||PauseStateLocked()))m.outcomeTransition=true;
         if(m.outcomeTransition&&CoopAcknowledgeResolvedBattleNotice(m.surrenderAccepted))SLOGI("SC13 original resolved battle notice acknowledged (informational OK only)");
         bool actionReady=!m.action||combatActionReady(*m.action);
         if(m.action&&m.action->kind=="battle-wait"){
@@ -1619,6 +1724,15 @@ struct CoopSessionProof {
                 const auto f=CoopEndSightQa();
                 SLOGI("SC13 QA own original sight scan={} comparison={} seen={}",int(bool(f&1)),int(bool(f&2)),int(bool(f&4)));
             }
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+            // Controlled crash QA only, after actual callback and all normal
+            // guards passed, BEFORE any save/receipt or new projection.
+            // Only the verified synthetic fixture VFS may use this marker.
+            if(m.action&&isContainerPickup(m.action->kind)&&std::getenv("SC13_CONTAINER_VFS_FIXTURE")&&std::getenv("SC13_SESSION_QA_CONTAINER_HOLD")&&std::filesystem::exists(dir/"qa-container-hold-before-checkpoint")){
+                std::ofstream(dir/"qa-container-stable-hold")<<m.seq<<' '<<m.world<<'\n';
+                publish("checkpoint-pending");UpdateClock();SDL_Delay(8);return 1;
+            }
+#endif
             if(!checkpoint()||!writeCombatOutcome(m)){std::ofstream(dir/"error")<<"turn/action checkpoint failed\n";requestGameExit();return 1;}
             if(m.action&&m.action->kind=="battle-wait")CoopCancelRealtimeWaitTick();
             CoopAidJournal::realtime=false;turnAction.reset();pendingSave=false;
@@ -1647,6 +1761,16 @@ struct CoopSessionProof {
         if(!actor||!enemy){std::ofstream(dir/"error")<<"QA original contact actors missing\n";requestGameExit();return true;}
         if(actor->bOppList[enemy->ubID]!=SEEN_CURRENTLY){
             const auto limit=static_cast<UINT8>(MaxDistanceVisible());GridNo spot=NOWHERE;
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+            // Explicit P16 synthetic fixture only: place the hostile actor,
+            // never move either player out of the already-valid adjacency.
+            if(std::getenv("SC13_CONTAINER_VFS_FIXTURE")&&std::getenv("SC13_SESSION_QA_CONTAINER_COMBAT")){
+                for(const auto candidate:{qaAssetGrid(106,100),qaAssetGrid(105,97),qaAssetGrid(105,103),qaAssetGrid(105,100)})if(GridNoOnVisibleWorldTile(candidate)&&NewOKDestination(enemy,candidate,TRUE,0)&&LocationToLocationLineOfSightTest(actor->sGridNo,0,candidate,0,limit,TRUE)){spot=candidate;break;}
+                if(spot==NOWHERE||!TeleportSoldier(*enemy,spot,false)){std::ofstream(dir/"error")<<"QA container hostile fixture placement failed\n";requestGameExit();return true;}
+                HandleSight(*actor,SIGHT_LOOK|SIGHT_RADIO);
+            }else
+#endif
+            {
             // Keep the fixture as far apart as the actual visible map permits.
             for(int radius=std::min<int>(8,limit-2);radius>=4&&spot==NOWHERE;--radius)
                 for(int grid=0;grid<WORLD_MAX&&spot==NOWHERE;++grid)
@@ -1658,6 +1782,7 @@ struct CoopSessionProof {
             EVENT_SetSoldierDesiredDirection(actor,direction);
             EVENT_SetSoldierDirection(actor,direction);
             HandleSight(*actor,SIGHT_LOOK|SIGHT_RADIO);
+            }
         }
         bool contact=false;
         FOR_EACH_IN_TEAM(s,OUR_TEAM)if(s->bActive&&s->bInSector&&s->bOppCnt>0)contact=true;
@@ -1848,9 +1973,11 @@ struct CoopSessionProof {
         publishOwnViews();
         publishRoster();
         publishVehicleCatalogue();
-        publishInventory();
-        publishGround();
-        publishTacticalViews();
+        // Do not transmit uncommitted opening/pickup state. The old frame
+        // remains valid while action is pending; publish new B/L/inventory
+        // only after original checkpoint and receipt are complete.
+        const bool containerPending=turnAction&&turnAction->action&&(isContainerAction(turnAction->action->kind)||isContainerPickup(turnAction->action->kind));
+        if(!containerPending){publishInventory();publishGround();publishTacticalViews();}
         publishExitOffers();
         publishAim();
         publishMilitia();
@@ -2416,6 +2543,12 @@ struct CoopSessionProof {
             data<<int(s->ubProfile)<<' '<<s->sGridNo<<' '<<int(s->bLife)<<' '<<int(s->bLevel)<<'\n';
         return data.str();
     }
+    bool safeContainerPickupScene() const {
+        if(safeTacticalMotion())return true;
+        return containerCombatPickupTracking&&guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&supportedSessionSector()&&gWorldSector.z==0&&
+            bool(gTacticalStatus.uiFlags&INCOMBAT)&&gTacticalStatus.fEnemyInSector&&stablePlayerTurn()&&!INTERRUPT_QUEUED&&
+            !ARE_IN_FADE_IN()&&!gfFadeOut&&!gfTacticalDoHeliRun&&!gfFirstHeliRun;
+    }
     bool safeTacticalMotion() const {
         return guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded&&supportedSessionSector()&&
             !(gTacticalStatus.uiFlags&INCOMBAT)&&!gTacticalStatus.fEnemyInSector&&NumHostilesInSector(gWorldSector)==0&&
@@ -2474,10 +2607,10 @@ struct CoopSessionProof {
             if(!npcTracking||!(in>>dest>>id)||(action=="npc-letter"&&!(in>>pocket>>invRev>>token)))return true;
         }
         if(action=="end-turn"&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)||!initiativeTracking))return true;
-        if(isLookAction(action)||isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(!combatActionsTracking)return true;
-            if((isLookAction(action)||isDoorAction(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
-            if((action=="combat-contact"||action=="combat-aid"||action=="battle-aid")&&!(in>>id))return true;
+            if((isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||action=="combat-walk"||action=="battle-walk"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-retreat"||action=="battle-retreat")&&!(in>>dest))return true;
+            if((action=="combat-contact"||action=="combat-aid"||action=="battle-aid"||isContainerPickup(action))&&!(in>>id))return true;
             if(action.rfind("combat-",0)==0&&(!(in>>turnEncounter>>turnRound>>turnIndex>>interrupt)||(interrupt!=0&&interrupt!=1)))return true;
             if(action=="combat-contact"&&gameAimTracking&&(!(in>>gameAim)||gameAim< -1||gameAim>REFINE_AIM_5/2))return true;
         }
@@ -2494,7 +2627,7 @@ struct CoopSessionProof {
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startNpc(seq,slot,profile,rev,action,dest,id,pocket,invRev,token))return true;
             return commandResult(seq,result);
         }
-        if(isLookAction(action)||isDoorAction(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
+        if(isLookAction(action)||isDoorAction(action)||isContainerAction(action)||isContainerPickup(action)||isStealthAction(action)||action=="combat-walk"||action=="combat-crouch"||action=="combat-prone"||action=="combat-stand"||action=="battle-walk"||action=="battle-crouch"||action=="battle-prone"||action=="battle-stand"||action=="battle-wait"||action=="combat-contact"||action=="combat-equip"||action=="battle-equip"||action=="combat-reload"||action=="battle-reload"||action=="combat-aid"||action=="battle-aid"||action=="combat-aid-cancel"||action=="combat-stop-path"||action=="combat-retreat"||action=="battle-retreat"){
             if(fresh&&allPresent&&!permitted&&!pendingSave&&startCombatAction(seq,slot,profile,rev,action,dest,id,turnEncounter,turnRound,turnIndex,interrupt!=0,gameAim))return true;
             return commandResult(seq,result);
         }
@@ -2763,6 +2896,75 @@ struct CoopSessionProof {
         std::ofstream out(temp);out<<seq<<' '<<result<<' '<<saveSeq<<' '<<assignment<<' '<<group<<'\n';out.close();
         if(!out)throw std::runtime_error("squad result write failed");
         std::filesystem::rename(temp,dir/"squad-result");return true;
+    }
+    // Explicit, private, disposable QA diagnostic. A caller supplies only
+    // selected original-view pixel grids. Never inspect a structure unless
+    // that exact ground grid is already admitted by the owner's fresh FOV.
+    // No item pools, hidden object/lock/trap data, actions or checkpoint.
+    bool qaContainerGrid(bool fresh){
+        const auto* flag=std::getenv("SC13_SESSION_QA_CONTAINER_GRID");
+        if(!flag||std::string(flag)!="1"||!containerViewTracking||!fresh||!allPresent||permitted||pendingSave||
+           !safeTacticalMotion()||!GamePaused()||gWorldSector!=SGPSector(9,1,0)||GetWorldTotalSeconds()!=111600)return false;
+        const auto marker=dir/"qa-container-grid";
+        if(!std::filesystem::exists(marker))return false;
+        if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(marker))||std::filesystem::file_size(marker)>256)return false;
+        std::ifstream in(marker);
+        int slot=-1,profile=-1,count=0,grid=-1;uint64_t rev=0;
+        std::vector<int> grids;std::string extra;bool sprite=false;
+        bool valid=bool(in>>slot>>profile>>rev>>count)&&slot>=1&&slot<=2&&profile>=0&&profile<NUM_PROFILES&&count>=1&&count<=6;
+        if(valid)for(int i=0;i<count;++i){
+            if(!(in>>grid)||grid<0||grid>=WORLD_MAX||std::find(grids.begin(),grids.end(),grid)!=grids.end()){valid=false;break;}
+            grids.push_back(grid);
+        }
+        if(in>>extra){if(extra=="sprite"){sprite=true;if(in>>extra)valid=false;}else valid=false;}
+        in.close();std::filesystem::rename(marker,dir/"qa-container-grid.used");
+        std::ostringstream result;
+        if(!valid||ownerSlot(profile)!=slot||rev!=tacticalRevision[slot-1]||tacticalSave[slot-1]!=saveSeq||tacticalRoster[slot-1]!=rosterRevision){
+            result<<"refused\n";
+        }else{
+            auto* selected=FindSoldierByProfileIDOnPlayerTeam(static_cast<ProfileID>(profile));
+            if(!selected||!selected->bActive||!selected->bInSector||selected->bLife<OKLIFE||selected->bCollapsed||selected->bLevel!=0){
+                result<<"refused\n";
+            }else{
+                const auto own=CoopQueryObservedVisibility(selected,sprite);
+                std::set<int> unionGround,unionStructures;std::map<int,bool> admitted;
+                CFOR_EACH_IN_TEAM(viewer,OUR_TEAM)if(ownerSlot(viewer->ubProfile)==slot&&viewer->bActive&&viewer->bInSector&&viewer->bLife>=OKLIFE&&!viewer->bCollapsed&&viewer->bLevel==0){
+                    const auto visible=CoopQueryObservedVisibility(const_cast<SOLDIERTYPE*>(viewer),sprite);
+                    unionGround.insert(visible.groundTiles.begin(),visible.groundTiles.end());
+                    unionStructures.insert(visible.structureTiles.begin(),visible.structureTiles.end());
+                    for(const auto& c:CoopObservedContainerStates(visible.groundTiles,visible.rooms))admitted.emplace(c);
+                }
+                while(admitted.size()>64)admitted.erase(std::prev(admitted.end()));
+                result<<(sprite?"qa-container-sprite-1 ":"qa-container-grid-1 ")<<slot<<' '<<profile<<' '<<rev<<' '<<saveSeq<<'\n';
+                for(const int g:grids){
+                    const bool personallyVisible=std::binary_search(own.groundTiles.begin(),own.groundTiles.end(),g),ownerVisible=unionGround.count(g)!=0;
+                    const bool personallyStructural=sprite&&std::binary_search(own.structureTiles.begin(),own.structureTiles.end(),g),ownerStructural=sprite&&unionStructures.count(g)!=0;
+                    result<<g<<' '<<int(personallyVisible)<<' '<<int(ownerVisible)<<' ';
+                    if(sprite)result<<int(personallyStructural)<<' '<<int(ownerStructural)<<' ';
+                    if(!ownerVisible&&!ownerStructural){result<<"not-observed 0\n";continue;}
+                    // Only this authorized visible grid: no map enumeration,
+                    // no lookup of a different (potentially invisible) base.
+                    const auto* structure=FindStructure(g,STRUCTURE_OPENABLE);
+                    const bool projected=std::any_of(admitted.begin(),admitted.end(),[&](const auto& c){return c.first==g;});
+                    const char* reason="eligible";
+                    if(!structure)reason="no-openable";
+                    else if(FindNextStructure(structure,STRUCTURE_OPENABLE))reason="ambiguous";
+                    else if((structure->fFlags&STRUCTURE_ANYDOOR)||FindStructure(g,STRUCTURE_ANYDOOR))reason="door";
+                    else if(structure->fFlags&STRUCTURE_SWITCH)reason="switch";
+                    else if(structure->sCubeOffset!=STRUCTURE_ON_GROUND)reason="other-level";
+                    else if(!(structure->fFlags&STRUCTURE_BASE_TILE)||structure->sGridNo!=g)reason="not-base";
+                    else if(!structure->pDBStructureRef||!structure->pDBStructureRef->pDBStructure||
+                            structure->pDBStructureRef->pDBStructure->bPartnerDelta==NO_PARTNER_STRUCTURE)reason="no-partner";
+                    else if(!CoopOrdinaryContainerAt(g))reason="other-guard";
+                    else if(!projected)reason=ownerStructural&&!ownerVisible?"eligible-structural-only":"not-projected";
+                    result<<reason<<' '<<int(projected)<<'\n';
+                }
+            }
+        }
+        const auto temp=dir/"qa-container-grid-result.tmp";
+        std::ofstream out(temp);out<<result.str();out.close();
+        if(!out)throw std::runtime_error("QA container grid result write failed");
+        std::filesystem::rename(temp,dir/"qa-container-grid-result");return true;
     }
     bool startQADoorView(bool fresh){
         if(!doorViewTracking||!std::getenv("SC13_SESSION_QA_DOOR_VIEW")||!fresh||!allPresent||permitted||pendingSave||
@@ -3136,8 +3338,16 @@ struct CoopSessionProof {
             doorViewTracking=multiTracking&&std::getenv("SC13_SESSION_DOOR_VIEW_PROOF")!=nullptr;
             roomViewTracking=doorViewTracking&&std::getenv("SC13_SESSION_ROOM_VIEW_PROOF")!=nullptr;
             groundViewTracking=roomViewTracking&&std::getenv("SC13_SESSION_VISIBLE_LOOT_PROOF")!=nullptr;
+            const auto* containerViewFlag=std::getenv("SC13_SESSION_CONTAINER_VIEW_PROOF");
+            containerViewTracking=groundViewTracking&&containerViewFlag&&std::string(containerViewFlag)=="1";
+            const auto* containerActionFlag=std::getenv("SC13_SESSION_CONTAINER_ACTION_PROOF");
+            containerActionTracking=containerViewTracking&&containerActionFlag&&std::string(containerActionFlag)=="1";
             motionTracking=multiTracking&&std::getenv("SC13_SESSION_MOTION")!=nullptr;
             lootTracking=motionTracking&&std::getenv("SC13_SESSION_LOOT")!=nullptr;
+            const auto* pickupFlag=std::getenv("SC13_SESSION_CONTAINER_PICKUP_PROOF");
+            containerPickupTracking=containerActionTracking&&lootTracking&&financeTracking&&pickupFlag&&std::string(pickupFlag)=="1";
+            const auto* combatPickupFlag=std::getenv("SC13_SESSION_CONTAINER_COMBAT_PICKUP_PROOF");
+            containerCombatPickupTracking=containerPickupTracking&&initiativeTracking&&combatPickupFlag&&std::string(combatPickupFlag)=="1";
             moneyTracking=lootTracking&&financeTracking&&std::getenv("SC13_SESSION_MONEY")!=nullptr;
             sectorTracking=multiTracking&&std::getenv("SC13_SESSION_SECTOR")!=nullptr;
             combatActionsTracking=initiativeTracking&&motionTracking&&sectorTracking&&std::getenv("SC13_SESSION_COMBAT_ACTIONS")!=nullptr;
@@ -3241,6 +3451,7 @@ struct CoopSessionProof {
             if(startQAFinalWithdrawal(fresh))return tickTurnAction(fresh)>0;
             if(startQANpc(fresh))return tickTurnAction(fresh)>0;
             if(startQAPayroll(fresh))return true;
+            if(qaContainerGrid(fresh))return true;
             if(startQADoorView(fresh))return true;
             if(startQAVehicle(fresh))return true;
             if(startQAExitGrid(fresh))return tickTurnAction(fresh)>0;

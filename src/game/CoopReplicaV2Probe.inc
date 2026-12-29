@@ -5,6 +5,8 @@
 #include "RenderWorld.h"
 #include "Radar_Screen.h"
 #include "StrategicMap.h"
+#include "Campaign_Types.h"
+#include "Strategic_Movement.h"
 #include "Map_Information.h"
 #include "Strategic.h"
 #include "Squads.h"
@@ -48,7 +50,7 @@ struct V2Actor {
 struct V2Ground {int id,grid,level,item,count,local=-1;};
 std::map<int,SOLDIERTYPE*> v2Actors;
 std::map<int,V2Ground> v2Ground;
-std::map<int,bool> v2DoorBaseline,v2AppliedDoors;
+std::map<int,bool> v2DoorBaseline,v2AppliedDoors,v2ContainerBaseline,v2AppliedContainers;
 bool v2RoomMode=false;
 std::set<int> v2AppliedRooms;
 // Only server-authorized colour classes, never local inference of opponents.
@@ -63,7 +65,7 @@ bool v2ReloadMap(const SGPSector& sector){
     v2ClearOverlay();
     SetSelectedMan(nullptr);
     for(const auto& [id,p]:v2Actors)if(p&&p->bTeam==OUR_TEAM)RemoveCharacterFromSquads(p);
-    TrashAllSoldiers();v2Actors.clear();v2Ground.clear();v2AppliedDoors.clear();v2DoorBaseline.clear();v2AppliedRooms.clear();
+    TrashAllSoldiers();v2Actors.clear();v2Ground.clear();v2AppliedDoors.clear();v2DoorBaseline.clear();v2ContainerBaseline.clear();v2AppliedContainers.clear();v2AppliedRooms.clear();
     gWorldSector=sector;
     LoadWorld(GetMapFileName(sector,FALSE));
     // Reload static original radar artwork for this same local map. If
@@ -149,7 +151,7 @@ bool v2Apply(){
     if(!observing&&selected==rows.end()){v2Error("owner absent");return true;}
     std::vector<V2Ground> ground(items);std::set<int> gids;
     for(auto& g:ground)if(!(in>>g.id>>g.grid>>g.level>>g.item>>g.count)||!gids.insert(g.id).second||g.grid<0||g.grid>=WORLD_MAX||g.level!=0||g.item<=0||g.item>65535||g.count<=0||g.count>MAX_OBJECTS_PER_SLOT){v2Error("invalid ground");return true;}
-    std::map<int,bool> doors;std::set<int> rooms;bool roomMode=false;std::string tag;
+    std::map<int,bool> doors,containers;std::set<int> rooms;bool roomMode=false;std::string tag;
     int overlayCentre=-1,overlayRadius=0,overlayMode=0;
     std::map<int,int> overlay;
     auto overlayValid=[&](int grid,int colour){
@@ -160,7 +162,10 @@ bool v2Apply(){
     while(in>>tag){
         if(tag=="D"){
             int grid,open;
-            if(roomMode||!(in>>grid>>open)||grid<0||grid>=WORLD_MAX||(open!=0&&open!=1)||doors.size()>=256||!doors.emplace(grid,bool(open)).second){v2Error("invalid door snapshot");return true;}
+            if(roomMode||!containers.empty()||!(in>>grid>>open)||grid<0||grid>=WORLD_MAX||(open!=0&&open!=1)||doors.size()>=256||!doors.emplace(grid,bool(open)).second){v2Error("invalid door snapshot");return true;}
+        }else if(tag=="B"){
+            int grid,open;
+            if(observing||roomMode||gWorldSector.z!=0||!(in>>grid>>open)||grid<0||grid>=WORLD_MAX||(open!=0&&open!=1)||containers.size()>=64||doors.count(grid)||!containers.emplace(grid,bool(open)).second){v2Error("invalid container snapshot");return true;}
         }else if(tag=="R"){
             int room;
             if(!(in>>room)||room<NO_ROOM||room>=MAX_ROOMS||gWorldSector.z!=0){v2Error("invalid room snapshot");return true;}
@@ -178,6 +183,7 @@ bool v2Apply(){
                 !overlay.emplace(grid,colour).second){v2Error("invalid overlay tile");return true;}
         }else{v2Error("invalid presentation record");return true;}
     }
+    if(!containers.empty()&&!roomMode){v2Error("container owner FOV absent");return true;}
     in.close();std::filesystem::remove("/sc13-v2-frame");
     try {
         // Removing learned room geometry requires a fresh original local
@@ -214,6 +220,20 @@ bool v2Apply(){
         }
         auto eraseGround=[](const V2Ground&g){if(g.local>=0&&size_t(g.local)<gWorldItems.size()&&gWorldItems[g.local].fExists)RemoveItemFromPool(gWorldItems[g.local]);};
         for(auto it=v2Ground.begin();it!=v2Ground.end();){if(gids.count(it->first)){++it;continue;}eraseGround(it->second);it=v2Ground.erase(it);}
+        // Only admitted current container geometry; no local map scan or
+        // game callback. Revocation restores baseline before G is added.
+        for(const auto& [grid,was]:v2AppliedContainers)if(!containers.count(grid)){
+            const auto prior=v2ContainerBaseline.at(grid);
+            if(CoopReplicaContainerState(grid)!=int(prior)&&!CoopReplicaSetContainerState(grid,prior)){v2Error("container baseline restore failed");return true;}
+            v2ContainerBaseline.erase(grid);
+        }
+        for(const auto& [grid,open]:containers){
+            const auto actual=CoopReplicaContainerState(grid);
+            if(actual<0){v2Error("projected container absent from original map");return true;}
+            v2ContainerBaseline.try_emplace(grid,bool(actual));
+            if(actual!=int(open)&&!CoopReplicaSetContainerState(grid,open)){v2Error("container presentation failed");return true;}
+        }
+        v2AppliedContainers=containers;
         for(auto g:ground){
             auto it=v2Ground.find(g.id);
             if(it!=v2Ground.end()){
@@ -261,6 +281,7 @@ bool v2Apply(){
         for(const auto& [id,p]:v2Actors)ack<<"A "<<id<<' '<<p->sGridNo<<' '<<p->dXPos<<' '<<p->dYPos<<' '<<int(p->bDirection)<<' '<<p->usAnimState<<' '<<p->usAniFrame<<char(10);
         for(const auto& [id,g]:v2Ground)ack<<"G "<<id<<' '<<g.grid<<' '<<g.item<<' '<<g.count<<char(10);
         for(const auto& [grid,open]:v2AppliedDoors)ack<<"D "<<grid<<' '<<CoopReplicaDoorState(grid)<<char(10);
+        for(const auto& [grid,open]:v2AppliedContainers)ack<<"B "<<grid<<' '<<CoopReplicaContainerState(grid)<<char(10);
         for(const auto& [grid,colour]:v2Overlay)ack<<"C "<<grid<<' '<<colour<<char(10);
         if(v2RoomMode){
             ack<<"R 0\n";
@@ -282,7 +303,15 @@ bool replicaV2Tick(){
     }
     if(stage==1&&guiCurrentScreen==MAP_SCREEN){
         if(++frames<5)return false;
-        SetCurrentWorldSector(SGPSector(9,1));EnterTacticalScreen();stage=2;frames=0;return false;
+        SGPSector initial(9,1);
+#ifdef SC13_REPLICA_CONTAINER_QA_HITTEST
+        if(std::filesystem::exists("/sc13-container-fixture-enable")){
+            initial=SGPSector(16,16,0);
+            SectorInfo[initial.AsByte()].ubTraversability[THROUGH_STRATEGIC_MOVE]=PLAINS;
+        }
+#endif
+        try{SetCurrentWorldSector(initial);EnterTacticalScreen();}catch(...){v2Error("original fixture/local map load refused");stage=4;return true;}
+        stage=2;frames=0;return false;
     }
     if((stage==1||stage==2)&&guiCurrentScreen==GAME_SCREEN&&gfWorldLoaded){
         // Discard all locally generated actors and items from original sector entry.
@@ -347,6 +376,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2DoorApproach(int profile,int gr
     const auto old=p->ubDoorHandleCode;uint8_t direction=0;
     const auto adjacent=FindAdjacentGridExAdvanced(p,*base,grid,&direction);p->ubDoorHandleCode=old;
     return adjacent>=0&&adjacent<WORLD_MAX?adjacent:-1;
+}
+// Original local approach hint, only for a B admitted by this frame.
+// Never executes interaction or grants server authority. JS only shows an
+// explicit opening for adjacent selected owned actors.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2ContainerApproach(int profile,int grid){
+    if(!v2Ready||grid<0||grid>=WORLD_MAX||!v2AppliedContainers.count(grid)||v2AppliedContainers.at(grid))return -1;
+    const auto actor=v2Actors.find(profile);
+    if(actor==v2Actors.end()||GetSelectedMan()!=actor->second||actor->second->bTeam!=OUR_TEAM||actor->second->bLevel!=0)return -1;
+    auto* p=actor->second;
+    if(std::abs(grid%WORLD_COLS-p->sGridNo%WORLD_COLS)>1||std::abs(grid/WORLD_COLS-p->sGridNo/WORLD_COLS)>1||!CoopOrdinaryContainerAt(grid))return -1;
+    const auto old=p->ubDoorHandleCode;UINT8 direction=0;
+    const auto adjacent=FindAdjacentGridEx(p,grid,&direction,nullptr,FALSE,TRUE);p->ubDoorHandleCode=old;
+    return adjacent==p->sGridNo?adjacent:-1;
 }
 // Estimate only a short route on the local, admitted presentation geometry.
  // It cannot access the authoritative engine. JS additionally verifies each
@@ -439,6 +481,45 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2GridScreen(int grid){
     if(sc13ReplicaV2Grid(x,y)!=grid)return -1;
     return (int(x)<<16)|int(y);
 }
+
+#if defined(SC13_REPLICA_CONTAINER_QA_HITTEST)
+// Pre-main capability check for the local disposable browser fixture.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2FixtureCapable(){return 1;}
+void CoopQAOriginalInteractiveSpriteHit(GridNo,INT16,INT16,int&,int&,int&,int&,int&,int&);
+// Local discarded QA hit-test only; not present in the ordinary build.
+// Six explicit clicks, small pixel neighborhood, only rooms already admitted
+// to this owner's original rendered view. No map enumeration, pool or state
+// changes; a returned base is NOT authority to act on it.
+extern "C" EMSCRIPTEN_KEEPALIVE int sc13ReplicaV2QAContainerSprite(int profile,int x,int y,int hand)
+{
+    static unsigned used=0;
+    EM_ASM({Module.sc13ReplicaQAHit={};Module.sc13ReplicaQAHit.rawReason=0;Module.sc13ReplicaQAHit.rawBase=-1;Module.sc13ReplicaQAHit.interactiveReason=0;Module.sc13ReplicaQAHit.interactiveBase=-1;Module.sc13ReplicaQAHit.admittedCandidates=0;});
+    if(hand!=1||used>=6||!v2Ready||!v2RoomMode||gWorldSector.z!=0)return -1;
+    const auto actor=v2Actors.find(profile);
+    if(actor==v2Actors.end()||GetSelectedMan()!=actor->second||actor->second->bTeam!=OUR_TEAM||actor->second->bLevel!=0)return -1;
+    const int pixelGrid=sc13ReplicaV2Grid(x,y);
+    if(pixelGrid<0||pixelGrid>=WORLD_MAX)return -1;
+    ++used;
+    int bottom=-1,base=-1,interactiveReason=0,rawBottom=-1,rawBase=-1,rawReason=0,admittedCandidates=0;
+    const int gx=pixelGrid%WORLD_COLS,gy=pixelGrid/WORLD_COLS;
+    for(int dy=-3;dy<=3;++dy)for(int dx=-3;dx<=3;++dx){
+        if(gx+dx<0||gx+dx>=WORLD_COLS||gy+dy<0||gy+dy>=WORLD_ROWS)continue;
+        const auto grid=static_cast<GridNo>((gy+dy)*WORLD_COLS+gx+dx);
+        const auto room=GetRoom(grid);
+        if(room==NO_ROOM||!v2AppliedRooms.count(room))continue;
+        ++admittedCandidates;
+        CoopQAOriginalInteractiveSpriteHit(grid,x,y,bottom,base,interactiveReason,rawBottom,rawBase,rawReason);
+    }
+    const auto admittedBase=[](int g){
+        if(g<0||g>=WORLD_MAX)return false;
+        const auto room=GetRoom(g);return room!=NO_ROOM&&v2AppliedRooms.count(room);
+    };
+    if(!admittedBase(base))base=-1;
+    if(!admittedBase(rawBase))rawBase=-1;
+    EM_ASM({Module.sc13ReplicaQAHit.rawReason=$0;Module.sc13ReplicaQAHit.rawBase=$1;Module.sc13ReplicaQAHit.interactiveReason=$2;Module.sc13ReplicaQAHit.interactiveBase=$3;Module.sc13ReplicaQAHit.admittedCandidates=$4;},rawReason,rawBase,interactiveReason,base,admittedCandidates);
+    return base;
+}
+#endif
 
 // Local base map replacement only: do not run the strategic campaign or
 // acquire local enemies. The next frame will recreate authorized actors.

@@ -25,6 +25,7 @@
 #include "PathAI.h"
 #include "Random.h"
 #include "RenderWorld.h"
+#include "Render_Fun.h"
 #include "SkillCheck.h"
 #include "Soldier_Control.h"
 #include "Soldier_Tile.h"
@@ -1062,6 +1063,54 @@ std::vector<std::pair<int,bool>> CoopObservedDoorStates(std::vector<const SOLDIE
 	return out;
 }
 
+
+// Inactive co-op container prototype. Only callers with an already admitted
+// owner FOV grid may query this; no sector scan, no pool/lock/trap inspection.
+// HandleStructChangeFromGridNo uses FindStructure(OPENABLE) on this grid, so
+// reject ambiguous cells instead of guessing which object the callback opens.
+STRUCTURE* CoopOrdinaryContainerAt(GridNo const grid)
+{
+    if (grid < 0 || grid >= WORLD_MAX) return nullptr;
+    auto* candidate = FindStructure(grid, STRUCTURE_OPENABLE);
+    if (!candidate || FindNextStructure(candidate, STRUCTURE_OPENABLE) ||
+        FindStructure(grid, STRUCTURE_ANYDOOR)) return nullptr;
+    if ((candidate->fFlags & (STRUCTURE_ANYDOOR | STRUCTURE_SWITCH)) ||
+        candidate->sCubeOffset != STRUCTURE_ON_GROUND ||
+        FindBaseStructure(candidate) != candidate || candidate->sGridNo != grid ||
+        !candidate->pDBStructureRef || !candidate->pDBStructureRef->pDBStructure ||
+        candidate->pDBStructureRef->pDBStructure->bPartnerDelta == NO_PARTNER_STRUCTURE)
+        return nullptr;
+    return candidate;
+}
+
+std::vector<std::pair<int,bool>> CoopObservedContainerStates(std::vector<int> const& viewerGroundTiles,std::vector<int> const& viewerRooms)
+{
+    // Input must be the original read-only CoopQueryObservedVisibility result
+    // for the authorized owner, never client-supplied or a union across owners.
+    // Sort/deduplicate for deterministic bounded projection.
+    auto grids = viewerGroundTiles;
+    std::sort(grids.begin(), grids.end());
+    grids.erase(std::unique(grids.begin(), grids.end()), grids.end());
+    std::vector<std::pair<int,bool>> out;
+    for (const int grid : grids)
+    {
+        if (grid < 0 || grid >= WORLD_MAX) continue;
+        // The original sprite interaction refuses a visible roof. Shared
+        // MAPELEMENT_REVEALED cannot authorize another player's interior.
+        // Require this very same viewer's current original room observation,
+        // and fail closed for a roof without a valid room. Never widen G.
+        if(FindStructure(grid,STRUCTURE_ROOF)){
+            const int room=GetRoom(static_cast<GridNo>(grid));
+            if(room<=NO_ROOM||room>=MAX_ROOMS||std::find(viewerRooms.begin(),viewerRooms.end(),room)==viewerRooms.end())continue;
+        }
+        const auto* container = CoopOrdinaryContainerAt(static_cast<GridNo>(grid));
+        if (!container) continue;
+        out.emplace_back(grid, bool(container->fFlags & STRUCTURE_OPEN));
+        if (out.size() == 64) break;
+    }
+    return out;
+}
+
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 // Explicit discarded QA only. Choose a real, intact static door using the
 // same original per-owner visibility rule; mutate just that door by the
@@ -1239,6 +1288,25 @@ bool CoopReplicaSetDoorState(GridNo grid,bool open)
     InternalUpdateDoorGraphicFromStatus(*status,true);
     return CoopReplicaDoorState(grid)==int(open);
 }
+// Geometry only: original non-persistent partner swap, not the gameplay
+// callback (which would reveal pools, play sounds and run story events).
+int CoopReplicaContainerState(GridNo grid)
+{
+    const auto* container=CoopOrdinaryContainerAt(grid);
+    return container?int(bool(container->fFlags&STRUCTURE_OPEN)):-1;
+}
+bool CoopReplicaSetContainerState(GridNo grid,bool open)
+{
+    auto* container=CoopOrdinaryContainerAt(grid);
+    if(!container)return false;
+    if(bool(container->fFlags&STRUCTURE_OPEN)==open)return true;
+    if(!SwapStructureForPartner(container))return false;
+    RecompileLocalMovementCosts(grid);
+    InvalidateWorldRedundency();
+    SetRenderFlags(RENDER_FLAG_FULL);
+    return CoopReplicaContainerState(grid)==int(open);
+}
+
 #endif
 
 void UpdateDoorGraphicsFromStatus()
@@ -1515,6 +1583,159 @@ TEST(Keys, asserts)
 	EXPECT_EQ(sizeof(LOCK), 46u);
 	EXPECT_EQ(sizeof(DOOR), 14u);
 	EXPECT_EQ(sizeof(DOOR_STATUS), 4u);
+}
+
+
+// Disposable unit-only structure fixture. No map or campaign is loaded:
+// install exact original STRUCTURE/DB records in known synthetic cells and
+// restore the world pointers on scope exit. The FOV test calls the original
+// read-only traversal, not a fabricated list of visible tiles.
+#include "FOV.h"
+#include "Environment.h"
+#include <memory>
+
+namespace {
+struct SyntheticCoopContainer {
+    const GridNo grid;
+    DB_STRUCTURE db{};
+    DB_STRUCTURE_REF ref{};
+    STRUCTURE structure{};
+    STRUCTURE* const savedHead;
+    STRUCTURE* const savedTail;
+    SyntheticCoopContainer(GridNo at,StructureFlags flags=STRUCTURE_OPENABLE|STRUCTURE_GENERIC|STRUCTURE_BASE_TILE,
+        int level=STRUCTURE_ON_GROUND,int partner=1):
+        grid(at),savedHead(gpWorldLevelData[at].pStructureHead),savedTail(gpWorldLevelData[at].pStructureTail)
+    {
+        db.bPartnerDelta=partner;
+        ref.pDBStructure=&db;
+        structure.pDBStructureRef=&ref;
+        structure.fFlags=flags;
+        structure.sGridNo=grid;
+        structure.sBaseGridNo=grid;
+        structure.sCubeOffset=level;
+        gpWorldLevelData[grid].pStructureHead=&structure;
+        gpWorldLevelData[grid].pStructureTail=&structure;
+    }
+    ~SyntheticCoopContainer(){
+        gpWorldLevelData[grid].pStructureHead=savedHead;
+        gpWorldLevelData[grid].pStructureTail=savedTail;
+    }
+    SyntheticCoopContainer(const SyntheticCoopContainer&)=delete;
+    SyntheticCoopContainer& operator=(const SyntheticCoopContainer&)=delete;
+};
+constexpr GridNo fixtureGrid(int x,int y){return static_cast<GridNo>(y*WORLD_COLS+x);}
+struct SyntheticFovScene {
+    const SGPSector savedSector=gWorldSector;
+    const UINT32 savedTacticalFlags=gTacticalStatus.uiFlags;
+    const BOOLEAN savedCaves=gfCaves;
+    SyntheticFovScene(){gWorldSector=SGPSector(9,1,0);gTacticalStatus.uiFlags&=~OUR_MERCS_AUTO_MOVE;gfCaves=FALSE;}
+    ~SyntheticFovScene(){gWorldSector=savedSector;gTacticalStatus.uiFlags=savedTacticalFlags;gfCaves=savedCaves;}
+};
+void initializeFixtureViewer(SOLDIERTYPE& s,GridNo grid){
+    s.bTeam=OUR_TEAM;
+    s.bActive=TRUE;
+    s.bInSector=TRUE;
+    s.bLevel=0;
+    s.bLife=80;
+    s.sGridNo=grid;
+    s.bDirection=EAST;
+}
+}
+
+TEST(CoopContainers, OriginalFovIsIndependentAndRevokes)
+{
+    SyntheticFovScene scene;
+    SyntheticCoopContainer first(fixtureGrid(65,65));
+    SyntheticCoopContainer second(fixtureGrid(115,115),STRUCTURE_OPENABLE|STRUCTURE_GENERIC|STRUCTURE_BASE_TILE|STRUCTURE_OPEN);
+    SOLDIERTYPE ownerOne{},ownerTwo{};
+    initializeFixtureViewer(ownerOne,fixtureGrid(64,65));
+    initializeFixtureViewer(ownerTwo,fixtureGrid(114,115));
+    const auto firstFlags=first.structure.fFlags,secondFlags=second.structure.fFlags;
+    const auto firstTile=gpWorldLevelData[first.grid].uiFlags,secondTile=gpWorldLevelData[second.grid].uiFlags;
+    const auto observed=[&](SOLDIERTYPE& viewer){
+        const auto visible=CoopQueryObservedVisibility(&viewer);
+        return CoopObservedContainerStates(visible.groundTiles,visible.rooms);
+    };
+    const std::vector<std::pair<int,bool>> firstOnly{{first.grid,false}},secondOnly{{second.grid,true}};
+    EXPECT_EQ(observed(ownerOne),firstOnly);
+    EXPECT_EQ(observed(ownerTwo),secondOnly);
+    ownerOne.sGridNo=fixtureGrid(35,35);
+    EXPECT_TRUE(observed(ownerOne).empty());
+    EXPECT_EQ(observed(ownerTwo),secondOnly);
+    ownerTwo.sGridNo=fixtureGrid(64,65);
+    EXPECT_EQ(observed(ownerTwo),firstOnly);
+    ownerTwo.bBlindedCounter=1;
+    EXPECT_TRUE(observed(ownerTwo).empty());
+    EXPECT_EQ(first.structure.fFlags,firstFlags);
+    EXPECT_EQ(second.structure.fFlags,secondFlags);
+    EXPECT_EQ(gpWorldLevelData[first.grid].uiFlags,firstTile);
+    EXPECT_EQ(gpWorldLevelData[second.grid].uiFlags,secondTile);
+}
+
+TEST(CoopContainers, OnlyUnambiguousOrdinaryGroundBase)
+{
+    SyntheticCoopContainer ordinary(fixtureGrid(71,72));
+    SyntheticCoopContainer door(fixtureGrid(72,72),STRUCTURE_OPENABLE|STRUCTURE_DOOR|STRUCTURE_BASE_TILE);
+    SyntheticCoopContainer sw(fixtureGrid(73,72),STRUCTURE_OPENABLE|STRUCTURE_SWITCH|STRUCTURE_BASE_TILE);
+    SyntheticCoopContainer roof(fixtureGrid(74,72),STRUCTURE_OPENABLE|STRUCTURE_GENERIC|STRUCTURE_BASE_TILE,STRUCTURE_ON_ROOF);
+    SyntheticCoopContainer noPartner(fixtureGrid(75,72),STRUCTURE_OPENABLE|STRUCTURE_GENERIC|STRUCTURE_BASE_TILE,STRUCTURE_ON_GROUND,NO_PARTNER_STRUCTURE);
+    SyntheticCoopContainer ambiguous(fixtureGrid(76,72));
+    STRUCTURE competitor{};
+    competitor.fFlags=STRUCTURE_OPENABLE;
+    ambiguous.structure.pNext=&competitor;
+    const std::vector<std::pair<int,bool>> onlyOrdinary{{ordinary.grid,false}};
+    EXPECT_EQ(CoopObservedContainerStates({-1,ordinary.grid,ordinary.grid,door.grid,sw.grid,roof.grid,noPartner.grid,ambiguous.grid,WORLD_MAX},{}),onlyOrdinary);
+    // Never discover a fixture that was not admitted by the owner.
+    EXPECT_TRUE(CoopObservedContainerStates({door.grid,sw.grid,roof.grid},{}).empty());
+    EXPECT_EQ(CoopOrdinaryContainerAt(ordinary.grid),&ordinary.structure);
+}
+
+TEST(CoopContainers, StructuralRayComparisonDoesNotExpandGroundGate)
+{
+    SyntheticFovScene scene;
+    SyntheticCoopContainer crate(fixtureGrid(81,81));
+    SyntheticCoopContainer wall(fixtureGrid(82,80));
+    SyntheticCoopContainer behind(fixtureGrid(75,80));
+    struct TravelFixture{
+        const GridNo grid;
+        UINT8 saved[MAXDIR]{};
+        TravelFixture(GridNo g,UINT8 cost):grid(g){
+            for(int i=0;i<MAXDIR;++i){saved[i]=gubWorldMovementCosts[grid][i][0];gubWorldMovementCosts[grid][i][0]=cost;}
+        }
+        ~TravelFixture(){for(int i=0;i<MAXDIR;++i)gubWorldMovementCosts[grid][i][0]=saved[i];}
+    } crateCost(crate.grid,TRAVELCOST_OBSTACLE),wallCost(wall.grid,TRAVELCOST_WALL);
+    SOLDIERTYPE observer{};
+    initializeFixtureViewer(observer,fixtureGrid(80,80));
+    observer.bDirection=SOUTHEAST;
+    const auto normal=CoopQueryObservedVisibility(&observer);
+    const auto probe=CoopQueryObservedVisibility(&observer,true);
+    const auto has=[](const auto& cells,GridNo grid){return std::binary_search(cells.begin(),cells.end(),grid);};
+    EXPECT_TRUE(normal.structureTiles.empty());
+    EXPECT_EQ(normal.groundTiles,probe.groundTiles);
+    EXPECT_EQ(normal.rooms,probe.rooms);
+    EXPECT_TRUE(has(probe.structureTiles,crate.grid));
+    // The original item branch deliberately refuses a diagonal obstacle,
+    // even though the directional ray arrives at the object itself.
+    EXPECT_FALSE(has(probe.groundTiles,crate.grid));
+    EXPECT_FALSE(has(probe.structureTiles,wall.grid));
+    EXPECT_FALSE(has(probe.structureTiles,behind.grid));
+    EXPECT_EQ(CoopObservedContainerStates(normal.groundTiles,normal.rooms),CoopObservedContainerStates(probe.groundTiles,probe.rooms));
+}
+
+TEST(CoopContainers, DeterministicProjectionCap)
+{
+    std::vector<std::unique_ptr<SyntheticCoopContainer>> objects;
+    std::vector<int> input;
+    for(int i=0;i<65;++i){
+        const auto grid=fixtureGrid(30+i,60);
+        objects.push_back(std::make_unique<SyntheticCoopContainer>(grid));
+        input.push_back(grid);
+    }
+    std::reverse(input.begin(),input.end());
+    auto projected=CoopObservedContainerStates(input,{});
+    ASSERT_EQ(projected.size(),64u);
+    EXPECT_EQ(projected.front().first,fixtureGrid(30,60));
+    EXPECT_EQ(projected.back().first,fixtureGrid(93,60));
 }
 
 #endif

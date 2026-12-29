@@ -81,6 +81,10 @@
 
 #include <stdexcept>
 #include <utility>
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA) || defined(SC13_REPLICA_CONTAINER_QA_HITTEST)
+#include <cstdlib>
+#include <filesystem>
+#endif
 
 #define BASEDATADIR    "data"
 
@@ -301,6 +305,41 @@ ST::string DefaultContentManager::getTilesetDBResName() const
 /** Open map for reading. */
 SGPFile* DefaultContentManager::openMapForReading(const ST::string& mapName) const
 {
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA) || defined(SC13_REPLICA_CONTAINER_QA_HITTEST)
+    // Only for an explicitly constructed local fixture. VFS home data is
+    // layer zero (vfs::init), and opening that layer directly never falls
+    // through to the user's original campaign map. Before loading, compare
+    // the exact file bytes against the externally hash-verified QA source.
+#if defined(__EMSCRIPTEN__)
+    const char* qa=std::filesystem::exists("/sc13-container-fixture-enable")?"/sc13-container-fixture-map":nullptr;
+#else
+    const char* qa=std::getenv("SC13_CONTAINER_VFS_FIXTURE");
+#endif
+    if(qa){
+        namespace fs=std::filesystem;
+        if(mapName!="P16.dat")throw std::runtime_error("QA fixture rejects every other sector map");
+        const fs::path source(qa),home(m_userPrivateFiles->basePath().to_std_string());
+        const auto override=home/"data"/"maps"/"P16.dat";
+        const auto regular=[](const fs::path& p){return fs::is_regular_file(fs::symlink_status(p));};
+        if(!source.is_absolute()||!home.is_absolute()||!regular(source)||!regular(override)||
+           fs::canonical(override)!=override.lexically_normal()||fs::canonical(source)!=source.lexically_normal()||
+           fs::file_size(source)==0||fs::file_size(source)>1024*1024||fs::file_size(source)!=fs::file_size(override))
+            throw std::runtime_error("QA fixture override missing or unsafe");
+        const auto path=getMapPath(mapName);
+        // First compare explicit local files, then open ONLY the verified
+        // override layer. Never invoke ordinary VFS open on failure.
+        std::unique_ptr<SGPFile> expected(FileMan::openForReading(ST::string(source.string()))),local(FileMan::openForReading(ST::string(override.string())));
+        const auto bytes=expected->readToEnd();
+        if(bytes!=local->readToEnd())throw std::runtime_error("QA fixture override bytes differ");
+        RustPointer<VFile> vfile(Vfs_openInLayer(m_vfs.get(),0,path.c_str()));
+        if(!vfile)throw std::runtime_error("QA fixture VFS layer zero unavailable");
+        auto selected=std::make_unique<SGPFile>(vfile.release(),path);
+        if(selected->size()!=bytes.size()||selected->readToEnd()!=bytes)throw std::runtime_error("QA fixture VFS bytes differ");
+        selected->seek(0,FILE_SEEK_FROM_START);
+        SLOGI("SC13 QA fixture: verified isolated home map layer zero");
+        return selected.release();
+    }
+#endif
 	return openGameResForReading(getMapPath(mapName));
 }
 

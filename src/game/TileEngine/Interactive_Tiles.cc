@@ -101,8 +101,16 @@ bool SoldierHandleInteractiveObject(SOLDIERTYPE& s)
 }
 
 
+#ifdef SC13_CONTAINER_ASSET_FIXTURE_QA
+namespace { unsigned qaAssetOpenCallbacks; }
+unsigned CoopQAAssetOpenCallbacks(){return qaAssetOpenCallbacks;}
+#endif
+
 void HandleStructChangeFromGridNo(SOLDIERTYPE* const s, GridNo const grid_no)
 {
+#ifdef SC13_CONTAINER_ASSET_FIXTURE_QA
+    ++qaAssetOpenCallbacks;
+#endif
 	STRUCTURE* const structure = FindStructure(grid_no, STRUCTURE_OPENABLE);
 	if (!structure)
 	{
@@ -552,6 +560,77 @@ static BOOLEAN RefinePointCollisionOnStruct(INT16 const test_x, INT16 const test
 	return CheckVideoObjectScreenCoordinateInData(vo, idx, test_x - src_x, -(test_y - src_y));
 }
 
+
+#if (defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_CONTAINER_QA_HITTEST)) || defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+// QA only, called for a bounded set of room-admitted grids at a manually
+// identified rendered pixel. Same rectangle, ETRLE and interaction-logic
+// refinements as the original hand cursor. Do not mutate cursor globals or
+// query any pool. Non-door OPENABLE logic does not require changing UIMode.
+// An overlapping non-container interactive sprite wins the same bottom
+// ordering and deliberately leaves base=-1.
+void CoopQAOriginalInteractiveSpriteHit(GridNo grid,INT16 x,INT16 y,
+    int& bottom,int& base,int& interactiveReason,int& rawBottom,int& rawBase,int& rawReason)
+{
+    if(grid<0||grid>=WORLD_MAX||gsInterfaceLevel>0)return;
+    const auto* sel=GetSelectedMan();
+    if(sel&&sel->bLevel!=0)return;
+    INT16 mapX,mapY;
+    ConvertGridNoToCellXY(grid,&mapX,&mapY);
+    for(const LEVELNODE* n=gpWorldLevelData[grid].pStructHead;n;n=n->pNext){
+        if(n->uiFlags&LEVELNODE_CACHEDANITILE)continue;
+        SGPRect rect;
+        GetLevelNodeScreenRect(*n,rect,mapX,mapY,grid);
+        if(!IsPointInScreenRect(x,y,rect)||!RefinePointCollisionOnStruct(x,y,rect.iLeft,rect.iBottom,*n))continue;
+        const bool valid=RefineLogicOnStruct(grid,*n);
+        auto* structure=n->pStructureData;
+        int candidateBase=-1,reason=1; // opaque sprite, no structure
+        if(structure){
+            const auto* b=FindBaseStructure(structure);
+            if(b&&b->sGridNo>=0&&b->sGridNo<WORLD_MAX&&b->sCubeOffset==STRUCTURE_ON_GROUND)candidateBase=b->sGridNo;
+            if(!gfBasement&&IsRoofVisible(grid)){reason=5;candidateBase=-1;}
+            else if(!(structure->fFlags&STRUCTURE_OPENABLE))reason=2;
+            else if(structure->fFlags&STRUCTURE_ANYDOOR)reason=3;
+            else if(structure->fFlags&STRUCTURE_SWITCH)reason=4;
+            else if(!valid)reason=6;
+            else if(structure->fFlags&STRUCTURE_HASITEMONTOP)reason=7;
+            else if(candidateBase<0)reason=8;
+            else reason=9;
+        }
+        // Separate raw opaque hit from original interactive winner. This
+        // does not change either original cursor or shadow/geometry state.
+        if(rect.iBottom>rawBottom){rawBottom=rect.iBottom;rawBase=candidateBase;rawReason=reason;}
+        if(valid&&rect.iBottom>bottom){
+            bottom=rect.iBottom;interactiveReason=reason;
+            base=reason==9?candidateBase:-1;
+        }
+    }
+}
+#if defined(SC13_CONTAINER_ASSET_FIXTURE_QA)
+// Pixel scan only within the rectangle of the exact fixture sprite constructed
+// by this test, never a campaign map/viewport enumeration. Exercise original
+// ETRLE hit test on genuine asset art after the renderer was initialized.
+bool CoopQAFindConstructedSpritePixel(GridNo grid,int& px,int& py,int& reason)
+{
+    if(grid<0||grid>=WORLD_MAX)return false;
+    INT16 mapX,mapY;ConvertGridNoToCellXY(grid,&mapX,&mapY);
+    for(const LEVELNODE* n=gpWorldLevelData[grid].pStructHead;n;n=n->pNext){
+        if(!n->pStructureData||!(n->pStructureData->fFlags&STRUCTURE_OPENABLE)||(n->uiFlags&LEVELNODE_CACHEDANITILE))continue;
+        SGPRect rect;GetLevelNodeScreenRect(*n,rect,mapX,mapY,grid);
+        if(rect.iRight-rect.iLeft>256||rect.iBottom-rect.iTop>256)return false;
+        for(int y=rect.iTop;y<rect.iBottom;++y)for(int x=rect.iLeft;x<rect.iRight;++x){
+            int bottom=-1,base=-1,interactiveReason=0,rawBottom=-1,rawBase=-1,rawReason=0;
+            CoopQAOriginalInteractiveSpriteHit(grid,x,y,bottom,base,interactiveReason,rawBottom,rawBase,rawReason);
+            if(rawBase==grid||rawReason==5){
+                px=x;py=y;reason=rawReason;
+                if(base==grid&&interactiveReason==9)return true;
+                if(rawReason==5)return false;
+            }
+        }
+    }
+    return false;
+}
+#endif
+#endif
 
 // This function will check the video object at SrcX and SrcY for the lack of transparency
 // will return true if data found, else false

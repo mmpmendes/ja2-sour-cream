@@ -5,8 +5,10 @@
 #include <vector>
 
 void RevealRoofsAndItems(SOLDIERTYPE* pSoldier, BOOLEAN fShowLocators);
-struct CoopObservedVisibility {std::vector<int> rooms,groundTiles;};
-CoopObservedVisibility CoopQueryObservedVisibility(SOLDIERTYPE* soldier);
+// structureTiles is an optional QA-only comparison of original directional traversal.
+// It is not item admission (groundTiles), nor currently used for public B.
+struct CoopObservedVisibility {std::vector<int> rooms,groundTiles,structureTiles;};
+CoopObservedVisibility CoopQueryObservedVisibility(SOLDIERTYPE* soldier,bool inspectStructures=false);
 #if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
 void CoopReplicaSuppressLocalFov(bool enabled);
 #endif

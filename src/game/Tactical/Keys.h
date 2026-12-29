@@ -219,9 +219,14 @@ DOOR_STATUS *GetDoorStatus( INT16 sGridNo );
 bool AllMercsLookForDoor(STRUCTURE const& doorStruct, GridNo const gridno);
 // Read-only per-view original door state for the cooperative presentation.
 std::vector<std::pair<int,bool>> CoopObservedDoorStates(std::vector<const SOLDIERTYPE*> const& viewers);
+// Inactive prototype: only query a grid admitted by owner FOV. No loot inspection.
+STRUCTURE* CoopOrdinaryContainerAt(GridNo grid);
+std::vector<std::pair<int,bool>> CoopObservedContainerStates(std::vector<int> const& viewerGroundTiles,std::vector<int> const& viewerRooms);
 #if defined(__EMSCRIPTEN__) && defined(SC13_REPLICA_V2_EXPERIMENT)
 int CoopReplicaDoorState(GridNo grid);
 bool CoopReplicaSetDoorState(GridNo grid,bool open);
+int CoopReplicaContainerState(GridNo grid);
+bool CoopReplicaSetContainerState(GridNo grid,bool open);
 #endif
 
 
