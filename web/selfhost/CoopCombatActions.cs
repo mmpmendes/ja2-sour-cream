@@ -9,7 +9,7 @@ sealed partial class CoopLobby
     sealed record CombatPlan(TacticalActor Actor,TacticalPrivate Private,uint World,bool TurnBased,InventoryFrame? BeforeInventory=null,WithdrawalPlan? Withdrawal=null,TacticalDoor? DoorBefore=null,TacticalContainer? ContainerBefore=null,ContainerPickupPlan? ContainerPickup=null);
     sealed record CombatReceipt(int Profile,string Kind,int Target,int BeforeGrid,int BeforeAP,int BeforeHeight,
         int AfterGrid,int AfterAP,int AfterHeight,string Outcome,uint World);
-    static bool IsCombatAction(string? action)=>IsContainerAction(action)||IsContainerPickup(action)||action is "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-contact" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-aid" or "battle-aid" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off" or "combat-retreat" or "battle-retreat";
+    static bool IsCombatAction(string? action)=>IsContainerAction(action)||IsContainerPickup(action)||action is "look" or "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-contact" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-aid" or "battle-aid" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off" or "combat-retreat" or "battle-retreat";
     static bool IsContainerPickup(string? action)=>action is "container-pickup" or "combat-container-pickup";
     static bool IsContainerAction(string? action)=>action is "container-open" or "battle-container-open" or "combat-container-open";
     static bool IsDoorAction(string? action)=>action is "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close";
@@ -24,7 +24,7 @@ sealed partial class CoopLobby
     static bool IsEquipAction(string? action)=>action is "combat-equip" or "battle-equip";
     static bool IsContactAction(string? action)=>action=="combat-contact";
     static bool IsCombatWalk(string? action)=>action is "combat-walk" or "battle-walk";
-    static bool IsLookAction(string? action)=>action is "combat-look" or "battle-look";
+    static bool IsLookAction(string? action)=>action is "look" or "combat-look" or "battle-look";
     void CreateCombatActionLedger(SqliteConnection c)=>Cmd(c,null,"""
         CREATE TABLE IF NOT EXISTS coop_combat_action(
           campaign_id TEXT NOT NULL,account_id TEXT NOT NULL,request_id TEXT NOT NULL,
@@ -71,6 +71,7 @@ sealed partial class CoopLobby
                 return r;
             }
             if(r.Outcome is "withdrawn" or "withdrawn-final")throw new InvalidDataException("Unexpected withdrawal outcome.");
+            if(r.Kind=="look"&&(r.Outcome!="complete"||plan.TurnBased||r.AfterGrid!=r.BeforeGrid||r.AfterAP!=r.BeforeAP||r.AfterHeight!=r.BeforeHeight))throw new InvalidDataException("Peaceful original look changed actor or failed.");
             if(r.Outcome=="confirmation-required"&&(!gameAimTracking||!IsContactAction(r.Kind)||r.BeforeGrid!=r.AfterGrid||r.BeforeAP!=r.AfterAP||r.BeforeHeight!=r.AfterHeight))
                 throw new InvalidDataException("Invalid original game warning receipt.");
             if(r.Outcome=="lost"){

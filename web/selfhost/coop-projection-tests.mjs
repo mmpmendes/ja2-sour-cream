@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,localPathTiles,validateState,validateObservation,encodeObservationFrame,planTeamWalk} from './coop-projection.mjs';
+import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,localPathTiles,validateState,validateObservation,encodeObservationFrame,planTeamWalk,peacefulLookGrid} from './coop-projection.mjs';
 const actor=(id,owner)=>({id,owner,team:0,body:0,grid:15282,x:825,y:955,direction:1,animation:0,frame:1,height:6,level:0,held:1,face:200,name:'41',head:'42',pants:'43',vest:'44',skin:'45'});
 const fixture={v:1,kind:'snapshot',view:1,rev:2,sector:[9,1,0],actors:[actor(165,1)],private:{profile:165,life:55,ap:8,inventory:[{slot:7,item:2,count:1,condition:100}]},ground:[]};
 test('dynamic authenticated profile, not fixed 51',()=>{assert.equal(validateState(fixture,165,1).private.profile,165);assert.throws(()=>validateState(fixture,51,1));});
@@ -254,3 +254,5 @@ test('visible contents L is owner open-only and never encoded as G or sprite',()
  const next=applyProjection(frame,delta,165,1,2);assert.deepEqual(next.containerItems,[]);assert.deepEqual(next.containers,[]);
  assert.throws(()=>applyProjection(frame,{...delta,containerItems:{upsert:[],remove:[]}},165,1,2));
 });
+
+test('peaceful look normalizes direction only, safe at row/sector boundaries',()=>{assert.equal(peacefulLookGrid(16100,16110),16101);assert.equal(peacefulLookGrid(16100,15940),15940);assert.equal(peacefulLookGrid(159,160),318);assert.equal(peacefulLookGrid(0,25599),161);assert.equal(peacefulLookGrid(16100,16100),null);for(const x of [-1,25600,1.5,undefined])assert.equal(peacefulLookGrid(0,x),null);});

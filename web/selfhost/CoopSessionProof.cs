@@ -498,7 +498,7 @@ sealed partial class CoopLobby
         // Never project a changed roster/sector identity against old ownership.
         void ReadTransientProjection(string ipc,uint world,long save){
             if(!multiTracking||!owner.projectionEnabled||world!=state.World||save!=lastSave||currentRoster is not {} roster||roster.Save!=lastSave||pendingCommand is not {} p||
-               !(p.Npc!=null||p.Combat!=null||p.Request.Action=="walk"))return;
+               !(p.Npc!=null||p.Combat!=null||p.Request.Action=="walk")||p.Request.Action=="look")return;
             foreach(var profile in profiles){
                 var f=new FileInfo(Path.Combine(ipc,$"tactical-{profile.Slot}"));if(!f.Exists)continue;
                 if(f.LinkTarget!=null||f.Length is <=0 or >65536)throw new InvalidDataException("Transient tactical projection size.");

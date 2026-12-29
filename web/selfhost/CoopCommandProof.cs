@@ -49,7 +49,7 @@ sealed partial class CoopLobby
          "combat-contact"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.ContactId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}")+(r.GameAim is int aim?FormattableString.Invariant($":game-aim:{aim}"):""),
         "combat-aid" or "battle-aid"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.ContactId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
         "container-pickup" or "combat-container-pickup"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.GroundId}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
-        "container-open" or "battle-container-open" or "combat-container-open" or "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
+        "container-open" or "battle-container-open" or "combat-container-open" or "look" or "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off"=>FormattableString.Invariant($"{r.Action}:{r.Grid}:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{r.TurnInterrupt}"),
         "end-turn"=>FormattableString.Invariant($"end-turn:{r.TurnEncounter}:{r.TurnRound}:{r.TurnIndex}:{r.TurnGeneration}:{(r.TurnInterrupt==true?1:0)}"),
         "battle-enter" or "battle-auto"=>FormattableString.Invariant($"{r.Action}:{r.BattleGroup}"),
         "walk"=>FormattableString.Invariant($"walk:{r.Grid}"),
@@ -126,7 +126,7 @@ sealed partial class CoopLobby
                 if(IsCombatAction(request.Action)){
                     var current=currentRound;
                     var turnBased=request.Action!.StartsWith("combat-",StringComparison.Ordinal);
-                    bool peaceful=request.Action is "container-open" or "container-pickup";
+                    bool peaceful=request.Action is "container-open" or "container-pickup" or "look";
                     if(request.Epoch!=epoch)return new(request.RequestId,"stale-epoch",generation);
                     if(!IsActive(account)||!peaceful&&(current==null||turnBased&&current.Owner!=player.Slot))return new(request.RequestId,"forbidden",generation);
                     if(!AllActivePresent)return new(request.RequestId,"absent",generation);
@@ -137,6 +137,7 @@ sealed partial class CoopLobby
                     if(!tacticalViews.TryGetValue(account,out var combatView)||combatView.Sector==null||request.Rev!=combatView.Rev||combatView.Save!=lastSave||combatView.RosterRev!=currentRoster?.Revision)return new(request.RequestId,"stale-view",generation);
                     var actor=combatView.Actors.SingleOrDefault(x=>x.Id==request.Actor&&x.Owner==player.Slot);var personal=combatView.Privates?.SingleOrDefault(x=>x.Profile==request.Actor);
                     if(actor==null||personal==null)return new(request.RequestId,"forbidden",generation);
+                    if(request.Action=="look"&&(personal.Condition is not {} lookActor||!lookActor.Available||lookActor.Servicing||actor.Level!=0||combatView.Sector is not [_,_,0]||request.Grid is not int lookGrid||Math.Max(Math.Abs(lookGrid%160-actor.Grid%160),Math.Abs(lookGrid/160-actor.Grid/160))!=1))return new(request.RequestId,"unavailable",generation);
                     if(request.Action=="battle-wait"&&(turnBased||personal.Condition is not {} waitActor||!waitActor.Available||waitActor.Servicing))return new(request.RequestId,"unavailable",generation);
                     TacticalDoor? priorDoor=null;
                     TacticalContainer? priorContainer=null;

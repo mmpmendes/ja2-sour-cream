@@ -170,6 +170,19 @@ try{
     views["owner1"]=CombatView(2);
     Pass("actual Submit rejects insufficient combat AP",()=>Check(Submit()=="unavailable","low AP accepted"));
     views["owner1"]=CombatView();
+    string LookSubmit(string account="owner1",int actor=165,int grid=15283,long epoch=2,long generation=5,long revision=2){
+        var request=Activator.CreateInstance(cmdType,new object?[]{epoch,Guid.NewGuid().ToString("N"),revision,actor,"look",grid,null,null,null,null,null,null,generation,null,null,null,null})!;
+        try{return (string)Get(workerType.GetMethod("Submit")!.Invoke(worker,new[]{(object)account,request})!,"Result");}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}
+    }
+    Pass("peaceful look is refused during actual combat",()=>Check(LookSubmit()=="stale-view","peaceful look admitted in combat"));
+    var savedRound=workerType.GetField("currentRound",InstancePrivate)!.GetValue(worker);
+    var savedEncounter=workerType.GetField("currentEncounter",InstancePrivate)!.GetValue(worker);
+    Set("currentRound",null);Set("currentEncounter",null);
+    Pass("peaceful look rejects stale epoch, generation and projection",()=>Check(LookSubmit(epoch:1)=="stale-epoch"&&LookSubmit(generation:4)=="stale-view"&&LookSubmit(revision:1)=="stale-view","stale peaceful look accepted"));
+    Pass("peaceful look rejects foreign actor",()=>Check(LookSubmit(actor:166)=="forbidden","foreign look accepted"));
+    Pass("peaceful look rejects same grid and nonadjacent target",()=>Check(LookSubmit(grid:15282)=="unavailable"&&LookSubmit(grid:15290)=="unavailable","invalid direction accepted"));
+    Set("combatActionsTracking",false);Pass("peaceful look feature remains disabled with actions proof off",()=>Check(LookSubmit()=="invalid","disabled look accepted"));Set("combatActionsTracking",true);
+    Set("currentRound",savedRound);Set("currentEncounter",savedEncounter);
     Pass("actual Submit admits only current owner's valid action to pending",()=>Check(Submit()=="pending"&&Scalar("SELECT dirty FROM session_runtime").Equals(1L)&&Scalar("SELECT count(*) FROM coop_combat_action").Equals(1L),"invalid pending/early receipt"));
 
 }finally{SqliteConnection.ClearAllPools();dir.Delete(true);}

@@ -7,6 +7,7 @@ P=pathlib.Path
 ap=argparse.ArgumentParser()
 for x in ('dll','wasm','engine','game','map','radar','seed','qa_parent','seed_sha','map_sha','radar_sha'):ap.add_argument(x)
 ap.add_argument("--browser",action="store_true")
+ap.add_argument("--look",action="store_true")
 ap.add_argument("--pickup",action="store_true")
 ap.add_argument("--race",action="store_true")
 ap.add_argument("--crash-before",action="store_true")
@@ -14,7 +15,7 @@ ap.add_argument("--combat",action="store_true")
 ap.add_argument("--combat-pickup",action="store_true")
 a=ap.parse_args()
 if not __debug__: raise RuntimeError("QA requires Python assertions enabled")
-assert not a.race or (a.pickup and not a.browser);assert not a.crash_before or a.race;assert not a.combat or (a.pickup and a.race and not a.crash_before);assert not a.combat_pickup or a.combat
+assert not a.look or not (a.pickup or a.race or a.combat or a.crash_before);assert not a.race or (a.pickup and (not a.browser or a.combat));assert not (a.browser and a.combat) or a.combat_pickup;assert not a.crash_before or a.race;assert not a.combat or (a.pickup and a.race and not a.crash_before);assert not a.combat_pickup or a.combat
 paths={k:P(getattr(a,k)).resolve(strict=True) for k in ('dll','wasm','engine','game','map','radar','seed','qa_parent')}
 # All imported resources are explicitly generated synthetic inputs in
 # a dedicated QA root. No personal save/production DB import or fallback.
@@ -165,6 +166,48 @@ try:
   db.execute('INSERT INTO coop_wallet VALUES(?,0,?,?,25,9750)',(cid,a.seed_sha,balance))
   for slot,account in ((1,o),(2,friend)):db.execute('INSERT INTO coop_wallet_account VALUES(?,?,?,14625,1)',(cid,account,slot))
   db.execute('INSERT INTO session_runtime(campaign_id,epoch,generation,world,hash,checkpoint,dirty) VALUES(?,0,0,?,?,?,0)',(cid,world,a.seed_sha,blob))
+ if a.look:
+  start();w1,w2=WS(c,o,cid),WS(d,friend,cid);x,y=pair_ready(w1,w2,False)
+  def actor(z,p):return next(v for v in z['projection']['actors'] if v['id']==p and v['owner'] in (1,2))
+  def own(z,p):return next(v for v in z['projection']['privates'] if v['profile']==p)
+  before=actor(x,p1);peerBefore=actor(y,p2);privateBefore=own(x,p1);peerPrivate=own(y,p2);g=x['generation'];prior=read_state(cid)
+  # Genuine synthetic fixture west neighbor is opposite closed east box.
+  lookGrid=grid1-1 if before['direction']!=6 else grid1-160
+  expectedDirection=6 if lookGrid==grid1-1 else 0
+  def look(z,profile=p1,grid=lookGrid):return dict(command(z,profile,grid),action='look')
+  wrong=look(y);assert w2.ask('command',wrong)['command']['result']=='forbidden';w1.snap()
+  far=look(x,grid=grid1-3);assert w1.ask('command',far)['command']['result']=='unavailable';w2.snap()
+  stale=look(x);stale['rev']+=1;assert w1.ask('command',stale)['command']['result']=='stale-view';w2.snap()
+  assert read_state(cid)[:5]==prior[:5]
+  if a.browser:
+   w1.close();w2.close();sockets.clear()
+   script=P(__file__).with_name('verify-browser-fixture.cjs')
+   def browser_look(phase,gen):
+    subprocess.run(['node',str(script),base,cid,str(root),str(paths['game']/'data'),str(paths['map']),a.map_sha,str(paths['radar']),a.radar_sha,phase,str(world),str(gen),'look',str(lookGrid),str(before['direction']),str(expectedDirection)],check=True,timeout=450,env={**os.environ,'SC13_CONTAINER_QA_EPHEMERAL_PASSWORD':password})
+   browser_look('open',g);cur=read_state(cid)
+   browserProof=json.loads((root/'browser-look.json').read_text());revoked=browserProof['revoked']
+  else:
+   req1=look(x);deadline=time.monotonic()+100
+   while True:
+    r=w1.ask('command',req1)['command'];w2.snap();assert r['result'] in ('pending','applied'),r
+    if r['result']=='applied':assert r['outcome']=='complete';break
+    assert time.monotonic()<deadline
+   x,y=pair_ready(w1,w2);assert x['generation']==g+1 and actor(x,p1)['direction']==expectedDirection and actor(x,p1)['grid']==grid1 and actor(y,p2)['direction']==peerBefore['direction'] and actor(y,p2)['grid']==grid2
+   assert own(x,p1)['ap']==privateBefore['ap'] and own(x,p1)['inventory']==privateBefore['inventory'] and own(y,p2)['ap']==peerPrivate['ap'] and own(y,p2)['inventory']==peerPrivate['inventory']
+   revoked=not any(b['id']==target for b in x['projection']['containers']);cur=read_state(cid)
+   assert w1.ask('command',req1)['command']['result']=='applied';w2.snap()
+  assert cur[1]==g+1 and cur[3]==world and cur[4]==0 and hashlib.sha256(cur[5]).hexdigest()==cur[2]
+  with sqlite3.connect(state/'coop-lobby.sqlite3') as db:
+   rows=db.execute('SELECT generation,checkpoint_hash,profile,kind,target,before_grid,before_ap,after_grid,after_ap,outcome,world FROM coop_combat_action WHERE campaign_id=? ORDER BY generation',(cid,)).fetchall()
+   assert rows==[(g+1,cur[2],p1,'look',lookGrid,grid1,privateBefore['ap'],grid1,privateBefore['ap'],'complete',world)],rows
+   assert db.execute('SELECT aggregate FROM coop_wallet WHERE campaign_id=?',(cid,)).fetchone()[0]==balance
+  stop();start()
+  if a.browser:browser_look('reload',g+1)
+  else:
+   w1,w2=WS(c,o,cid),WS(d,friend,cid);x,y=pair_ready(w1,w2);assert actor(x,p1)['direction']==expectedDirection and x['generation']==g+1 and own(x,p1)['inventory']==privateBefore['inventory'] and own(y,p2)['inventory']==peerPrivate['inventory'];assert w1.ask('command',req1)['command']['result']=='applied';w2.snap()
+  final=read_state(cid);assert final[0]==cur[0]+1 and final[1:5]==cur[1:5] and hashlib.sha256(final[5]).hexdigest()==cur[2]
+  proof={'kind':'synthetic-original-peaceful-look-browser-v1' if a.browser else 'synthetic-original-peaceful-look-protocol-v1','source':a.seed_sha,'committed':cur[2],'world':world,'generation':g+1,'epoch':final[0],'beforeDirection':before['direction'],'afterDirection':expectedDirection,'ap':privateBefore['ap'],'ownerScope':True,'revokedContainer':revoked,'retryAndRestart':True,'browserAck':a.browser}
+  (root/'result.json').write_text(json.dumps(proof));print('PASS',json.dumps(proof),flush=True);raise SystemExit(0)
  if a.combat:
   start();w1,w2=WS(c,o,cid),WS(d,friend,cid);workers=[w1,w2];actors=[p1,p2];grids=[grid1,grid2]
   def combat_pair(opened):
@@ -185,7 +228,29 @@ try:
   wrongActor=request(pair[wi],actors[li]);assert workers[wi].ask('command',wrongActor)['command']['result']=='forbidden';workers[li].snap()
   wrongInterrupt=request(pair[wi],actors[wi]);wrongInterrupt['turnInterrupt']=True;assert workers[wi].ask('command',wrongInterrupt)['command']['result']=='stale-view';workers[li].snap()
   wrongIndex=request(pair[wi],actors[wi]);wrongIndex['turnIndex']+=1;assert workers[wi].ask('command',wrongIndex)['command']['result']=='stale-view';workers[li].snap()
-  before=ap_for(pair[wi],actors[wi]);otherAP=ap_for(pair[li],actors[li]);req1=request(pair[wi],actors[wi]);deadline=time.monotonic()+100
+  peaceLook=dict(epoch=pair[wi]['epoch'],requestId=uuid.uuid4().hex,rev=pair[wi]['projection']['rev'],actor=actors[wi],action='look',grid=grids[wi]+160,turnGeneration=g)
+  assert workers[wi].ask('command',peaceLook)['command']['result']=='stale-view';workers[li].snap()
+
+  before=ap_for(pair[wi],actors[wi]);otherAP=ap_for(pair[li],actors[li])
+  if a.browser:
+   assert before>=6
+   for w in workers:w.close()
+   sockets.clear()
+   script=P(__file__).with_name('verify-browser-fixture.cjs')
+   def browser_combat(phase,gen):
+    subprocess.run(['node',str(script),base,cid,str(root),str(paths['game']/'data'),str(paths['map']),a.map_sha,str(paths['radar']),a.radar_sha,phase,str(world),str(gen),'combat',str(wi+1),str(before),str(otherAP)],check=True,timeout=450,env={**os.environ,'SC13_CONTAINER_QA_EPHEMERAL_PASSWORD':password})
+   browser_combat('open',g);cur=read_state(cid)
+   assert cur[1]==g+2 and cur[3]==world and cur[4]==0 and hashlib.sha256(cur[5]).hexdigest()==cur[2]
+   with sqlite3.connect(state/'coop-lobby.sqlite3') as db:
+    rows=db.execute('SELECT generation,checkpoint_hash,profile,kind,target,before_grid,before_ap,after_grid,after_ap,outcome,world FROM coop_combat_action WHERE campaign_id=? ORDER BY generation',(cid,)).fetchall()
+    assert len(rows)==2 and rows[0][0]==g+1 and rows[0][2:]==(actors[wi],'combat-container-open',target,grids[wi],before,grids[wi],before-3,'complete',world),rows
+    assert rows[1]==(g+2,cur[2],actors[wi],'combat-container-pickup',target,grids[wi],before-3,grids[wi],before-6,'complete',world),rows
+    assert db.execute('SELECT aggregate FROM coop_wallet WHERE campaign_id=?',(cid,)).fetchone()[0]==balance
+   stop();start();browser_combat('reload',g+2)
+   final=read_state(cid);assert final[0]==cur[0]+1 and final[1:5]==cur[1:5] and hashlib.sha256(final[5]).hexdigest()==cur[2]
+   proof={'kind':'synthetic-original-container-combat-pickup-browser-v1','source':a.seed_sha,'committed':cur[2],'world':world,'generation':g+2,'epoch':final[0],'owner':wi+1,'round':turn['round'],'index':turn['index'],'apBefore':before,'apAfterOpen':before-3,'apAfterPickup':before-6,'wrongTurn':True,'wrongInterrupt':True,'retryAndRestart':True,'browserAck':True}
+   (root/'result.json').write_text(json.dumps(proof));print('PASS',json.dumps(proof),flush=True);raise SystemExit(0)
+  req1=request(pair[wi],actors[wi]);deadline=time.monotonic()+100
   while True:
    r=workers[wi].ask('command',req1)['command'];workers[li].snap();assert r['result'] in ('pending','applied'),r
    if r['result']=='applied':assert r['outcome']=='complete';break

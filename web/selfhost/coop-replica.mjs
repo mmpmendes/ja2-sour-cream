@@ -1,5 +1,5 @@
 import {actions as shortcutActions,defaults as shortcutDefaults,availableKeys,loadBindings,saveBindings,labelForKey,bindingConflict,actionForEvent,bindingForEvent} from '/coop/shortcuts.mjs';
-import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,localPathTiles,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk} from '/coop/projection.mjs';
+import {applyProjection,encodeFrame,encodeColourOverlayFrame,validateSightRanges,localPathTiles,decodeHex,decodeNoise,validateObservation,encodeObservationFrame,planTeamWalk,peacefulLookGrid} from '/coop/projection.mjs';
 import {gameRoot,planFolder,importFolder,importRemote} from '/import.mjs';
 const $=id=>document.getElementById(id);
 const campaign=location.pathname.split('/').at(-1);
@@ -162,7 +162,7 @@ const commandPanel=()=>{
  $("replica-turn").textContent=round?`Ronda ${round.round} · ${round.owner===view?"O teu turno":round.owner?"Turno do aliado":"Turno inimigo"}`:hostile?"Combate em tempo real":"";
  const personal=state?.privates?.find(p=>p.profile===selectedProfile),condition=personal?.condition;
  const stealth=$('replica-stealth');stealth.hidden=!(stealthEnabled&&hostile&&typeof condition?.stealth==='boolean');stealth.disabled=!(active&&condition?.available&&!condition.servicing&&(!round||personal.ap>0));stealth.setAttribute('aria-pressed',String(condition?.stealth===true));stealth.textContent=condition?.stealth?'Modo furtivo: ligado':'Modo furtivo: desligado';
- const look=$('replica-look');look.hidden=!(hostile&&combatActionsEnabled&&!observeSlot);if(!active||look.hidden||sightActive)lookMode=false;look.disabled=!(active&&hostile&&combatActionsEnabled&&condition?.available&&!condition.servicing);look.setAttribute('aria-pressed',String(lookMode));look.textContent=(lookMode?'Escolher direção':'Olhar')+' ('+labelForKey(shortcutBindings.look)+')';
+ const look=$('replica-look');look.hidden=!(combatActionsEnabled&&!observeSlot);if(!active||look.hidden||sightActive)lookMode=false;look.disabled=!(active&&combatActionsEnabled&&condition?.available&&!condition.servicing);look.setAttribute('aria-pressed',String(lookMode));look.textContent=(lookMode?'Escolher direção':'Olhar')+' ('+labelForKey(shortcutBindings.look)+')';
  const battleWait=$("replica-battle-wait");battleWait.hidden=!(realtimeWaitEnabled&&hostile&&!round);battleWait.disabled=!(active&&condition?.available&&!condition.servicing);
  const doorSelect=$('replica-door'),doorButton=$('replica-door-use'),doorActor=state?.actors.find(a=>a.id===selectedProfile&&a.owner===view),doors=(state?.doors??[]).filter(d=>doorActor&&Math.abs(d.id%160-doorActor.grid%160)<=2&&Math.abs(Math.floor(d.id/160)-Math.floor(doorActor.grid/160))<=2);
  const doorOptions=doors.map(d=>d.id+':'+Number(d.open)).join(',');if(doorSelect.dataset.options!==doorOptions){const prior=doorSelect.value;doorSelect.replaceChildren(...doors.map(d=>new Option('Porta '+d.id+' · '+(d.open?'aberta':'fechada'),String(d.id))));doorSelect.dataset.options=doorOptions;if(doors.some(d=>String(d.id)===prior))doorSelect.value=prior;}
@@ -280,7 +280,7 @@ try{
  const saved=JSON.parse(sessionStorage.getItem(requestKey)||'null');
  if(saved&&/^[0-9a-f]{32}$/.test(saved.requestId)&&Number.isSafeInteger(saved.epoch)&&saved.epoch>0&&
     Number.isSafeInteger(saved.rev)&&saved.rev>0&&Number.isInteger(saved.actor)&&saved.actor>=0&&saved.actor<200&&
-    (['crouch','prone','stand','combat-crouch','combat-prone','combat-stand','battle-crouch','battle-prone','battle-stand','battle-wait','end-turn','combat-contact','combat-equip','battle-equip','combat-reload','battle-reload','combat-aid','battle-aid','combat-aid-cancel','combat-stop-path','combat-stealth-on','combat-stealth-off','battle-stealth-on','battle-stealth-off','combat-retreat','battle-retreat','npc-talk','npc-letter','npc-wait','exit-grid'].includes(saved.action)||['walk','combat-walk','battle-walk','combat-look','battle-look','combat-door-open','combat-door-close','battle-door-open','battle-door-close','container-open','battle-container-open','combat-container-open'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599||['container-pickup','combat-container-pickup'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599&&Number.isInteger(saved.groundId)&&saved.groundId>=0&&saved.groundId<=100000||['drop','pickup','deposit'].includes(saved.action)&&Number.isInteger(saved.pocket)&&saved.pocket>=7&&saved.pocket<=18)){
+    (['crouch','prone','stand','combat-crouch','combat-prone','combat-stand','battle-crouch','battle-prone','battle-stand','battle-wait','end-turn','combat-contact','combat-equip','battle-equip','combat-reload','battle-reload','combat-aid','battle-aid','combat-aid-cancel','combat-stop-path','combat-stealth-on','combat-stealth-off','battle-stealth-on','battle-stealth-off','combat-retreat','battle-retreat','npc-talk','npc-letter','npc-wait','exit-grid'].includes(saved.action)||['walk','combat-walk','battle-walk','look','combat-look','battle-look','combat-door-open','combat-door-close','battle-door-open','battle-door-close','container-open','battle-container-open','combat-container-open'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599||['container-pickup','combat-container-pickup'].includes(saved.action)&&Number.isInteger(saved.grid)&&saved.grid>=0&&saved.grid<=25599&&Number.isInteger(saved.groundId)&&saved.groundId>=0&&saved.groundId<=100000||['drop','pickup','deposit'].includes(saved.action)&&Number.isInteger(saved.pocket)&&saved.pocket>=7&&saved.pocket<=18)){
    request=saved;$('replica-result').textContent='Pedido por confirmar da sessão anterior.';
  }
 }catch{}
@@ -621,7 +621,10 @@ $('canvas').addEventListener('pointerup',e=>{
  const canvas=$('canvas'),rect=canvas.getBoundingClientRect();
  const x=Math.floor((e.clientX-rect.left)*canvas.width/rect.width),y=Math.floor((e.clientY-rect.top)*canvas.height/rect.height);
  const grid=Module._sc13ReplicaV2Grid(x,y);if(grid<0)return;
- if(lookMode){lookMode=false;const own=state.actors.find(a=>a.owner===view&&a.id===selectedProfile);if(canAct()&&hostile&&own&&grid!==own.grid)queueLocomotion('look',{grid});commandPanel();return;}
+ if(lookMode){lookMode=false;const own=state.actors.find(a=>a.owner===view&&a.id===selectedProfile);if(canAct()&&combatActionsEnabled&&own&&grid!==own.grid){
+  if(hostile)queueLocomotion('look',{grid});
+  else{const adjacent=peacefulLookGrid(own.grid,grid);if(adjacent!==null)queueCommand('look',{grid:adjacent,turnGeneration:generation});}
+ }commandPanel();return;}
  $('replica-target-hint').hidden=true;
  const own=state.actors.find(a=>a.owner===view&&a.grid===grid);
  if(own&&state.v===2&&state.privates.some(p=>p.profile===own.id)){
@@ -750,7 +753,7 @@ $('replica-container-pickup').addEventListener('click',()=>{if(!canAct()||hostil
 
 $('replica-stop-path').addEventListener('click',()=>{if(canAct()&&pathStopEnabled&&round?.owner===view&&!round.interrupt&&state.privates?.find(p=>p.profile===selectedProfile)?.condition?.pausedMove)queueCommand('combat-stop-path',turnKey());});
 $('replica-stand').addEventListener('click',()=>queueLocomotion('stand'));
-$('replica-look').addEventListener('click',()=>{if(!canAct()||!hostile||sightActive||$('replica-look').disabled)return;lookMode=!lookMode;const h=$('replica-target-hint');h.textContent='Escolhe a direção no mapa; o mercenário não se desloca.';h.hidden=!lookMode;commandPanel();});
+$('replica-look').addEventListener('click',()=>{if(!canAct()||!combatActionsEnabled||sightActive||$('replica-look').disabled)return;lookMode=!lookMode;const h=$('replica-target-hint');h.textContent='Escolhe a direção no mapa; o mercenário não se desloca.';h.hidden=!lookMode;commandPanel();});
 $('replica-equip-use').addEventListener('click',()=>{if(canAct()&&hostile&&(!round||round.owner===view))queueCommand(round?'combat-equip':'battle-equip',{pocket:Number($('replica-equip').value),...turnKey()});});
 $('replica-reload').addEventListener('click',()=>{const p=state?.privates?.find(x=>x.profile===selectedProfile);if(canAct()&&hostile&&p?.condition?.gameRounds===0&&p.condition.reloadPocket>=6)queueCommand(round?'combat-reload':'battle-reload',{pocket:p.condition.reloadPocket,...turnKey()});});
 $('replica-aid-cancel').addEventListener('click',()=>{if(canAct()&&aidEnabled&&round?.owner===view)queueCommand('combat-aid-cancel',turnKey());});

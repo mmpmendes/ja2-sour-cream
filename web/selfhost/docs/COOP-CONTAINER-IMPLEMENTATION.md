@@ -32,6 +32,16 @@ No forced turn/clock advance. Not supported: locks, traps, switches, stack or
 choice-menu contents, arbitrary inventory transfer, generic Ctrl/hit-test UI,
 actual combat interrupts, parallel contexts or a campaign-wide playthrough.
 
+An original direction-only look is available in a stable peaceful tactical
+scene when the existing original action proof flag is enabled. The original
+Olhar/L control chooses the adjacent direction (not a remote target).
+The owner, current generation/revision, direction, scene, stationary actor
+and eligibility must validate. The engine uses its original turning event
+and validates unchanged grid, AP, height, balance, inventory, roster and
+other owned actors before commit. Look cannot invoke a combat phase or
+interrupt. It never publishes speculative FOV; other players keep their
+separate view. The private QA grid diagnostic is compile-time QA-only.
+
 ## Capability flags
 Host flags: SOURCREAM_COOP_CONTAINER_VIEW_PROOF,
 SOURCREAM_COOP_CONTAINER_ACTION_PROOF, SOURCREAM_COOP_CONTAINER_PICKUP_PROOF,
@@ -42,8 +52,8 @@ SC13_CONTAINER_ASSET_FIXTURE_QA and explicit runtime guards. Do not build
 production with this QA flag. No original assets, maps or saves are supplied.
 
 ## Reproducible test scope
-- Native original unit suite: 184/184; C# container contracts: 62/62;
-  JS projection/shortcut suite: 25/25.
+- Native original unit suite: 184/184; C# container/look contracts: 67/67;
+  JS projection/shortcut suite: 26/26.
 - Authored disposable genuine original P16 fixture: own FOV/roof/wall checks,
   original closed/open structure swap, original native save/reload.
 - Distinct loopback protocol and real two-browser synthetic tests: B ACK,
@@ -51,12 +61,17 @@ production with this QA flag. No original assets, maps or saves are supplied.
   dropped reply retry and restart. No contents before original callback.
 - Two eligible independent actors, race, crash before checkpoint: one durable
   collector, no replay duplication or speculative event publication.
-- Actual native SessionWorker combat (not browser combat): original AP 20→17
+- Actual native SessionWorker and two-browser normal-turn combat: original AP 20→17
   open→14 pickup, unchanged initiative round/index, other AP and strategic
   clock; wrong-owner/turn/interrupt-flag/stale request, retry and restart.
   Insufficient AP and capacity refusal have component tests; not full browser
   combat tests. These are separate disposable synthetic tests, not claims of
   full campaign or fully supported combat interruption behavior.
+- Peaceful look native protocol and two real browser sessions: original
+  east-to-west direction, AP/position/inventory conserved, owner-specific
+  B revoked on original FOV change, peer B unchanged, dropped reply retry
+  and original checkpoint restart. Combat, foreign, stale and invalid
+  direction requests refused.
 
 Use the existing native project test commands with an isolated HOME and the
 build output as working directory. To reproduce a synthetic session, manually
@@ -66,7 +81,7 @@ Create the synthetic map/radar/seed with the compiled QA authoring fixture;
 keep the generated files inside that QA root. Never use a personal/campaign
 save. Run web/container-contract-tests/verify-session-fixture.py with its
 explicit dll, wasm, engine, game, map, radar, seed, qa_parent and SHA256
-arguments (see --help). Add --browser, --pickup, --race, --crash-before,
+arguments (see --help). Add --look (with optional --browser), or --browser, --pickup, --race, --crash-before,
 --combat or --combat-pickup only in the supported combinations. The fixture
 checks source hashes, seed metadata, loopback isolation and exact VFS override;
 no fallback to a campaign map. It leaves only local test artifacts, not

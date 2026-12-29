@@ -171,3 +171,12 @@ export function planTeamWalk(frame,owner,anchor,grid,selection=null){
  }
  return moves;
 }
+
+
+// Direction-only peaceful look: convert the player's clicked canvas tile to
+// the adjacent tile encoding that direction, never inspect target terrain.
+export function peacefulLookGrid(from,to){
+ if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||from>=25600||to<0||to>=25600||to===from)return null;
+ const x=from%160+Math.sign(to%160-from%160),y=Math.floor(from/160)+Math.sign(Math.floor(to/160)-Math.floor(from/160));
+ return x>=0&&x<160&&y>=0&&y<160?y*160+x:null;
+}

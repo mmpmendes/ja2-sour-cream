@@ -15,7 +15,7 @@ export const actions=Object.freeze({
  raise:{label:'Subir uma postura',original:'pageup',stance:'raise'},
  lower:{label:'Descer uma postura',original:'pagedown',stance:'lower'},
  contacts:{label:'Percorrer contactos visíveis próprios',original:'e',local:'contacts'},
- look:{label:'Olhar na direção escolhida (combate)',original:'l',button:'replica-look'}
+ look:{label:'Olhar na direção escolhida',original:'l',button:'replica-look'}
 
 });
 for(const action of Object.values(actions))Object.freeze(action);
