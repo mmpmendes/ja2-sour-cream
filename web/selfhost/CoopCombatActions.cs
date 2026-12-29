@@ -4,12 +4,12 @@ using Microsoft.Data.Sqlite;
 // simulation. The receipt is bound to the exact original checkpoint.
 sealed partial class CoopLobby
 {
-    bool combatActionsEnabled,realtimeWaitEnabled,doorActionEnabled,containerActionEnabled,containerPickupEnabled,containerCombatPickupEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,withdrawalEnabled,finalWithdrawalEnabled;
+    bool combatActionsEnabled,roofEnabled,realtimeWaitEnabled,doorActionEnabled,containerActionEnabled,containerPickupEnabled,containerCombatPickupEnabled,gameAimEnabled,pathStopEnabled,stealthEnabled,withdrawalEnabled,finalWithdrawalEnabled;
     sealed record WithdrawalPlan(RosterMember[] Group,int X,int Y,int DestX,int DestY,bool Final);
     sealed record CombatPlan(TacticalActor Actor,TacticalPrivate Private,uint World,bool TurnBased,InventoryFrame? BeforeInventory=null,WithdrawalPlan? Withdrawal=null,TacticalDoor? DoorBefore=null,TacticalContainer? ContainerBefore=null,ContainerPickupPlan? ContainerPickup=null);
     sealed record CombatReceipt(int Profile,string Kind,int Target,int BeforeGrid,int BeforeAP,int BeforeHeight,
         int AfterGrid,int AfterAP,int AfterHeight,string Outcome,uint World);
-    static bool IsCombatAction(string? action)=>IsContainerAction(action)||IsContainerPickup(action)||action is "look" or "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-contact" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-aid" or "battle-aid" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off" or "combat-retreat" or "battle-retreat";
+    static bool IsCombatAction(string? action)=>IsRoofClimb(action)||action=="roof-walk"||IsContainerAction(action)||IsContainerPickup(action)||action is "look" or "combat-look" or "battle-look" or "combat-walk" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-walk" or "battle-crouch" or "battle-prone" or "battle-stand" or "battle-wait" or "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close" or "combat-contact" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-aid" or "battle-aid" or "combat-aid-cancel" or "combat-stop-path" or "combat-stealth-on" or "combat-stealth-off" or "battle-stealth-on" or "battle-stealth-off" or "combat-retreat" or "battle-retreat";
     static bool IsContainerPickup(string? action)=>action is "container-pickup" or "combat-container-pickup";
     static bool IsContainerAction(string? action)=>action is "container-open" or "battle-container-open" or "combat-container-open";
     static bool IsDoorAction(string? action)=>action is "combat-door-open" or "combat-door-close" or "battle-door-open" or "battle-door-close";
@@ -23,7 +23,9 @@ sealed partial class CoopLobby
     static bool IsReloadAction(string? action)=>action is "combat-reload" or "battle-reload";
     static bool IsEquipAction(string? action)=>action is "combat-equip" or "battle-equip";
     static bool IsContactAction(string? action)=>action=="combat-contact";
-    static bool IsCombatWalk(string? action)=>action is "combat-walk" or "battle-walk";
+    static bool IsCombatWalk(string? action)=>action is "combat-walk" or "battle-walk" or "roof-walk";
+    static bool IsRoofClimb(string? action)=>action is "roof-climb" or "battle-roof-climb" or "combat-roof-climb";
+    static bool AllowedRoofActorAction(string? action)=>IsRoofClimb(action)||action is "roof-walk" or "combat-contact" or "combat-walk" or "battle-walk" or "combat-look" or "battle-look" or "combat-crouch" or "combat-prone" or "combat-stand" or "battle-crouch" or "battle-prone" or "battle-stand" or "combat-equip" or "battle-equip" or "combat-reload" or "battle-reload" or "combat-stop-path"||IsStealthAction(action);
     static bool IsLookAction(string? action)=>action is "look" or "combat-look" or "battle-look";
     // Same conversion as original GetDirectionToGridNoFromGridNo/atan8:
     // world columns 160, screen Y is inverted, nearest 45 degree octant.
@@ -67,6 +69,25 @@ sealed partial class CoopLobby
            actor.Grid!=receipt.AfterGrid||actor.Height!=receipt.AfterHeight||actor.Level!=before.Level||own.Ap!=receipt.AfterAP)
             throw new InvalidDataException("Original combat look did not establish the requested owned direction.");
     }
+    static void ValidateRoofFrame(CombatPlan plan,CombatReceipt receipt,TacticalFrame frame,RosterFrame priorRoster,RosterFrame roster,RosterFrame lifecycle,long save,long priorRevision,int afterLevel)
+    {
+        var before=plan.Actor;var condition=plan.Private.Condition;
+        if(!IsRoofClimb(receipt.Kind)||condition?.RoofGrid!=receipt.Target||condition.RoofCost is not >0||before.Level is <0 or >1||afterLevel is <0 or >1||
+           receipt.Profile!=before.Id||before.Owner is <1 or >2||before.Team!=0||plan.Private.Profile!=before.Id||receipt.BeforeGrid!=before.Grid||receipt.BeforeHeight!=before.Height||receipt.BeforeAP!=plan.Private.Ap||receipt.AfterAP>receipt.BeforeAP||receipt.World!=plan.World||receipt.Outcome is not ("complete" or "stopped" or "interrupted")||
+           Math.Abs(receipt.Target%160-before.Grid%160)+Math.Abs(receipt.Target/160-before.Grid/160)!=1||
+           save<=0||priorRoster.Save!=save-1||roster.Save!=save||roster.Revision<=priorRoster.Revision||lifecycle.Save!=save||lifecycle.Revision!=1||frame.Save!=save||frame.RosterRev!=roster.Revision||frame.Rev<=priorRevision||frame.View!=before.Owner)
+            throw new InvalidDataException("Original roof checkpoint mismatch.");
+        var prior=priorRoster.Members.SingleOrDefault(m=>m.Profile==before.Id&&m.Slot==before.Owner&&m.State=="active"&&!m.Between);
+        var member=roster.Members.SingleOrDefault(m=>m.Profile==before.Id&&m.Slot==before.Owner&&m.State=="active"&&!m.Between);
+        var saved=lifecycle.Members.SingleOrDefault(m=>m.Profile==before.Id&&m.Slot==before.Owner&&m.State=="active"&&!m.Between);
+        var actor=frame.Actors.SingleOrDefault(a=>a.Id==before.Id&&a.Owner==before.Owner&&a.Team==0);
+        var own=frame.Privates?.SingleOrDefault(a=>a.Profile==before.Id);
+        bool arrived=afterLevel==1-before.Level&&receipt.AfterGrid==receipt.Target;
+        bool unchanged=afterLevel==before.Level&&receipt.AfterGrid==before.Grid;
+        if(prior==null||member==null||member!=saved||member.X!=prior.X||member.Y!=prior.Y||member.Z!=0||prior.Z!=0||frame.Sector is not [var x,var y,0]||x!=member.X||y!=member.Y||actor==null||own==null||actor.Grid!=receipt.AfterGrid||actor.Level!=afterLevel||actor.Height!=receipt.AfterHeight||own.Ap!=receipt.AfterAP||
+           (!arrived&&!unchanged)||receipt.Outcome=="complete"&&!arrived||arrived&&plan.TurnBased&&receipt.AfterAP!=receipt.BeforeAP-condition.RoofCost)
+            throw new InvalidDataException("Original roof transition not reconciled.");
+    }
     void CreateCombatActionLedger(SqliteConnection c)=>Cmd(c,null,"""
         CREATE TABLE IF NOT EXISTS coop_combat_action(
           campaign_id TEXT NOT NULL,account_id TEXT NOT NULL,request_id TEXT NOT NULL,
@@ -87,7 +108,7 @@ sealed partial class CoopLobby
     }
     sealed partial class SessionWorker
     {
-        bool combatActionsTracking,realtimeWaitTracking,doorActionTracking,containerActionTracking,containerPickupTracking,containerCombatPickupTracking,gameAimTracking,pathStopTracking,stealthTracking,withdrawalTracking,finalWithdrawalTracking;
+        bool combatActionsTracking,roofTracking,realtimeWaitTracking,doorActionTracking,containerActionTracking,containerPickupTracking,containerCombatPickupTracking,gameAimTracking,pathStopTracking,stealthTracking,withdrawalTracking,finalWithdrawalTracking;
         CombatReceipt? ReadCombatReceipt(string ipc,long save,PendingCommand p,uint world,LifeCheckpoint? life)
         {
             if(p.Combat is not {} plan)return null;
@@ -98,7 +119,7 @@ sealed partial class CoopLobby
                !uint.TryParse(x[12],out var stamp)||stamp!=world||world!=plan.World)throw new InvalidDataException("Invalid combat action receipt.");
             var r=new CombatReceipt(IntField(x[2],0,199),x[3],IntField(x[4],0,25599),IntField(x[5],0,25599),IntField(x[6],-128,127),IntField(x[7],0,15),
                 IntField(x[8],-1,25599),IntField(x[9],-128,127),IntField(x[10],-1,15),x[11],stamp);
-            int target=IsStealthAction(p.Request.Action)?(StealthDesired(p.Request.Action)?1:0):IsAidCancel(p.Request.Action)||IsPathStop(p.Request.Action)||p.Request.Action=="battle-wait"?0:IsWithdrawalAction(p.Request.Action)?p.Request.Direction!.Value:(IsEquipAction(p.Request.Action)||IsReloadAction(p.Request.Action))?p.Request.Pocket!.Value:(IsContactAction(p.Request.Action)||IsAidAction(p.Request.Action))?p.Request.ContactId!.Value:(IsCombatWalk(p.Request.Action)||IsDoorAction(p.Request.Action)||IsContainerAction(p.Request.Action)||IsContainerPickup(p.Request.Action)||IsLookAction(p.Request.Action))?p.Request.Grid!.Value:p.Request.Action!.EndsWith("prone",StringComparison.Ordinal)?1:p.Request.Action!.EndsWith("crouch",StringComparison.Ordinal)?3:6;
+            int target=IsStealthAction(p.Request.Action)?(StealthDesired(p.Request.Action)?1:0):IsAidCancel(p.Request.Action)||IsPathStop(p.Request.Action)||p.Request.Action=="battle-wait"?0:IsWithdrawalAction(p.Request.Action)?p.Request.Direction!.Value:(IsEquipAction(p.Request.Action)||IsReloadAction(p.Request.Action))?p.Request.Pocket!.Value:(IsContactAction(p.Request.Action)||IsAidAction(p.Request.Action))?p.Request.ContactId!.Value:(IsRoofClimb(p.Request.Action)||IsCombatWalk(p.Request.Action)||IsDoorAction(p.Request.Action)||IsContainerAction(p.Request.Action)||IsContainerPickup(p.Request.Action)||IsLookAction(p.Request.Action))?p.Request.Grid!.Value:p.Request.Action!.EndsWith("prone",StringComparison.Ordinal)?1:p.Request.Action!.EndsWith("crouch",StringComparison.Ordinal)?3:6;
             if(r.Profile!=p.Request.Actor||r.Kind!=p.Request.Action||r.Target!=target||r.BeforeGrid!=plan.Actor.Grid||r.BeforeAP!=plan.Private.Ap||r.BeforeHeight!=plan.Actor.Height||
                r.Outcome is not ("complete" or "stopped" or "interrupted" or "lost" or "withdrawn" or "withdrawn-final" or "confirmation-required"))throw new InvalidDataException("Combat action mismatch.");
             if(IsWithdrawalAction(r.Kind)){
@@ -120,11 +141,11 @@ sealed partial class CoopLobby
                 if(r.AfterGrid!=-1||r.AfterHeight!=-1||r.AfterAP!=-1||life?.Frame.Members.Any(m=>m.Profile==r.Profile&&m.State=="active")!=false)throw new InvalidDataException("Unreconciled lost actor.");
             }else{
                 if(r.AfterGrid<0||r.AfterHeight<0||life?.Frame.Members.Any(m=>m.Profile==r.Profile&&m.Slot==plan.Actor.Owner&&m.State=="active")!=true)throw new InvalidDataException("Unreconciled combat actor.");
-                if(r.Outcome=="complete"&&(!IsContactAction(r.Kind)&&!IsEquipAction(r.Kind)&&!IsAidAction(r.Kind)&&!IsAidCancel(r.Kind)&&!IsPathStop(r.Kind)&&!IsStealthAction(r.Kind)&&!IsReloadAction(r.Kind)&&!IsDoorAction(r.Kind)&&!IsContainerAction(r.Kind)&&!IsContainerPickup(r.Kind)&&!IsLookAction(r.Kind)&&r.Kind!="battle-wait"&&(IsCombatWalk(r.Kind)?r.AfterGrid!=target:r.AfterHeight!=target)))throw new InvalidDataException("Original action did not reach target.");
+                if(r.Outcome=="complete"&&(!IsContactAction(r.Kind)&&!IsEquipAction(r.Kind)&&!IsAidAction(r.Kind)&&!IsAidCancel(r.Kind)&&!IsPathStop(r.Kind)&&!IsStealthAction(r.Kind)&&!IsReloadAction(r.Kind)&&!IsDoorAction(r.Kind)&&!IsContainerAction(r.Kind)&&!IsContainerPickup(r.Kind)&&!IsRoofClimb(r.Kind)&&!IsLookAction(r.Kind)&&r.Kind!="battle-wait"&&(IsCombatWalk(r.Kind)?r.AfterGrid!=target:r.AfterHeight!=target)))throw new InvalidDataException("Original action did not reach target.");
                 if(IsLookAction(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||r.AfterHeight!=r.BeforeHeight||r.AfterAP>r.BeforeAP))throw new InvalidDataException("Original look action changed position or gained AP.");
                 if(IsAidAction(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||plan.TurnBased&&r.AfterAP>r.BeforeAP))throw new InvalidDataException("Original adjacent aid moved or gained AP.");
                 if(IsAidCancel(r.Kind)&&r.Outcome=="complete"&&(r.AfterGrid!=r.BeforeGrid||r.AfterAP!=r.BeforeAP))throw new InvalidDataException("Original aid cancellation changed grid or AP.");
-                if(r.Kind=="combat-look"&&r.Outcome=="complete"){
+                if(r.Kind=="combat-look"&&r.Outcome=="complete"||IsRoofClimb(r.Kind)&&r.Outcome!="lost"){
                     if(!multiTracking||life==null||currentRoster is not {} priorRoster)throw new InvalidDataException("Missing original combat look roster.");
                     var profile=profiles.SingleOrDefault(x=>x.Account==p.Account&&x.Slot==plan.Actor.Owner)??throw new InvalidDataException("Missing original combat look owner.");
                     // The native worker publishes tactical frames before
@@ -142,8 +163,15 @@ sealed partial class CoopLobby
                     var rosterText=File.ReadAllText(rosterPath.FullName);
                     if(moveTracking&&!rosterText.StartsWith("roster-2 ",StringComparison.Ordinal))throw new InvalidDataException("Missing original combat look route roster.");
                     var publishedRoster=ParseRoster(rosterText);
-                    var frame=ParseTacticalMulti(File.ReadAllText(path.FullName),profile,publishedRoster,save,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking)??throw new InvalidDataException("Stale original combat look frame.");
-                    ValidateCombatLookFrame(plan,r,frame,priorRoster,publishedRoster,life.Frame,save,p.Request.Rev);
+                    var frame=ParseTacticalMultiRoof(File.ReadAllText(path.FullName),profile,publishedRoster,save,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking,roofTracking)??throw new InvalidDataException("Stale original combat look frame.");
+                    if(IsRoofClimb(r.Kind)){
+                        if(!roofTracking||plan.Private.Condition is not {} rc||rc.RoofGrid!=r.Target||rc.RoofCost is not >0)throw new InvalidDataException("Missing original roof offer.");
+                        var file=new FileInfo(Path.Combine(ipc,$"checkpoint-{save}.roof-action"));
+                        if(!file.Exists||file.LinkTarget!=null||file.Length is <=0 or >512)throw new InvalidDataException("Missing roof receipt.");
+                        var flds=File.ReadAllText(file.FullName).Trim().Split(' ');
+                        if(flds.Length!=9||flds[0]!="roof-action-1"||!long.TryParse(flds[1],out var roofSeq)||roofSeq!=p.NativeSeq||IntField(flds[2],0,199)!=r.Profile||IntField(flds[3],0,25599)!=r.BeforeGrid||IntField(flds[4],0,1)!=plan.Actor.Level||IntField(flds[5],0,25599)!=r.AfterGrid||IntField(flds[7],1,127)!=rc.RoofCost||!uint.TryParse(flds[8],out var roofWorld)||roofWorld!=world)throw new InvalidDataException("Original roof receipt mismatch.");
+                        ValidateRoofFrame(plan,r,frame,priorRoster,publishedRoster,life.Frame,save,p.Request.Rev,IntField(flds[6],0,1));
+                    }else ValidateCombatLookFrame(plan,r,frame,priorRoster,publishedRoster,life.Frame,save,p.Request.Rev);
                 }
                 ValidateCombatActionAP(r.Kind,r.Outcome,plan.TurnBased,r.BeforeAP,r.AfterAP);
             }

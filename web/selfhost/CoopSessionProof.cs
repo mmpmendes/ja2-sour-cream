@@ -80,6 +80,7 @@ sealed partial class CoopLobby
         realtimeWaitEnabled=combatActionsEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_REALTIME_WAIT_PROOF")=="1";
         gameAimEnabled=combatActionsEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_GAME_AIM_PROOF")=="1";
         aidEnabled=combatActionsEnabled&&lifecycleEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_AID_PROOF")=="1";
+        roofEnabled=aidEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_ROOF_PROOF")=="1";
         if(aidEnabled)CreateAidLedger(c);
         pathStopEnabled=aidEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_PATH_STOP_PROOF")=="1";
         stealthEnabled=aidEnabled&&Environment.GetEnvironmentVariable("SOURCREAM_COOP_M3_STEALTH_PROOF")=="1";
@@ -502,7 +503,7 @@ sealed partial class CoopLobby
             foreach(var profile in profiles){
                 var f=new FileInfo(Path.Combine(ipc,$"tactical-{profile.Slot}"));if(!f.Exists)continue;
                 if(f.LinkTarget!=null||f.Length is <=0 or >65536)throw new InvalidDataException("Transient tactical projection size.");
-                var frame=ParseTacticalMulti(File.ReadAllText(f.FullName),profile,roster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking);
+                var frame=ParseTacticalMultiRoof(File.ReadAllText(f.FullName),profile,roster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking,roofTracking);
                 if(frame==null||frame.Sector==null)continue;
                 if(!tacticalViews.TryGetValue(profile.Account,out var prior)||prior.Sector==null||!frame.Sector.SequenceEqual(prior.Sector))continue;
                 if(frame.Rev<prior.Rev)throw new InvalidDataException("Transient projection rollback.");
@@ -589,7 +590,7 @@ sealed partial class CoopLobby
                     {
                         if(projectionPath.Length>65536||projectionPath.LinkTarget is not null)throw new InvalidDataException();
                         var text=File.ReadAllText(projectionPath.FullName);
-                        var frame=multiTracking?ParseTacticalMulti(text,profile,currentRoster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking):ParseTactical(text,profile,profiles);
+                        var frame=multiTracking?ParseTacticalMultiRoof(text,profile,currentRoster,lastSave,sectorTracking,undergroundTracking,npcStoryTracking,aidTracking,pathStopTracking,rpcSalaryTracking,stealthTracking,doorViewTracking,roomViewTracking,groundViewTracking,containerViewTracking,containerPickupTracking,roofTracking):ParseTactical(text,profile,profiles);
                         if(frame==null)continue;
                         lock(gate)
                         {
@@ -666,6 +667,7 @@ sealed partial class CoopLobby
                         if(owner.sectorEntryEnabled){psi.Environment["SC13_SESSION_SECTOR_ENTRY"]="1";sectorEntryTracking=true;}
                         if(owner.undergroundEnabled){psi.Environment["SC13_SESSION_UNDERGROUND_PROOF"]="1";undergroundTracking=true;}
                         if(owner.combatActionsEnabled){psi.Environment["SC13_SESSION_COMBAT_ACTIONS"]="1";combatActionsTracking=true;}
+                        if(owner.roofEnabled){psi.Environment["SC13_SESSION_ROOF_PROOF"]="1";roofTracking=true;}
                         if(owner.doorActionEnabled){psi.Environment["SC13_SESSION_DOOR_ACTION_PROOF"]="1";doorActionTracking=true;}
                         if(owner.containerActionEnabled){psi.Environment["SC13_SESSION_CONTAINER_ACTION_PROOF"]="1";containerActionTracking=true;}
                         else psi.Environment.Remove("SC13_SESSION_CONTAINER_ACTION_PROOF");

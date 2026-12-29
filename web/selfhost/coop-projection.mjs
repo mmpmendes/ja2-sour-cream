@@ -10,24 +10,27 @@ const unique=(arr,k)=>new Set(arr.map(x=>x[k])).size===arr.length;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const AK=['id','owner','team','body','grid','x','y','direction','animation','frame','height','level','held','face','name','head','pants','vest','skin'];
 const rebelNames=new Set(["466174696d61","4d696775656c","4361726c6f73","44696d69747269","497261","5061636f73","446576696e","48616d6f7573","536c6179","44796e616d6f","5368616e6b","49676779","56696e6365","436f6e726164","4d6164646f67"]);
-const actorValid=(a,namedNpc=false)=>keys(a,AK)&&int(a.id,0,1200)&&int(a.owner,0,2)&&int(a.team,0,4)&&(int(a.body,0,3)||a.owner===0&&a.team===4&&int(a.body,11,17))&&
- (a.owner>0?(a.id<200&&a.team===0):(a.id>=1000&&a.team!==0&&a.face===0&&(a.name==='436f6e74616374'||namedNpc===true&&a.team===4&&rebelNames.has(a.name))))&&int(a.grid,0,25599)&&number(a.x,0,1599.999)&&number(a.y,0,1599.999)&&int(a.direction,0,7)&&int(a.animation,0,999)&&int(a.frame,0,9999)&&int(a.height,0,15)&&a.level===0&&int(a.held,0,65535)&&int(a.face,0,255)&&[a.name,a.head,a.pants,a.vest,a.skin].every(hex);
+const actorValid=(a,namedNpc=false,roof=false)=>keys(a,AK)&&int(a.id,0,1200)&&int(a.owner,0,2)&&int(a.team,0,4)&&(int(a.body,0,3)||a.owner===0&&a.team===4&&int(a.body,11,17))&&
+ (a.owner>0?(a.id<200&&a.team===0):(a.id>=1000&&a.team!==0&&a.face===0&&(a.name==='436f6e74616374'||namedNpc===true&&a.team===4&&rebelNames.has(a.name))))&&int(a.grid,0,25599)&&number(a.x,0,1599.999)&&number(a.y,0,1599.999)&&int(a.direction,0,7)&&int(a.animation,0,999)&&int(a.frame,0,9999)&&int(a.height,0,15)&&(a.level===0||roof===true&&a.level===1&&int(a.body,0,3))&&int(a.held,0,65535)&&int(a.face,0,255)&&[a.name,a.head,a.pants,a.vest,a.skin].every(hex);
 const invValid=o=>keys(o,['slot','item','count','condition'])&&int(o.slot,0,18)&&int(o.item,1,65535)&&int(o.count,1,8)&&int(o.condition,-128,127);
 const doorValid=d=>keys(d,['id','open'])&&int(d.id,0,25599)&&typeof d.open==='boolean';
 const roomsValid=r=>Array.isArray(r)&&r.length<=249&&r.every(x=>int(x,1,249))&&new Set(r).size===r.length;
 const groundValid=g=>keys(g,['id','grid','level','item','count'])&&int(g.id,0,100000)&&int(g.grid,0,25599)&&g.level===0&&int(g.item,1,65535)&&int(g.count,1,8);
 const containerItemValid=o=>keys(o,['id','grid','item','count'])&&int(o.id,0,100000)&&int(o.grid,0,25599)&&int(o.item,1,65535)&&o.count===1;
 const conditionKeys=['bleeding','breath','collapsed','aidCost','aidKit','available','servicing','gameRounds','reloadPocket','reloadCost'];
-const conditionValid=c=>c&&typeof c==='object'&&(keys(c,[...conditionKeys,...('pausedMove' in c?['pausedMove']:[]),...('stealth' in c?['stealth']:[])])&&(!('pausedMove' in c)||typeof c.pausedMove==='boolean'&&(!c.pausedMove||!c.available&&!c.collapsed&&!c.servicing))&&(!('stealth' in c)||typeof c.stealth==='boolean'))&&int(c.bleeding,0,100)&&int(c.breath,0,100)&&typeof c.collapsed==='boolean'&&int(c.aidCost,1,127)&&typeof c.aidKit==='boolean'&&typeof c.available==='boolean'&&typeof c.servicing==='boolean'&&int(c.gameRounds,-1,255)&&int(c.reloadPocket,-1,18)&&int(c.reloadCost,0,127);
+const conditionValid=c=>c&&typeof c==='object'&&(keys(c,[...conditionKeys,...('pausedMove' in c?['pausedMove']:[]),...('stealth' in c?['stealth']:[]),...('roofGrid' in c?['roofGrid']:[]),...('roofCost' in c?['roofCost']:[])])&&(!('pausedMove' in c)||typeof c.pausedMove==='boolean'&&(!c.pausedMove||!c.available&&!c.collapsed&&!c.servicing))&&(!('stealth' in c)||typeof c.stealth==='boolean'))&&int(c.bleeding,0,100)&&int(c.breath,0,100)&&typeof c.collapsed==='boolean'&&int(c.aidCost,1,127)&&typeof c.aidKit==='boolean'&&typeof c.available==='boolean'&&typeof c.servicing==='boolean'&&int(c.gameRounds,-1,255)&&int(c.reloadPocket,-1,18)&&int(c.reloadCost,0,127)&&(('roofGrid' in c)===('roofCost' in c))&&(!('roofGrid' in c)||int(c.roofGrid,-1,25599)&&int(c.roofCost,0,127)&&(c.roofGrid===-1?c.roofCost===0:c.roofCost>0&&c.available&&!c.collapsed&&!c.servicing));
 const noiseHex=s=>typeof s==='string'&&/^(?:[0-9a-f]{2}){1,256}$/.test(s);
 const privateValid=(p,profile,condition=false)=>p&&keys(p,['profile','life','ap','inventory',...(condition&&'condition' in p?['condition']:[]),...(condition&&'noise' in p?['noise']:[])])&&(!('condition' in p)||condition&&conditionValid(p.condition))&&(!('noise' in p)||condition&&noiseHex(p.noise))&&p.profile===profile&&int(p.life,0,100)&&int(p.ap,-128,127)&&Array.isArray(p.inventory)&&p.inventory.length<=19&&p.inventory.every(invValid)&&unique(p.inventory,'slot');
 function validateMulti(s,profile,view){
  check(keys(s,['v','kind','view','rev','sector','actors','privates','ground',...('doors' in s?['doors']:[]),...('containers' in s?['containers']:[]),...('containerItems' in s?['containerItems']:[]),...('rooms' in s?['rooms']:[]),...('remoteGround' in s?['remoteGround']:[])]),'invalid multi snapshot keys');
  check(s.v===2&&s.kind==='snapshot'&&s.view===view&&int(view,1,2)&&int(profile,0,199)&&int(s.rev,1,Number.MAX_SAFE_INTEGER)&&Array.isArray(s.sector)&&s.sector.length===3&&int(s.sector[0],1,16)&&int(s.sector[1],1,16)&&int(s.sector[2],0,3),'invalid multi snapshot header');
- check(Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=40&&s.actors.every(a=>actorValid(a,true))&&unique(s.actors,'id'),'invalid multi actors');
+ check(Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=40&&s.actors.every(a=>actorValid(a,true,true))&&unique(s.actors,'id'),'invalid multi actors');
  const own=s.actors.filter(a=>a.owner===view);
  check(own.length>=1&&own.length<=18&&Array.isArray(s.privates)&&s.privates.length===own.length&&unique(s.privates,'profile')&&
    s.privates.every(p=>privateValid(p,p.profile,true)&&own.some(a=>a.id===p.profile)),'invalid multi owner projection');
+ const roof=s.privates.every(p=>p.condition&&'roofGrid' in p.condition&&'roofCost' in p.condition);
+ check(s.actors.every(a=>a.level===0||roof&&s.sector[2]===0),'unnegotiated roof projection');
+ check(s.privates.every(p=>{const c=p.condition,a=own.find(a=>a.id===p.profile);return !c||!('roofGrid' in c)||c.roofGrid===-1||s.sector[2]===0&&Math.abs(c.roofGrid%160-a.grid%160)+Math.abs(Math.floor(c.roofGrid/160)-Math.floor(a.grid/160))===1;}),'invalid adjacent roof offer');
  check(Array.isArray(s.ground)&&s.ground.length<=64&&s.ground.every(g=>groundValid(g)&&(s.remoteGround===true||own.some(a=>a.grid===g.grid&&a.level===g.level)))&&unique(s.ground,'id'),'invalid multi ground');
  if('doors' in s)check(Array.isArray(s.doors)&&s.doors.length<=64&&s.doors.every(doorValid)&&unique(s.doors,'id'),'invalid visible door state');
  if('rooms' in s)check(s.sector[2]===0&&('doors' in s)&&roomsValid(s.rooms),'invalid visible rooms');
@@ -66,7 +69,7 @@ export function applyProjection(state,msg,profile,view,lastRev=0){
  if(msg.v===2){
   check(state?.v===2&&keys(msg,['v','kind','view','base','rev','actors','privates','ground',...('doors' in msg?['doors']:[]),...('containers' in msg?['containers']:[]),...('containerItems' in msg?['containerItems']:[]),...('rooms' in msg?['rooms']:[]),...('remoteGround' in msg?['remoteGround']:[])])&&msg.kind==='delta'&&('doors' in msg)===('doors' in state)&&('containers' in msg)===('containers' in state)&&('containerItems' in msg)===('containerItems' in state)&&('rooms' in msg)===('rooms' in state)&&msg.remoteGround===state.remoteGround,'revision gap');
   check(msg.base===state.rev&&msg.rev>msg.base&&msg.rev>lastRev,'revision gap');
-  const next={...state,rev:msg.rev,actors:merge(state.actors,msg.actors,a=>actorValid(a,true),40),privates:msg.privates===null?state.privates:msg.privates,ground:merge(state.ground,msg.ground,groundValid,64)};
+  const next={...state,rev:msg.rev,actors:merge(state.actors,msg.actors,a=>actorValid(a,true,true),40),privates:msg.privates===null?state.privates:msg.privates,ground:merge(state.ground,msg.ground,groundValid,64)};
   if('doors' in msg)next.doors=merge(state.doors,msg.doors,doorValid,64);
   if('containers' in msg)next.containers=merge(state.containers,msg.containers,doorValid,64);
   if('containerItems' in msg)next.containerItems=merge(state.containerItems,msg.containerItems,containerItemValid,64);
@@ -139,7 +142,7 @@ export function validateObservation(s,slot){
  check(s?.v===3&&s.view===slot&&int(slot,1,2)&&int(s.epoch,1,Number.MAX_SAFE_INTEGER)&&int(s.generation,0,Number.MAX_SAFE_INTEGER),'invalid observation header');
  if(s.kind==='clear'){check(keys(s,['v','kind','view','rev','epoch','generation'])&&s.rev===0,'invalid observation clear');return null;}
  check(keys(s,['v','kind','view','rev','epoch','generation','sector','actors'])&&s.kind==='snapshot'&&int(s.rev,1,Number.MAX_SAFE_INTEGER)&&Array.isArray(s.sector)&&s.sector.length===3&&int(s.sector[0],1,16)&&int(s.sector[1],1,16)&&int(s.sector[2],0,3),'invalid observation snapshot');
- check(Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=40&&s.actors.every(a=>actorValid(a,true))&&unique(s.actors,'id')&&s.actors.some(a=>a.owner===slot),'invalid observation actors');return s;
+ check(Array.isArray(s.actors)&&s.actors.length>=1&&s.actors.length<=40&&s.actors.every(a=>actorValid(a,true,true))&&unique(s.actors,'id')&&s.actors.some(a=>a.owner===slot),'invalid observation actors');return s;
 }
 export function encodeObservationFrame(s,slot,seq,x,y,roomMode=false){
  check(validateObservation(s,slot)!==null,'observation absent');

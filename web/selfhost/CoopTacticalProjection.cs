@@ -12,7 +12,7 @@ sealed partial class CoopLobby
     sealed record TacticalDoor(int Id,bool Open);
     sealed record TacticalContainer(int Id,bool Open);
     sealed record TacticalContainerItem(int Id,int Grid,int Item,int Count);
-    sealed record TacticalCondition(int Bleeding,int Breath,bool Collapsed,int AidCost,bool AidKit,bool Available,bool Servicing,int GameRounds,int ReloadPocket,int ReloadCost,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? PausedMove=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Stealth=null);
+    sealed record TacticalCondition(int Bleeding,int Breath,bool Collapsed,int AidCost,bool AidKit,bool Available,bool Servicing,int GameRounds,int ReloadPocket,int ReloadCost,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? PausedMove=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] bool? Stealth=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? RoofGrid=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? RoofCost=null);
     sealed record TacticalPrivate(int Profile,int Life,int Ap,TacticalItem[] Inventory,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] TacticalCondition? Condition=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Noise=null);
     sealed record TacticalFrame(long Rev,int View,int[]? Sector,TacticalActor[] Actors,TacticalPrivate? Private,TacticalGround[] Ground,TacticalPrivate[]? Privates=null,long Save=0,long RosterRev=0,TacticalDoor[]? Doors=null,int[]? Rooms=null,bool RemoteGround=false,TacticalContainer[]? Containers=null,TacticalContainerItem[]? ContainerItems=null);
     void MapProjectionProof(WebApplication app)
@@ -85,8 +85,10 @@ sealed partial class CoopLobby
     // V2 frames are bound to the committed roster before any private
     // records are decoded or delivered. The original V1 contract remains
     // unchanged when the multi-actor proof is disabled.
-    static TacticalFrame? ParseTacticalMulti(string text,ProfileAssignment own,RosterFrame? roster,long save,bool dynamicSectors,bool undergroundSectors,bool namedNpc,bool aidCondition,bool pausedPath=false,bool paidNpc=false,bool stealthState=false,bool doorView=false,bool roomView=false,bool groundView=false,bool containerView=false,bool containerItemView=false)
+    static TacticalFrame? ParseTacticalMulti(string text,ProfileAssignment own,RosterFrame? roster,long save,bool dynamicSectors,bool undergroundSectors,bool namedNpc,bool aidCondition,bool pausedPath=false,bool paidNpc=false,bool stealthState=false,bool doorView=false,bool roomView=false,bool groundView=false,bool containerView=false,bool containerItemView=false)=>ParseTacticalMultiRoof(text,own,roster,save,dynamicSectors,undergroundSectors,namedNpc,aidCondition,pausedPath,paidNpc,stealthState,doorView,roomView,groundView,containerView,containerItemView,false);
+    static TacticalFrame? ParseTacticalMultiRoof(string text,ProfileAssignment own,RosterFrame? roster,long save,bool dynamicSectors,bool undergroundSectors,bool namedNpc,bool aidCondition,bool pausedPath,bool paidNpc,bool stealthState,bool doorView,bool roomView,bool groundView,bool containerView,bool containerItemView,bool roofTracking)
     {
+        if(roofTracking&&!aidCondition)throw new InvalidDataException("Roof offer requires own actor condition.");
         if(containerItemView&&!containerView)throw new InvalidDataException("Container loot requires owner B.");
         if(containerView&&(!doorView||!roomView||!groundView))throw new InvalidDataException("Container projection requires owner FOV.");
         if(text.Length>65536)throw new InvalidDataException("Multi projection size.");
@@ -116,12 +118,16 @@ sealed partial class CoopLobby
                 }else if(id<1000||team==0||face!=0||f[15]!="436f6e74616374"&&!(namedNpc&&team==4&&(f[15] is "466174696d61" or "4d696775656c" or "4361726c6f73" or "44696d69747269" or "497261" or "5061636f73"||paidNpc&&f[15] is "446576696e" or "48616d6f7573" or "536c6179" or "44796e616d6f" or "5368616e6b" or "49676779" or "56696e6365" or "436f6e726164" or "4d6164646f67")))throw new InvalidDataException();
                 var body=IntField(f[4],0,17);if(body>3&&!(owner==0&&team==4&&body>=11))throw new InvalidDataException("Invalid civilian body.");
                 actors.Add(new(id,owner,team,body,IntField(f[5],0,25599),Coord(f[6]),Coord(f[7]),
-                    IntField(f[8],0,7),IntField(f[9],0,999),IntField(f[10],0,9999),IntField(f[11],0,15),IntField(f[12],0,0),
+                    IntField(f[8],0,7),IntField(f[9],0,999),IntField(f[10],0,9999),IntField(f[11],0,15),IntField(f[12],0,roofTracking&&sectorZ==0&&body<=3?1:0),
                     IntField(f[13],0,65535),face,VisualHex(f[15]),VisualHex(f[16]),VisualHex(f[17]),VisualHex(f[18]),VisualHex(f[19])));
-            }else if(f[0]=="P"&&f.Length==(aidCondition?14+(pausedPath?1:0)+(stealthState?1:0):4)&&ground.Count==0&&doors.Count==0&&containers.Count==0&&containerItems.Count==0&&rooms.Count==0){
+            }else if(f[0]=="P"&&f.Length==(aidCondition?14+(pausedPath?1:0)+(stealthState?1:0)+(roofTracking?2:0):4)&&ground.Count==0&&doors.Count==0&&containers.Count==0&&containerItems.Count==0&&rooms.Count==0){
                 Flush();if(privateRows.Count>=18)throw new InvalidDataException();
                 profile=IntField(f[1],0,199);life=IntField(f[2],1,100);ap=IntField(f[3],-128,127);
-                condition=aidCondition?new(IntField(f[4],0,100),IntField(f[5],0,100),IntField(f[6],0,1)==1,IntField(f[7],1,127),IntField(f[8],0,1)==1,IntField(f[9],0,1)==1,IntField(f[10],0,1)==1,IntField(f[11],-1,255),IntField(f[12],-1,18),IntField(f[13],0,127),pausedPath?IntField(f[14],0,1)==1:null,stealthState?IntField(f[pausedPath?15:14],0,1)==1:null):null;
+                condition=aidCondition?new(IntField(f[4],0,100),IntField(f[5],0,100),IntField(f[6],0,1)==1,IntField(f[7],1,127),IntField(f[8],0,1)==1,IntField(f[9],0,1)==1,IntField(f[10],0,1)==1,IntField(f[11],-1,255),IntField(f[12],-1,18),IntField(f[13],0,127),pausedPath?IntField(f[14],0,1)==1:null,stealthState?IntField(f[pausedPath?15:14],0,1)==1:null,roofTracking?IntField(f[^2],-1,25599):null,roofTracking?IntField(f[^1],0,127):null):null;
+                if(roofTracking&&condition is {} rc){
+                    var a=actors.SingleOrDefault(x=>x.Id==profile&&x.Owner==own.Slot);
+                    if(a==null||rc.RoofGrid==null||rc.RoofCost==null||((rc.RoofGrid==-1)!=(rc.RoofCost==0))||rc.RoofGrid>=0&&(sectorZ!=0||!rc.Available||rc.Servicing||rc.Collapsed||Math.Abs(rc.RoofGrid.Value%160-a.Grid%160)+Math.Abs(rc.RoofGrid.Value/160-a.Grid/160)!=1))throw new InvalidDataException("Invalid own roof offer.");
+                }
                 if(!roster.Members.Any(m=>m.Profile==profile&&m.Slot==own.Slot&&m.State=="active"))throw new InvalidDataException("Foreign private actor.");
                 items=[];
             }else if(f[0]=="I"&&f.Length==5&&items!=null&&items.Count<19)items.Add(new(IntField(f[1],0,18),IntField(f[2],1,65535),IntField(f[3],1,8),IntField(f[4],-128,127)));

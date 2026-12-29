@@ -160,6 +160,36 @@ foreach(var kind in new[]{"combat-walk","combat-crouch","combat-prone","combat-c
     Reject($"unchanged combat AP still rejected for {kind}",()=>Call(validateActionAP,kind,"complete",true,8,8));
     Pass($"paid original combat action still accepted for {kind}",()=>Call(validateActionAP,kind,"complete",true,8,7));
 }
+// Opt-in level-aware actor/offer and exact committed original climb proof.
+var parseRoof=lobby.GetMethod("ParseTacticalMultiRoof",StaticPrivate)!;
+var validateRoof=lobby.GetMethod("ValidateRoofFrame",StaticPrivate)!;
+string RoofRows(int level=0,int grid=15282,int offer=15283,int cost=10,int ap=22,int z=0,long save=4,long rev=2,long rosterRev=6,int profile=165,int height=6)=>
+    $"{rev} v2 {save} {rosterRev} 9 1 {z}\nA 165 1 0 0 {grid} 825 955 1 0 1 {height} {level} 1 200 41 42 43 44 45\nA 166 2 0 0 15283 825 955 1 0 1 6 0 1 200 41 42 43 44 45\nP {profile} 80 {ap} 0 90 0 5 0 1 0 -1 -1 0 {offer} {cost}\n";
+object? ParseRoof(string rows,bool roof=true,int z=0,long save=4,long rev=6)=>Call(parseRoof,rows,Owner(1,165),Call(parseRoster,$"roster-1 {rev} {save}\n165 1 imp active 80 90 70 9 1 {z} 0 1 0\n166 2 imp active 80 90 70 9 1 {z} 0 2 0\n"),save,true,true,false,true,false,false,false,true,true,true,true,false,roof);
+var roofBefore=ParseRoof(RoofRows())!;
+var roofAfter=ParseRoof(RoofRows(level:1,grid:15283,offer:15282,cost:8,ap:12,save:5,rev:3,rosterRev:7,height:3),save:5,rev:7)!;
+Pass("own negotiated roof offer and actual roof actor are projected",()=>{
+    var dto=Dto(null,roofAfter);Check(dto.GetProperty("actors")[0].GetProperty("level").GetInt32()==1&&dto.GetProperty("privates")[0].GetProperty("condition").GetProperty("roofGrid").GetInt32()==15282,"roof projection");
+    Check(dto.GetProperty("privates").GetArrayLength()==1,"foreign roof offer");
+});
+Reject("roof level and offer rejected without negotiated proof",()=>ParseRoof(RoofRows(level:1),roof:false));
+Reject("roof offer must be adjacent cardinal original tile",()=>ParseRoof(RoofRows(offer:14640)));
+Reject("roof offer impossible sentinel pair",()=>ParseRoof(RoofRows(offer:-1,cost:10)));
+Reject("foreign private roof offer",()=>ParseRoof(RoofRows(profile:166)));
+Reject("roof actor rejected underground",()=>ParseRoof(RoofRows(level:1,z:1),z:1));
+Pass("stale roof frame discarded",()=>Check(ParseRoof(RoofRows(),save:5,rev:7)==null,"stale accepted"));
+object MakeRoofPlan(object frame,bool combat=true)=>Activator.CreateInstance(planType,new object?[]{FirstForLook(frame,"Actors"),FirstForLook(frame,"Privates"),123u,combat,null,null,null,null,null})!;
+object RoofReceipt(int beforeGrid=15282,int afterGrid=15283,int beforeAp=22,int afterAp=12,int profile=165,string outcome="complete",int target=15283,string kind="combat-roof-climb",int beforeHeight=6,int afterHeight=3)=>Activator.CreateInstance(combatReceiptType,new object?[]{profile,kind,target,beforeGrid,beforeAp,beforeHeight,afterGrid,afterAp,afterHeight,outcome,123u})!;
+void RoofProof(object frame,object receipt,int level=1,object? before=null,object? prior=null,object? roster=null,object? life=null,long save=5,long prevRev=2)=>Call(validateRoof,before??MakeRoofPlan(roofBefore),receipt,frame,prior??LookRoster(4,6),roster??LookRoster(),life??LookRoster(5,1),save,prevRev,level);
+Pass("original climb receipt reconciles owned tile, level and AP",()=>RoofProof(roofAfter,RoofReceipt()));
+Reject("roof action rejects unchanged level on claimed arrival",()=>RoofProof(roofAfter,RoofReceipt(),level:0));
+Reject("roof action rejects wrong destination",()=>RoofProof(roofAfter,RoofReceipt(afterGrid:15284)));
+Reject("roof action rejects wrong AP",()=>RoofProof(roofAfter,RoofReceipt(afterAp:13)));
+Reject("roof action rejects foreign owner",()=>RoofProof(roofAfter,RoofReceipt(profile:166)));
+Reject("roof action rejects changed immutable lifecycle",()=>RoofProof(roofAfter,RoofReceipt(),life:LookRoster(5,1,10)));
+Reject("roof action rejects stale revision",()=>RoofProof(roofAfter,RoofReceipt(),prevRev:3));
+var roofDown=ParseRoof(RoofRows(level:0,grid:15282,offer:15283,cost:10,ap:4,save:6,rev:4,rosterRev:8,height:6),save:6,rev:8)!;
+Pass("original descent reconciles own actor to ground",()=>RoofProof(roofDown,RoofReceipt(beforeGrid:15283,afterGrid:15282,beforeAp:12,afterAp:4,target:15282,beforeHeight:3,afterHeight:6),level:0,before:MakeRoofPlan(roofAfter),prior:LookRoster(5,7),roster:LookRoster(6,8),life:LookRoster(6,1),save:6,prevRev:3));
 const BindingFlags InstancePrivate=BindingFlags.Instance|BindingFlags.NonPublic;
 object? Invoke(object o,string method,params object?[] args){try{return lobby.GetMethod(method,InstancePrivate)!.Invoke(o,args);}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}}
 object MakeRequest(string rid,int target=865,long generation=4,long epoch=2,int actor=165)=>Activator.CreateInstance(cmdType,new object?[]{epoch,rid,2L,actor,"container-open",target,null,null,null,null,null,null,generation,null,null,null,null})!;
@@ -235,6 +265,30 @@ try{
     Pass("combat look rejects wrong owner and turn",()=>Check(CombatLookSubmit(account:"owner2",actor:166)=="forbidden"&&CombatLookSubmit(actor:166)=="forbidden","foreign look accepted"));
     Pass("combat look rejects stale epoch, generation, round and frame",()=>Check(CombatLookSubmit(epoch:1)=="stale-epoch"&&CombatLookSubmit(generation:4)=="stale-view"&&CombatLookSubmit(round:2)=="stale-view"&&CombatLookSubmit(revision:1)=="stale-view","stale look accepted"));
     Pass("peaceful look is refused during actual combat",()=>Check(LookSubmit()=="stale-view","peaceful look admitted in combat"));
+    string RoofSubmit(string account="owner1",int actor=165,int target=15283,long e=2,long g=5,long rev=2,uint round=1,bool interrupt=false){
+        var req=Activator.CreateInstance(cmdType,new object?[]{e,Guid.NewGuid().ToString("N"),rev,actor,"combat-roof-climb",target,null,null,null,1u,round,0u,g,interrupt,null,null,null})!;
+        try{return (string)Get(workerType.GetMethod("Submit")!.Invoke(worker,new[]{(object)account,req})!,"Result");}catch(TargetInvocationException ex) when(ex.InnerException!=null){throw ex.InnerException;}
+    }
+    object RoofSubmitView(int apl=22,int offer=15283,int cost=10,int level=0)=>ParseRoof(RoofRows(level:level,offer:offer,cost:cost,ap:apl,rosterRev:7),rev:7)!;
+    var oldView=views["owner1"];
+    views["owner1"]=RoofSubmitView();
+    Pass("roof command disabled by default even if an offer appears",()=>Check(RoofSubmit()=="invalid","flag off command allowed"));
+    Set("roofTracking",true);
+    Pass("roof command rejects wrong owner and turn",()=>Check(RoofSubmit(account:"owner2",actor:166)=="forbidden"&&RoofSubmit(actor:166)=="forbidden","foreign roof command accepted"));
+    Pass("roof command rejects stale epoch, view, generation and round",()=>Check(RoofSubmit(e:1)=="stale-epoch"&&RoofSubmit(rev:1)=="stale-view"&&RoofSubmit(g:4)=="stale-view"&&RoofSubmit(round:2)=="stale-view","stale roof command accepted"));
+    Pass("roof command rejects tile other than projected original offer",()=>Check(RoofSubmit(target:15282)=="unavailable"&&RoofSubmit(target:15284)=="unavailable","arbitrary roof tile accepted"));
+    views["owner1"]=RoofSubmitView(apl:3);
+    Pass("roof command rejects insufficient original AP",()=>Check(RoofSubmit()=="unavailable","unaffordable roof command"));
+    views["owner1"]=RoofSubmitView(offer:-1,cost:0);
+    Pass("roof command rejects missing original adjacency offer",()=>Check(RoofSubmit()=="unavailable","missing offer accepted"));
+    views["owner1"]=RoofSubmitView(level:1);
+    Pass("roof actor cannot use the existing ground-only container command",()=>Check(Submit()=="unavailable","roof bypassed ground-only container"));
+    var roofAction=lobby.GetMethod("AllowedRoofActorAction",StaticPrivate)!;
+    Pass("roof actor scope leaves unsupported original ground interactions closed",()=>{
+        foreach(var kind in new[]{"combat-aid","battle-aid","combat-aid-cancel","combat-door-open","combat-door-close","combat-container-open","combat-container-pickup","combat-retreat","battle-retreat","npc-talk","pickup","drop","look"})Check(!(bool)Call(roofAction,kind)!,"roof action enabled: "+kind);
+        foreach(var kind in new[]{"combat-contact","combat-roof-climb","roof-climb","combat-walk","combat-look"})Check((bool)Call(roofAction,kind)!,"roof scope missing: "+kind);
+    });
+    views["owner1"]=oldView;Set("roofTracking",false);
     var savedRound=workerType.GetField("currentRound",InstancePrivate)!.GetValue(worker);
     var savedEncounter=workerType.GetField("currentEncounter",InstancePrivate)!.GetValue(worker);
     Set("currentRound",null);Set("currentEncounter",null);

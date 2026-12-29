@@ -256,3 +256,15 @@ test('visible contents L is owner open-only and never encoded as G or sprite',()
 });
 
 test('peaceful look normalizes direction only, safe at row/sector boundaries',()=>{assert.equal(peacefulLookGrid(16100,16110),16101);assert.equal(peacefulLookGrid(16100,15940),15940);assert.equal(peacefulLookGrid(159,160),318);assert.equal(peacefulLookGrid(0,25599),161);assert.equal(peacefulLookGrid(16100,16100),null);for(const x of [-1,25600,1.5,undefined])assert.equal(peacefulLookGrid(0,x),null);});
+
+ test('roof levels require negotiated private original climb offers, only surface',()=>{
+  const condition={bleeding:0,breath:90,collapsed:false,aidCost:5,aidKit:false,available:true,servicing:false,gameRounds:-1,reloadPocket:-1,reloadCost:0,roofGrid:15283,roofCost:10};
+  const frame={...multi,actors:[{...multi.actors[0],level:1},...multi.actors.slice(1)],privates:multi.privates.map(p=>({...p,condition}))};
+  assert.equal(validateState(frame,165,1).actors[0].level,1);
+  assert.throws(()=>validateState({...frame,sector:[9,1,1]},165,1));
+  assert.throws(()=>validateState({...frame,privates:multi.privates},165,1));
+  assert.throws(()=>validateState({...frame,privates:[{...frame.privates[0],condition:{...condition,roofGrid:15284}},frame.privates[1]]},165,1));
+  assert.throws(()=>validateState({...frame,privates:[{...frame.privates[0],condition:{...condition,roofGrid:-1}},frame.privates[1]]},165,1));
+  assert.throws(()=>validateState({...fixture,actors:[{...fixture.actors[0],level:1}]},165,1));
+  assert.match(encodeFrame(frame,165,1,1,800,900,40),/40 1 0 0 15282 825 955 1 0 1 6 1 /);
+ });
